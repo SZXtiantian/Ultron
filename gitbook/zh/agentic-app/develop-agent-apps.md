@@ -12,7 +12,7 @@ _Demo：真实机器人执行“夹起红色方块”的效果。_
 
 用户给 App 一句话：
 
-```text
+```
 夹起红色方块
 ```
 
@@ -45,7 +45,7 @@ App 预期完成的事情：
 
 一个可维护的 Agent App 至少包含这些文件：
 
-```text
+```
 agentic_apps/color_block_grasper_agent/
   app.yaml
   main.py
@@ -60,16 +60,16 @@ agentic_apps/color_block_grasper_agent/
 
 每个文件的作用：
 
-| 文件 | 作用 |
-| --- | --- |
-| `app.yaml` | 声明 App 名称、入口函数、权限、所需能力、资源和安全策略 |
-| `main.py` | Agent 的主流程，负责任务解析、校验、skill 调用、错误处理和结果保存 |
-| `prompts/system.md` | 给 LLM 的规划提示词，约束它必须返回 JSON plan |
-| `workflows/default.yaml` | 给开发者和运行时工具看的步骤清单 |
-| `skills/find_best_block/SKILL.md` | App 私有 skill 的 contract |
-| `skills/find_best_block/impl.py` | App 私有 skill 的 Python 后端实现 |
-| `storage/.gitkeep` | 保留 App storage 目录 |
-| `tests/` | manifest、边界、错误码和真实依赖测试 |
+| 文件                                | 作用                                      |
+| --------------------------------- | --------------------------------------- |
+| `app.yaml`                        | 声明 App 名称、入口函数、权限、所需能力、资源和安全策略          |
+| `main.py`                         | Agent 的主流程，负责任务解析、校验、skill 调用、错误处理和结果保存 |
+| `prompts/system.md`               | 给 LLM 的规划提示词，约束它必须返回 JSON plan          |
+| `workflows/default.yaml`          | 给开发者和运行时工具看的步骤清单                        |
+| `skills/find_best_block/SKILL.md` | App 私有 skill 的 contract                 |
+| `skills/find_best_block/impl.py`  | App 私有 skill 的 Python 后端实现              |
+| `storage/.gitkeep`                | 保留 App storage 目录                       |
+| `tests/`                          | manifest、边界、错误码和真实依赖测试                  |
 
 ## 第一步：定义 Agent 要解决的问题
 
@@ -77,19 +77,19 @@ agentic_apps/color_block_grasper_agent/
 
 输入：
 
-```text
+```
 用户自然语言任务，例如“夹起红色方块”
 ```
 
 允许的颜色：
 
-```text
+```
 以 App manifest 和 system skill contract 中的颜色 allowlist 为准；本教程固定使用 red。
 ```
 
 允许的目标：
 
-```text
+```
 workspace 或 App manifest 中允许的 place target
 ```
 
@@ -110,11 +110,11 @@ workspace 或 App manifest 中允许的 place target
 
 边界：
 
-- LLM 只能做规划，不能直接控制机器人。
-- App 不实现 ROS2 bridge。
-- App 不直接调用相机、机械臂、夹爪或 MoveIt。
-- 视觉识别、抓取、放置都通过 system skill。
-- App 可以写 app skill 做本应用内部的纯业务逻辑，例如候选积木排序。
+* LLM 只能做规划，不能直接控制机器人。
+* App 不实现 ROS2 bridge。
+* App 不直接调用相机、机械臂、夹爪或 MoveIt。
+* 视觉识别、抓取、放置都通过 system skill。
+* App 可以写 app skill 做本应用内部的纯业务逻辑，例如候选积木排序。
 
 ## 第二步：写 app.yaml
 
@@ -390,7 +390,7 @@ confirmation = await ctx.kernel.skill.call(
 
 真实运行开始前，App 通常会先拍一张 precheck 画面，用来证明相机、工作区和目标物体状态都可追溯。下面这张图里可以看到三块不同颜色的积木都在工作台上，后续任务选择红色积木作为目标。
 
-![运行前相机画面](../assets/color-block-grasper/00_precheck_camera_view.png)
+![运行前相机画面](../../.gitbook/assets/00_precheck_camera_view.png)
 
 _运行前证据：相机已经能看到工作区，红色积木位于中间区域，后续视觉对中和检测都基于这一路 RGB/depth 相机。_
 
@@ -460,21 +460,21 @@ Runtime 不会把调用直接交给机器人。它会先走一遍系统执行链
 
 视觉识别分三层理解：
 
-| 层 | 负责什么 | 在哪里 |
-| --- | --- | --- |
-| App 编排层 | 决定要识别什么颜色、何时拍照、如何校验结果 | `main.py` |
-| System skill contract | 定义输入、输出、权限、资源锁、安全约束 | `agentic_runtime_src/system_skills/perception.*` |
-| Bridge/backend | 真正调用相机、检测算法或 ROS2 service | ROS2 bridge workspace |
+| 层                     | 负责什么                      | 在哪里                                              |
+| --------------------- | ------------------------- | ------------------------------------------------ |
+| App 编排层               | 决定要识别什么颜色、何时拍照、如何校验结果     | `main.py`                                        |
+| System skill contract | 定义输入、输出、权限、资源锁、安全约束       | `agentic_runtime_src/system_skills/perception.*` |
+| Bridge/backend        | 真正调用相机、检测算法或 ROS2 service | ROS2 bridge workspace                            |
 
 视觉相关 bridge 在：
 
-```text
+```
 ros2_bridge_src/agentic_capability_bridge/agentic_capability_bridge/inspection_bridge_node.py
 ```
 
 它订阅 robot profile 中配置的 RGB、depth、CameraInfo topic，并向 Runtime 暴露这些 service：
 
-```text
+```
 /agentic/perception/capture_photo
 /agentic/perception/detect_color_block
 /agentic/perception/center_color_block
@@ -501,13 +501,13 @@ center = await call_skill(
 
 `perception.center_color_block` 的目标是让目标颜色积木进入可抓取的视觉区域。它可能通过相机、机械臂预设姿态或视觉 backend 完成居中，但这些细节都在 Runtime/bridge 里，App 只看结构化结果。
 
-![红色积木视觉对中调试图](../assets/color-block-grasper/01_center_red_block_debug.png)
+![红色积木视觉对中调试图](../../.gitbook/assets/01_center_red_block_debug.png)
 
 _视觉对中证据：红圈是 OpenCV 分割出的红色候选块，十字标记是目标中心点。`CENTERED` 表示候选中心已经进入 profile 配置的容差范围。_
 
 `perception.center_color_block` 对应 bridge service：
 
-```text
+```
 /agentic/perception/center_color_block
 agentic_msgs/srv/CenterColorBlock
 ```
@@ -587,13 +587,13 @@ detection = await call_skill(
 }
 ```
 
-![红色积木检测调试图](../assets/color-block-grasper/02_detect_red_block_debug.png)
+![红色积木检测调试图](../../.gitbook/assets/02_detect_red_block_debug.png)
 
 _检测证据：bridge 在调试图中画出目标轮廓、中心点和颜色标签，并在 metadata 中写入 `center_px`、`radius_px`、`depth_m`、`camera_position_m`。_
 
 `perception.detect_color_block` 对应 bridge service：
 
-```text
+```
 /agentic/perception/detect_color_block
 agentic_msgs/srv/DetectColorBlock
 ```
@@ -741,7 +741,7 @@ evidence = await call_skill(
 )
 ```
 
-![抓取前证据照片](../assets/color-block-grasper/03_before_pick_evidence.png)
+![抓取前证据照片](../../.gitbook/assets/03_before_pick_evidence.png)
 
 _抓取前证据：红色积木已经完成对中和检测，抓取动作会使用检测阶段返回的空间坐标，而不是让 App 直接控制机械臂坐标。_
 
@@ -753,7 +753,7 @@ _抓取前证据：红色积木已经完成对中和检测，抓取动作会使�
 
 创建：
 
-```text
+```
 skills/find_best_block/
   SKILL.md
   impl.py
@@ -856,7 +856,7 @@ arm = await call_skill(ctx, steps, "check_arm_gripper", "arm.get_state", {})
 
 如果机器人状态或夹爪 backend 不可用，返回：
 
-```text
+```
 UNVERIFIED_REAL_DEPENDENCY
 MANIPULATION_BACKEND_UNAVAILABLE
 ```
@@ -893,22 +893,22 @@ pick = await call_skill(
 
 这里 `manipulation.pick_color_block` 是 system skill。它的 contract 会声明：
 
-- 需要权限 `manipulation.pick.color_block`
-- 锁住 `arm`、`gripper`、`camera`、`manipulation_backend`
-- 要求安全守卫检查，例如急停释放、工作空间边界、最大时长
-- 记录 feedback、result 和 audit
+* 需要权限 `manipulation.pick.color_block`
+* 锁住 `arm`、`gripper`、`camera`、`manipulation_backend`
+* 要求安全守卫检查，例如急停释放、工作空间边界、最大时长
+* 记录 feedback、result 和 audit
 
 App 只传入“要抓什么”和“视觉检测到的位置”，不直接控制电机、不直接调用 MoveIt。
 
 抓取和放置相关 bridge 在：
 
-```text
+```
 ros2_bridge_src/agentic_capability_bridge/agentic_capability_bridge/manipulation_bridge_node.py
 ```
 
 这个 node 向 Runtime 暴露：
 
-```text
+```
 /agentic/arm/move_named
 /agentic/arm/get_state
 /agentic/gripper/set
@@ -918,14 +918,14 @@ ros2_bridge_src/agentic_capability_bridge/agentic_capability_bridge/manipulation
 
 `manipulation.pick_color_block` 对应 bridge action：
 
-```text
+```
 /agentic/manipulation/pick_color_block
 agentic_msgs/action/PickColorBlock
 ```
 
 Goal 主要字段是：
 
-```text
+```
 color
 target
 detection_json
@@ -950,7 +950,7 @@ timeout_s
 12. 调 IK，分别求 pregrasp、pick、lift 三个位置的 servo pulse。
 13. 执行动作序列：打开夹爪、对齐底座、移动到 pregrasp、下探到 pick、闭合夹爪、抬升、回到安全姿态。
 14. 每个阶段通过 action feedback 返回状态和 progress。
-15. 返回 `result_json`，包含 pick pose、pulse、duration、motion_completed 等信息。
+15. 返回 `result_json`，包含 pick pose、pulse、duration、motion\_completed 等信息。
 
 抓取规划的核心是把视觉检测得到的 `camera_position_m` 转成机械臂坐标，再求 pregrasp、pick、lift 三个点的 IK：
 
@@ -1063,7 +1063,7 @@ self._publish_servos(post_pick_lift_duration_s, [
 
 这就是为什么 App 后面必须调用视觉验证。
 
-![抓取后证据照片](../assets/color-block-grasper/04_after_pick_evidence.png)
+![抓取后证据照片](../../.gitbook/assets/04_after_pick_evidence.png)
 
 _抓取后证据：红色积木被夹到相机下方区域。完整 App 不能只看这张图或 pick 返回成功，还必须继续调用 `perception.verify_held_color_block` 做独立视觉验证。_
 
@@ -1102,12 +1102,12 @@ verification = await call_skill(
 
 `perception.verify_held_color_block` 对应 bridge service：
 
-```text
+```
 /agentic/perception/verify_held_color_block
 agentic_msgs/srv/VerifyHeldColorBlock
 ```
 
-它接收抓取前 detection 和 pick_result，不相信 pick backend 自己说“抓到了”。底层会：
+它接收抓取前 detection 和 pick\_result，不相信 pick backend 自己说“抓到了”。底层会：
 
 1. 等待新的 RGB 图像。
 2. 在 profile 配置的 gripper-held ROI 中做目标颜色 LAB 分割。
@@ -1181,14 +1181,14 @@ place = await call_skill(
 
 `manipulation.place_color_block` 对应 bridge action：
 
-```text
+```
 /agentic/manipulation/place_color_block
 agentic_msgs/action/PlaceColorBlock
 ```
 
 Goal 主要字段是：
 
-```text
+```
 color
 place_target
 pick_result_json
@@ -1245,22 +1245,22 @@ for index, item in enumerate(sequence):
 
 这说明 `place_target` 在当前实现里不是 App 直接传底层 pose，而是由 bridge/profile 映射为受控放置序列。要新增托盘、货架、回收区等放置目标，应扩展 robot profile 或 bridge 中的 allowlisted place sequence，而不是让 App 传任意机械臂坐标。
 
-![放置后证据照片](../assets/color-block-grasper/05_after_place_evidence.png)
+![放置后证据照片](../../.gitbook/assets/05_after_place_evidence.png)
 
 _放置后证据：bridge 执行受控放置序列并打开夹爪，红色积木回到工作台。App 看到的是 `released: true` 的结构化结果和对应审计记录。_
 
 ## 第十三步：判断什么时候改 App，什么时候改 bridge
 
-| 需求 | 应该改哪里 |
-| --- | --- |
-| 改任务流程，例如先拍照再对中 | App 的 `main.py` 和 workflow |
-| 改 LLM 允许的颜色、步骤、风险等级 | App 的 prompt 和 plan validator |
-| 改候选排序策略 | App skill `skills/find_best_block/impl.py` |
-| 改颜色阈值、ROI、对中增益、held ROI | robot profile 或 perception bridge 配置 |
-| 改 RGB/depth topic | robot profile |
-| 改抓取 offset、workspace bounds、pick/lift 高度 | robot profile |
-| 改 IK、servo sequence、place sequence | manipulation bridge 或 robot profile |
-| 接入新的真实相机、机械臂或夹爪 backend | ROS2 bridge package |
+| 需求                                       | 应该改哪里                                      |
+| ---------------------------------------- | ------------------------------------------ |
+| 改任务流程，例如先拍照再对中                           | App 的 `main.py` 和 workflow                 |
+| 改 LLM 允许的颜色、步骤、风险等级                      | App 的 prompt 和 plan validator              |
+| 改候选排序策略                                  | App skill `skills/find_best_block/impl.py` |
+| 改颜色阈值、ROI、对中增益、held ROI                  | robot profile 或 perception bridge 配置       |
+| 改 RGB/depth topic                        | robot profile                              |
+| 改抓取 offset、workspace bounds、pick/lift 高度 | robot profile                              |
+| 改 IK、servo sequence、place sequence       | manipulation bridge 或 robot profile        |
+| 接入新的真实相机、机械臂或夹爪 backend                  | ROS2 bridge package                        |
 
 App 的职责是“编排和验证”，bridge 的职责是“把受控 capability 转成具体机器人 backend 调用”。这条线不能混。
 
@@ -1345,13 +1345,13 @@ steps:
 
 至少覆盖这些测试：
 
-| 测试 | 目的 |
-| --- | --- |
-| manifest 测试 | 确认 `app.yaml` 有入口、权限、资源、安全策略 |
-| 边界测试 | 确认 App 没有 `import rclpy`、没有直接 ROS2/Nav2/MoveIt 调用 |
-| LLM plan 测试 | 缺字段、错误颜色、错误步骤时返回结构化错误 |
-| capability unavailable 测试 | backend 不存在时不能伪造成功 |
-| skill 测试 | `app.find_best_block` 能选择最佳候选，并处理空候选 |
+| 测试                        | 目的                                                |
+| ------------------------- | ------------------------------------------------- |
+| manifest 测试               | 确认 `app.yaml` 有入口、权限、资源、安全策略                      |
+| 边界测试                      | 确认 App 没有 `import rclpy`、没有直接 ROS2/Nav2/MoveIt 调用 |
+| LLM plan 测试               | 缺字段、错误颜色、错误步骤时返回结构化错误                             |
+| capability unavailable 测试 | backend 不存在时不能伪造成功                                |
+| skill 测试                  | `app.find_best_block` 能选择最佳候选，并处理空候选              |
 
 运行：
 
@@ -1365,25 +1365,25 @@ PYTHONPATH=agentic_runtime_src pytest -q agentic_apps/color_block_grasper_agent/
 
 提交前逐项确认：
 
-- App 可以从自然语言任务生成 JSON plan。
-- LLM plan 经过确定性 schema 和步骤校验。
-- `app.yaml` 权限和代码调用一致。
-- 真实抓取前必须人工确认。
-- 视觉识别通过 perception system skill，不直接读 ROS2 topic。
-- 抓取和放置通过 manipulation system skill，不直接调用 MoveIt。
-- App skill 有 `SKILL.md`，也有对应 backend 实现。
-- 所有失败都返回结构化 `error_code`、`reason`、`missing`、`next_action`。
-- 结果包含 `syscall_ids` 和 `audit_ids`。
-- 测试和边界检查通过。
+* App 可以从自然语言任务生成 JSON plan。
+* LLM plan 经过确定性 schema 和步骤校验。
+* `app.yaml` 权限和代码调用一致。
+* 真实抓取前必须人工确认。
+* 视觉识别通过 perception system skill，不直接读 ROS2 topic。
+* 抓取和放置通过 manipulation system skill，不直接调用 MoveIt。
+* App skill 有 `SKILL.md`，也有对应 backend 实现。
+* 所有失败都返回结构化 `error_code`、`reason`、`missing`、`next_action`。
+* 结果包含 `syscall_ids` 和 `audit_ids`。
+* 测试和边界检查通过。
 
 ## 禁止事项
 
 Agent App 不允许：
 
-- `import rclpy`
-- 发布 `/cmd_vel`
-- 直接订阅 `/scan`、`/odom`、`/tf`
-- 直接调用 Nav2 或 MoveIt action
-- 直接调用 ROS2 bridge source package
-- 让 LLM 做实时闭环控制
-- 绕过 Runtime 权限、资源锁、安全守卫或 audit log
+* `import rclpy`
+* 发布 `/cmd_vel`
+* 直接订阅 `/scan`、`/odom`、`/tf`
+* 直接调用 Nav2 或 MoveIt action
+* 直接调用 ROS2 bridge source package
+* 让 LLM 做实时闭环控制
+* 绕过 Runtime 权限、资源锁、安全守卫或 audit log

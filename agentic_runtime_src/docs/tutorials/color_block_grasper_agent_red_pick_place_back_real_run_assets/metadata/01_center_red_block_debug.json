@@ -1,0 +1,158 @@
+{
+  "base_pulse": 566,
+  "candidate": {
+    "area_px": 2666.0,
+    "center_px": [
+      309.0,
+      318.0
+    ],
+    "radius_px": 35.341
+  },
+  "centered": true,
+  "color": "red",
+  "created_unix": 1782909138.4917853,
+  "debug_image_path": "/opt/agentic/var/evidence/color_block/red_pick_place_back_center_20260701_203218_center_block_cbd82f9f1ea5.png",
+  "iterations": [
+    {
+      "base_pulse": 500,
+      "center_px": [
+        221.483,
+        311.349
+      ],
+      "centered": false,
+      "error_ratio": [
+        -0.1739,
+        -0.0016
+      ],
+      "pitch_pulse": 188
+    },
+    {
+      "base_pulse": 508,
+      "center_px": [
+        222.0,
+        312.0
+      ],
+      "centered": false,
+      "error_ratio": [
+        -0.1731,
+        0.0
+      ],
+      "pitch_pulse": 188
+    },
+    {
+      "base_pulse": 516,
+      "center_px": [
+        226.0,
+        383.0
+      ],
+      "centered": false,
+      "error_ratio": [
+        -0.1669,
+        0.1775
+      ],
+      "pitch_pulse": 188
+    },
+    {
+      "base_pulse": 524,
+      "center_px": [
+        239.0,
+        382.0
+      ],
+      "centered": false,
+      "error_ratio": [
+        -0.1466,
+        0.175
+      ],
+      "pitch_pulse": 180
+    },
+    {
+      "base_pulse": 532,
+      "center_px": [
+        253.0,
+        365.0
+      ],
+      "centered": false,
+      "error_ratio": [
+        -0.1247,
+        0.1325
+      ],
+      "pitch_pulse": 172
+    },
+    {
+      "base_pulse": 540,
+      "center_px": [
+        266.0,
+        343.0
+      ],
+      "centered": false,
+      "error_ratio": [
+        -0.1044,
+        0.0775
+      ],
+      "pitch_pulse": 166
+    },
+    {
+      "base_pulse": 548,
+      "center_px": [
+        277.0,
+        328.0
+      ],
+      "centered": false,
+      "error_ratio": [
+        -0.0872,
+        0.04
+      ],
+      "pitch_pulse": 163
+    },
+    {
+      "base_pulse": 556,
+      "center_px": [
+        290.0,
+        316.0
+      ],
+      "centered": false,
+      "error_ratio": [
+        -0.0669,
+        0.01
+      ],
+      "pitch_pulse": 163
+    },
+    {
+      "base_pulse": 562,
+      "center_px": [
+        300.923,
+        319.538
+      ],
+      "centered": false,
+      "error_ratio": [
+        -0.0498,
+        0.0188
+      ],
+      "pitch_pulse": 163
+    },
+    {
+      "base_pulse": 566,
+      "center_px": [
+        309.0,
+        318.0
+      ],
+      "centered": true,
+      "error_ratio": [
+        -0.0372,
+        0.015
+      ],
+      "pitch_pulse": 163
+    }
+  ],
+  "kind": "color_block_alignment",
+  "label": "red_pick_place_back_center",
+  "metadata_path": "/opt/agentic/var/evidence/color_block/red_pick_place_back_center_20260701_203218_center_block_cbd82f9f1ea5.json",
+  "pitch_pulse": 163,
+  "request_id": "center_block_cbd82f9f1ea5",
+  "target": "workspace",
+  "target_ratio": [
+    0.52,
+    0.78
+  ],
+  "tolerance_ratio": 0.045
+}

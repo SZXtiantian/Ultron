@@ -1,0 +1,26 @@
+{
+  "app_id": "color_block_grasper_agent",
+  "error_code": "UNVERIFIED_REAL_DEPENDENCY",
+  "missing": [
+    "robot.get_state"
+  ],
+  "next_action": "Start the Agentic ROS2 robot state bridge and rerun readiness.",
+  "note": "Safe instructional run: ROS2 bridge runner intentionally disabled, so no real robot command was executed.",
+  "reason": "robot.get_state did not verify a real robot state backend",
+  "session_id": "sess_ed9e54a8b0ff",
+  "status": "failed",
+  "steps": [
+    "llm_plan",
+    "validate_plan",
+    "validate_policy",
+    "record_context",
+    "mount_storage",
+    "write_start_record",
+    "human_confirmation",
+    "check_robot",
+    "remember_result",
+    "write_result",
+    "report_failure"
+  ],
+  "success": false
+}

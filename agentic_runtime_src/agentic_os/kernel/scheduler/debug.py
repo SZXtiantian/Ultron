@@ -310,13 +310,28 @@ def _safe_graph_dict(graph) -> dict[str, Any]:
     payload = graph.to_dict()
     root_goal = str(payload.get("root_goal") or "")
     payload["root_goal"] = _summary(root_goal)
+    route_intent = payload.get("route_intent")
+    if isinstance(route_intent, dict):
+        route_intent["meta_summary"] = _summary(route_intent.get("metadata", {}))
+        route_intent["metadata"] = sanitize_event_payload(route_intent.get("metadata", {}))
+    for requirement in payload.get("coverage_requirements", []):
+        if not isinstance(requirement, dict):
+            continue
+        requirement["meta_summary"] = _summary(requirement.get("metadata", {}))
+        requirement["metadata"] = sanitize_event_payload(requirement.get("metadata", {}))
     for node in payload.get("nodes", {}).values():
         if not isinstance(node, dict):
             continue
         node["params"] = _summary(node.get("params", {}))
+        node["meta_summary"] = _summary(node.get("metadata", {}))
         node["metadata"] = sanitize_event_payload(node.get("metadata", {}))
         if node.get("result") is not None:
             node["result"] = _summary(node.get("result"))
+    for edge in payload.get("edges", []):
+        if not isinstance(edge, dict):
+            continue
+        edge["meta_summary"] = _summary(edge.get("metadata", {}))
+        edge["metadata"] = sanitize_event_payload(edge.get("metadata", {}))
     return sanitize_event_payload(payload)
 
 

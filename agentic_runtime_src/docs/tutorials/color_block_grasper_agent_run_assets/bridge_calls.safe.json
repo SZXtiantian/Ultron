@@ -1,0 +1,13 @@
+[
+  {
+    "command": [
+      "ros2",
+      "service",
+      "call",
+      "/agentic/robot/get_state",
+      "agentic_msgs/srv/GetRobotState",
+      "{}"
+    ],
+    "timeout_s": 10
+  }
+]

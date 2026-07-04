@@ -9,6 +9,15 @@ from .ready_queue import ReadyQueue
 from .resource_arbiter import ResourceArbiter
 
 
+_TERMINAL_AGENT_AUDIT_EVENTS = {
+    "killed": "scheduler.agent.killed",
+    "exited": "scheduler.agent.exited",
+    "failed": "scheduler.agent.failed",
+    "crashed": "scheduler.agent.crashed",
+    "reaped": "scheduler.agent.reaped",
+}
+
+
 class SchedulerLifecycleHooks:
     def __init__(
         self,
@@ -31,6 +40,7 @@ class SchedulerLifecycleHooks:
     def on_suspended(self, agent_id: str, *, reason: str = "", held_syscall_ids: list[str] | None = None) -> None:
         touched_graph_ids: set[str] = set()
         held_ids = list(held_syscall_ids or [])
+        self.audit.emit("scheduler.agent.suspend_requested", agent_id=agent_id, reason=reason)
         if not held_ids:
             held = self._hold_queued_syscalls(agent_id, reason=reason)
             held_ids = [syscall.syscall_id for syscall in held]
@@ -60,6 +70,8 @@ class SchedulerLifecycleHooks:
     def on_terminal(self, agent_id: str, *, event_type: str, reason: str = "", cancelled_syscall_ids: list[str] | None = None) -> None:
         touched_graph_ids: set[str] = set()
         cancelled_ids = list(cancelled_syscall_ids or [])
+        if event_type == "killed":
+            self.audit.emit("scheduler.agent.kill_requested", agent_id=agent_id, reason=reason)
         cancelled_ids.extend(self._cancel_queued_and_held_syscalls(agent_id, reason=reason or event_type))
         terminal_status, error_code, node_event_type = _terminal_node_outcome(event_type)
         for node in self.graph_store.nodes_for_agent(agent_id):
@@ -83,7 +95,12 @@ class SchedulerLifecycleHooks:
         if not release_result.success:
             touched_graph_ids.update(self._mark_release_failure(agent_id, release_result, event_type=event_type, reason=reason))
         self._mark_terminal_graphs(touched_graph_ids, event_type, release_failed=not release_result.success)
-        self.audit.emit(f"scheduler.agent.{event_type}", agent_id=agent_id, reason=reason, cancelled_syscall_ids=sorted(set(cancelled_ids)))
+        self.audit.emit(
+            _TERMINAL_AGENT_AUDIT_EVENTS.get(event_type, f"scheduler.agent.{event_type}"),
+            agent_id=agent_id,
+            reason=reason,
+            cancelled_syscall_ids=sorted(set(cancelled_ids)),
+        )
 
     def _hold_queued_syscalls(self, agent_id: str, *, reason: str) -> list[Any]:
         if self.queue_store is None or not hasattr(self.queue_store, "hold_by_agent"):

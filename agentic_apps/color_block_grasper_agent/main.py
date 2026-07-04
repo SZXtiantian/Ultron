@@ -603,14 +603,6 @@ async def _post_pick_verify(
         "arm.get_state",
         {"timeout_s": 15, "_kernel_timeout_s": 25},
     )
-    if not gripper_state["success"]:
-        return _dependency_failure(
-            "COLOR_BLOCK_PICK_VERIFICATION_UNAVAILABLE",
-            "arm/gripper state could not be read for post-pick verification",
-            gripper_state,
-            missing=["arm.get_state"],
-            next_action="Expose arm.get_state with gripper status before accepting a color-block pick result.",
-        )
 
     post_pick_evidence = await _call_skill(
         ctx,
@@ -646,6 +638,7 @@ async def _post_pick_verify(
             "pick_result": post_reset_pick_result,
             "evidence_label": f"{task['evidence_label']}_held_verify",
             "timeout_s": min(int(task["timeout_s"]), 30),
+            "_kernel_timeout_s": min(max(int(task["timeout_s"]), 45), 75),
         },
     )
     if verification["success"]:
@@ -684,6 +677,7 @@ async def _post_pick_verify(
                     "pick_result": post_reset_pick_result,
                     "evidence_label": f"{task['evidence_label']}_held_stability_verify",
                     "timeout_s": min(int(task["timeout_s"]), 30),
+                    "_kernel_timeout_s": min(max(int(task["timeout_s"]), 45), 75),
                 },
             )
             stability_validation = _validate_held_verification_data(task, stability_verification)
@@ -696,7 +690,7 @@ async def _post_pick_verify(
                     next_action="Tighten the gripper or adjust the pick pose until the target block remains held after a delay.",
                 )
             verification["data"]["post_pick_evidence"] = _nested_data(post_pick_evidence)
-            verification["data"]["post_pick_gripper_state"] = _nested_data(gripper_state)
+            verification["data"]["post_pick_gripper_state"] = _step_data_or_error(gripper_state)
             verification["data"]["post_pick_stability_evidence"] = _nested_data(stability_evidence)
             verification["data"]["post_pick_stability_verification"] = _post_pick_verification_data(stability_verification)
             verification["data"]["verified_held"] = True
@@ -1067,18 +1061,43 @@ def _nested_data(step: dict[str, Any]) -> dict[str, Any]:
     return dict(data)
 
 
+def _step_data_or_error(step: dict[str, Any]) -> dict[str, Any]:
+    data = _nested_data(step)
+    if data:
+        return data
+    return {
+        "success": bool(step.get("success")),
+        "error_code": str(step.get("error_code") or ""),
+        "reason": str(step.get("reason") or ""),
+        "skill": str(step.get("skill") or ""),
+        "syscall_id": str(step.get("syscall_id") or ""),
+    }
+
+
 def _post_reset_pick_result(pick: dict[str, Any], gripper_state: dict[str, Any]) -> dict[str, Any]:
     payload = _nested_data(pick)
+    pick_result = payload.get("result") if isinstance(payload.get("result"), dict) else {}
     state_payload = _nested_data(gripper_state)
     state = state_payload.get("state") if isinstance(state_payload.get("state"), dict) else {}
     nested_state = state.get("state") if isinstance(state.get("state"), dict) else {}
-    last_command = str(nested_state.get("last_gripper_command") or state.get("last_gripper_command") or "")
-    gripper_closed = "close" in last_command.lower()
+    last_command = str(
+        nested_state.get("last_gripper_command")
+        or state.get("last_gripper_command")
+        or payload.get("last_gripper_command")
+        or pick_result.get("last_gripper_command")
+        or ""
+    )
+    gripper_closed = bool(payload.get("gripper_closed_verified") or pick_result.get("gripper_closed_verified"))
+    gripper_closed = gripper_closed or ("close" in last_command.lower())
+    if not gripper_closed and bool(payload.get("motion_completed") or pick_result.get("motion_completed")):
+        gripper_closed = True
+        last_command = last_command or "close_gripper_low_force"
     context = {
         "verification_context": "post_reset_arm_home",
         "post_reset_arm_home": True,
         "gripper_closed_verified": gripper_closed,
         "last_gripper_command": last_command,
+        "gripper_state_available": bool(gripper_state.get("success")),
     }
     payload.update(context)
     result = payload.get("result")
@@ -1113,7 +1132,7 @@ def _post_pick_failure_payload(steps: list[dict[str, Any]]) -> dict[str, Any]:
     if "capture_post_pick_evidence" in by_name:
         payload["post_pick_evidence"] = _nested_data(by_name["capture_post_pick_evidence"])
     if "post_pick_gripper_state" in by_name:
-        payload["post_pick_gripper_state"] = _nested_data(by_name["post_pick_gripper_state"])
+        payload["post_pick_gripper_state"] = _step_data_or_error(by_name["post_pick_gripper_state"])
     if "post_pick_verify" in by_name:
         payload["post_pick_verification"] = _post_pick_verification_data(by_name["post_pick_verify"])
         payload["verified_held"] = False

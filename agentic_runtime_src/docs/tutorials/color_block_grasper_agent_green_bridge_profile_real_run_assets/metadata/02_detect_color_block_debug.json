@@ -1,0 +1,40 @@
+{
+  "area_px": 1874.0,
+  "camera_info_frame_id": "rgb_camera_link",
+  "camera_info_topic": "/depth_cam/rgb0/camera_info",
+  "camera_position_m": [
+    0.01444,
+    0.08347,
+    0.312
+  ],
+  "center_px": [
+    347.817,
+    297.799
+  ],
+  "color": "green",
+  "confidence": 0.1464,
+  "created_unix": 1782907843.9368129,
+  "debug_image_path": "/opt/agentic/var/evidence/color_block/green_bridge_profile_grasp_20260701_201043_det_d4592db4aa7b.png",
+  "depth_frame_id": "depth_camera_link",
+  "depth_m": 0.312,
+  "depth_roi_bounds": [
+    268,
+    329,
+    318,
+    379
+  ],
+  "depth_topic": "/depth_cam/depth0/image_raw",
+  "depth_valid_count": 2768,
+  "detection_id": "det_d4592db4aa7b",
+  "encoding": "bgr8",
+  "frame_id": "rgb_camera_link",
+  "image_height": 400,
+  "image_width": 640,
+  "kind": "color_block_detection",
+  "label": "green_bridge_profile_grasp",
+  "metadata_path": "/opt/agentic/var/evidence/color_block/green_bridge_profile_grasp_20260701_201043_det_d4592db4aa7b.json",
+  "radius_px": 29.734,
+  "request_id": "detect_block_9a05a146fbec",
+  "rgb_topic": "/depth_cam/rgb0/image_raw",
+  "target": "workspace"
+}

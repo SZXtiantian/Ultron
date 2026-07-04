@@ -41,6 +41,14 @@ perception, arm, gripper, and manipulation nodes to have permissions, safety
 constraints, resource locks for non-read-only actions, and audit observability.
 Resource requests are schema-checked before arbitration, including lock mode,
 positive lease TTL, positive amount, and non-negative priority ceiling.
+Preemption emits the full required audit lifecycle: requested, accepted,
+rejected, timeout, and emergency `scheduler.safety.interrupt` events where
+applicable. A timeout remains a structured scheduler failure and is not treated
+as cancellation success.
+ACB lifecycle hooks also emit required scheduler audit events for suspend
+request, suspended, resumed, kill request, killed, exited, failed, crashed,
+reaped, queued syscall hold/resume/cancel, node cancellation, and resource
+release failure paths.
 
 Dynamic graph adaptation is exposed through
 `EnvironmentAwareDAGScheduler.apply_dynamic_graph_event(...)`. The API accepts

@@ -10,6 +10,9 @@ the traditional color-block robot package. Its runtime path uses
 For a line-by-line explanation of the vision detection and grasp execution
 path, see
 [`../../agentic_runtime_src/docs/tutorials/color_block_grasper_agent.md`](../../agentic_runtime_src/docs/tutorials/color_block_grasper_agent.md).
+For a zero-background undergraduate tutorial on how to develop an Agentic App
+from first principles using this app as the example, see
+[`../../agentic_runtime_src/docs/tutorials/color_block_grasper_agent_undergraduate_zh.md`](../../agentic_runtime_src/docs/tutorials/color_block_grasper_agent_undergraduate_zh.md).
 
 Natural-language requests such as "把红色颜色块夹到左边托盘" must be planned by
 the Runtime-owned LLM facade. The app does not parse colors or tray names from

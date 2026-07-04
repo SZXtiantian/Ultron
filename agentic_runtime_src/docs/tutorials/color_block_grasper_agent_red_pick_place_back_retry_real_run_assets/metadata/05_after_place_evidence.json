@@ -1,0 +1,22 @@
+{
+  "age_s": 0.13,
+  "data_length": 768000,
+  "encoding": "bgr8",
+  "frame_id": "rgb_camera_link",
+  "height": 400,
+  "image_path": "/opt/agentic/var/evidence/photos/red_pick_place_back_retry_after_place_20260701_213956_capture_c2ab54d2efa5.png",
+  "is_bigendian": 0,
+  "label": "red_pick_place_back_retry_after_place",
+  "metadata_path": "/opt/agentic/var/evidence/photos/red_pick_place_back_retry_after_place_20260701_213956_capture_c2ab54d2efa5.json",
+  "perception_backend_status": "CAPTURED",
+  "received_unix": 1782913196.6365156,
+  "request_id": "capture_c2ab54d2efa5",
+  "stamp": {
+    "nanosec": 559000000,
+    "sec": 1782913196
+  },
+  "step": 1920,
+  "target": "workspace",
+  "topic": "/depth_cam/rgb0/image_raw",
+  "width": 640
+}

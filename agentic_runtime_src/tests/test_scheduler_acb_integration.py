@@ -442,6 +442,12 @@ def test_scheduler_lifecycle_audits_held_and_resumed_queued_syscalls():
     assert suspend_response.data["held_syscalls"] == [syscall.syscall_id]
     assert service.queue_store.size(KernelQueueName.MEMORY) == 0
     assert any(
+        event.get("event_type") == "scheduler.agent.suspend_requested"
+        and event.get("metadata", {}).get("agent_id") == agent.agent_id
+        and event.get("metadata", {}).get("reason") == "operator_pause"
+        for event in sink.recent(limit=50)
+    )
+    assert any(
         event.get("event_type") == "scheduler.agent.suspended"
         and event.get("metadata", {}).get("held_syscall_ids") == [syscall.syscall_id]
         for event in sink.recent(limit=50)
@@ -477,6 +483,12 @@ def test_scheduler_terminal_audits_cancelled_queued_syscalls():
     assert response.data["cancelled_syscalls"] == [syscall.syscall_id]
     assert service.queue_store.size(KernelQueueName.MEMORY) == 0
     assert syscall.event.is_set()
+    assert any(
+        event.get("event_type") == "scheduler.agent.kill_requested"
+        and event.get("metadata", {}).get("agent_id") == agent.agent_id
+        and event.get("metadata", {}).get("reason") == "operator_kill"
+        for event in sink.recent(limit=50)
+    )
     assert any(
         event.get("event_type") == "scheduler.agent.killed"
         and event.get("metadata", {}).get("cancelled_syscall_ids") == [syscall.syscall_id]

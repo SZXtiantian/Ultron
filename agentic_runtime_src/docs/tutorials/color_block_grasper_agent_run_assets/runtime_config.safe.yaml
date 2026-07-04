@@ -1,0 +1,26 @@
+runtime:
+  audit_log_path: /home/ubuntu/Agentic_OS_ROS_publish/agentic_runtime_src/docs/tutorials/color_block_grasper_agent_run_assets/runtime_run/audit/audit.jsonl
+  memory_db_path: /home/ubuntu/Agentic_OS_ROS_publish/agentic_runtime_src/docs/tutorials/color_block_grasper_agent_run_assets/runtime_run/memory/memory.sqlite3
+  default_skill_timeout_s: 60
+  app_root: /home/ubuntu/Agentic_OS_ROS_publish/agentic_apps
+  skill_provider_root: /home/ubuntu/Agentic_OS_ROS_publish/agentic_runtime_src/system_skills
+  skill_provider_transport: cli
+  daemon_host: 127.0.0.1
+  daemon_port: 8765
+  session_root: /home/ubuntu/Agentic_OS_ROS_publish/agentic_runtime_src/docs/tutorials/color_block_grasper_agent_run_assets/runtime_run/sessions
+  storage_root: /home/ubuntu/Agentic_OS_ROS_publish/agentic_runtime_src/docs/tutorials/color_block_grasper_agent_run_assets/runtime_run/storage
+  context_root: /home/ubuntu/Agentic_OS_ROS_publish/agentic_runtime_src/docs/tutorials/color_block_grasper_agent_run_assets/runtime_run/context
+  scheduler_policy: single_robot_fifo
+  memory_provider: sqlite
+  tool_root: /home/ubuntu/Agentic_OS_ROS_publish/agentic_runtime_src/docs/tutorials/color_block_grasper_agent_run_assets/runtime_run/tools
+  bridge_root: /home/ubuntu/Agentic_OS_ROS_publish/agentic_runtime_src/docs/tutorials/color_block_grasper_agent_run_assets/runtime_run/bridges/ros2
+  robot_profile_root: /home/ubuntu/Agentic_OS_ROS_publish/agentic_runtime_src/configs/robot_profiles
+  enable_daemon_api: true
+kernel:
+  scheduler_policy: fifo
+  tool:
+    tool_root: /home/ubuntu/Agentic_OS_ROS_publish/agentic_runtime_src/docs/tutorials/color_block_grasper_agent_run_assets/runtime_run/tools
+    mcp_enabled: false
+  access:
+    policy: default
+    intervention_provider: deny_by_default

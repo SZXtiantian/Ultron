@@ -1,0 +1,22 @@
+{
+  "age_s": 0.013,
+  "data_length": 768000,
+  "encoding": "bgr8",
+  "frame_id": "rgb_camera_link",
+  "height": 400,
+  "image_path": "/opt/agentic/var/evidence/photos/red_block_grasp_20260701_150605_capture_b9d41c64cf02.png",
+  "is_bigendian": 0,
+  "label": "red_block_grasp",
+  "metadata_path": "/opt/agentic/var/evidence/photos/red_block_grasp_20260701_150605_capture_b9d41c64cf02.json",
+  "perception_backend_status": "CAPTURED",
+  "received_unix": 1782889565.868642,
+  "request_id": "capture_b9d41c64cf02",
+  "stamp": {
+    "nanosec": 822000000,
+    "sec": 1782889565
+  },
+  "step": 1920,
+  "target": "workspace",
+  "topic": "/depth_cam/rgb0/image_raw",
+  "width": 640
+}

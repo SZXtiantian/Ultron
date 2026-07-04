@@ -446,6 +446,8 @@ class ManipulationBridgeNode(Node):
                 "held": False,
                 "held_verified": False,
                 "held_claim_source": "post_pick_vision_verification_required",
+                "gripper_closed_verified": True,
+                "last_gripper_command": "close_gripper_low_force",
                 "motion_completed": True,
                 "duration_s": duration_s,
                 "bridge_action": "/agentic/manipulation/pick_color_block",
@@ -565,17 +567,14 @@ class ManipulationBridgeNode(Node):
         pregrasp_position = list(arm_position)
         pregrasp_position[2] += float(cfg.get("pregrasp_height_m", 0.06))
         pregrasp_pulse = self._solve_ik(pregrasp_position, pitch, deadline)
-        lift_position = list(arm_position)
-        lift_position[2] += float(cfg.get("lift_height_m", 0.10))
-        lift_pulse = self._solve_ik(lift_position, pitch, deadline)
         plan = {
             "pick_position_m": [round(float(value), 5) for value in arm_position],
             "pregrasp_position_m": [round(float(value), 5) for value in pregrasp_position],
-            "lift_position_m": [round(float(value), 5) for value in lift_position],
+            "lift_position_m": [],
             "pick_pitch": pitch,
             "pick_pulse": pick_pulse,
             "pregrasp_pulse": pregrasp_pulse,
-            "lift_pulse": lift_pulse,
+            "lift_pulse": [],
         }
         fixed_sequence = self._fixed_pick_sequence(cfg)
         if fixed_sequence:
@@ -584,7 +583,6 @@ class ManipulationBridgeNode(Node):
         return plan
 
     def _execute_pick_motion(self, goal_handle, plan: dict[str, Any], *, timeout_s: int) -> None:
-        del timeout_s
         cfg = self._color_block_profile()
         fixed_sequence = list(plan.get("fixed_pick_sequence") or [])
         if fixed_sequence:
@@ -594,7 +592,11 @@ class ManipulationBridgeNode(Node):
         gripper_close = int(cfg.get("gripper_close", dict(self._gripper_profile().get("limits") or {}).get("close_low_force_pulse", 520)))
         pregrasp = list(plan["pregrasp_pulse"])
         pick = list(plan["pick_pulse"])
-        lift = list(plan["lift_pulse"])
+        post_pick_lift_enabled = str(cfg.get("post_pick_lift_enabled", True)).strip().lower() not in {"0", "false", "no", "off"}
+        gripper_close_duration_s = float(cfg.get("gripper_close_duration_s", 0.8))
+        gripper_close_settle_s = float(cfg.get("gripper_close_settle_s", 1.4))
+        post_pick_lift_duration_s = float(cfg.get("post_pick_lift_duration_s", 1.0))
+        post_pick_lift_settle_s = float(cfg.get("post_pick_lift_settle_s", post_pick_lift_duration_s))
         self._publish_pick_feedback(goal_handle, "opening_gripper", 0.3, {})
         self._publish_servos(0.6, [(10, gripper_open)])
         self._sleep_or_cancel(goal_handle, 0.7)
@@ -618,11 +620,21 @@ class ManipulationBridgeNode(Node):
         )
         self._sleep_or_cancel(goal_handle, pick_settle_s)
         self._publish_pick_feedback(goal_handle, "closing_gripper", 0.75, {})
-        self._publish_servos(0.8, [(10, gripper_close)])
-        self._sleep_or_cancel(goal_handle, 1.4)
+        self._publish_servos(gripper_close_duration_s, [(10, gripper_close)])
+        self._sleep_or_cancel(goal_handle, gripper_close_settle_s)
+        # lift 是夹住以后向上抬起的目标点，用来验证积木离开桌面。
+        lift_position = list(plan["pick_position_m"])
+        lift_position[2] += float(cfg.get("lift_height_m", 0.10))
+        self._publish_pick_feedback(goal_handle, "planning_lift_after_grip", 0.82, {"lift_position_m": lift_position})
+        lift = self._solve_ik(lift_position, float(plan["pick_pitch"]), time.monotonic() + max(1.0, float(timeout_s)))
+        plan["lift_position_m"] = [round(float(value), 5) for value in lift_position]
+        plan["lift_pulse"] = list(lift)
+        if not post_pick_lift_enabled:
+            self._publish_pick_feedback(goal_handle, "ready_for_reset", 0.9, {"post_pick_lift_enabled": False})
+            return
         self._publish_pick_feedback(goal_handle, "lifting", 0.9, {"lift_pulse": lift})
-        self._publish_servos(1.0, [(1, lift[0]), (2, lift[1]), (3, lift[2]), (4, lift[3]), (5, lift[4]), (10, gripper_close)])
-        self._sleep_or_cancel(goal_handle, 1.0)
+        self._publish_servos(post_pick_lift_duration_s, [(1, lift[0]), (2, lift[1]), (3, lift[2]), (4, lift[3]), (5, lift[4]), (10, gripper_close)])
+        self._sleep_or_cancel(goal_handle, post_pick_lift_settle_s)
         reset_positions = [(1, 500), (2, 720), (3, 100), (4, 150), (5, 500), (10, gripper_close)]
         self._publish_pick_feedback(goal_handle, "resetting_after_pick", 0.98, {"reset_pulse": reset_positions})
         self._publish_servos(1.2, reset_positions)

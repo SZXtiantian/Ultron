@@ -1,0 +1,874 @@
+{
+  "success": true,
+  "error_code": "",
+  "reason": "",
+  "session_id": "sess_480903551c41",
+  "agent_id": "agent_sess_480903551c41_red_pick_place_back",
+  "task": {
+    "task_text": "夹起红色块，然后放回桌面 workspace。",
+    "target_color": "red",
+    "place_target": "workspace",
+    "profile_file_used": "/opt/agentic/etc/bridge_profiles/rosorin_arm_camera.yaml"
+  },
+  "steps": [
+    {
+      "name": "precheck_photo",
+      "skill": "perception.capture_photo",
+      "success": true,
+      "error_code": "",
+      "reason": "",
+      "audit_id": "audit_013477",
+      "data": {
+        "error_code": "",
+        "reason": "",
+        "image_path": "/opt/agentic/var/evidence/photos/red_pick_place_back_retry_precheck_20260701_213844_capture_d85eba0502d0.png",
+        "metadata_path": "/opt/agentic/var/evidence/photos/red_pick_place_back_retry_precheck_20260701_213844_capture_d85eba0502d0.json",
+        "evidence": {
+          "target": "workspace",
+          "label": "red_pick_place_back_retry_precheck",
+          "request_id": "capture_d85eba0502d0",
+          "topic": "/depth_cam/rgb0/image_raw",
+          "frame_id": "rgb_camera_link",
+          "stamp": {
+            "sec": 1782913124,
+            "nanosec": 722000000
+          },
+          "height": 400,
+          "width": 640,
+          "encoding": "bgr8",
+          "is_bigendian": 0,
+          "step": 1920,
+          "data_length": 768000,
+          "age_s": 0.071,
+          "received_unix": 1782913124.8009703,
+          "perception_backend_status": "CAPTURED",
+          "image_path": "/opt/agentic/var/evidence/photos/red_pick_place_back_retry_precheck_20260701_213844_capture_d85eba0502d0.png",
+          "metadata_path": "/opt/agentic/var/evidence/photos/red_pick_place_back_retry_precheck_20260701_213844_capture_d85eba0502d0.json"
+        }
+      }
+    },
+    {
+      "name": "check_robot",
+      "skill": "robot.get_state",
+      "success": true,
+      "error_code": "",
+      "reason": "",
+      "audit_id": "audit_013478",
+      "data": {
+        "error_code": "",
+        "reason": "",
+        "state": {
+          "robot_id": "real_robot",
+          "mode": "real_nav2",
+          "battery_state": "unknown",
+          "current_place": "",
+          "active_task_id": "",
+          "is_localized": false,
+          "is_moving": false,
+          "estop_pressed": false,
+          "battery_percent": 0.0,
+          "state": {
+            "source": "state_bridge_node",
+            "mode": "real_nav2",
+            "profile_name": "rosorin_arm_camera",
+            "camera_ready": true,
+            "camera_topics": [
+              "/depth_cam/rgb0/image_raw",
+              "/camera/color/image_raw"
+            ],
+            "arm_backend_type": "servo_action_group",
+            "arm_backend_available": true,
+            "arm_command_topic": "/servo_controller",
+            "arm_status_service_available": false,
+            "arm_status_service": "",
+            "action_group_path": "/home/ubuntu/software/arm_pc/ActionGroups",
+            "action_files_available": {
+              "arm_home": true,
+              "camera_center": true,
+              "camera_yaw_left_15": true,
+              "camera_yaw_right_15": true,
+              "camera_pitch_up_15": true
+            },
+            "gripper_topic_visible": true,
+            "gripper_topic": "/servo_controller",
+            "success": true,
+            "error_code": "",
+            "reason": ""
+          },
+          "pose": {}
+        }
+      }
+    },
+    {
+      "name": "check_arm_gripper",
+      "skill": "arm.get_state",
+      "success": true,
+      "error_code": "",
+      "reason": "",
+      "audit_id": "audit_013479",
+      "data": {
+        "error_code": "",
+        "reason": "",
+        "state": {
+          "readiness": "ready",
+          "active_action": "",
+          "is_moving": false,
+          "gripper_ready": true,
+          "stop_available": true,
+          "state": {
+            "arm_command_topic": "/servo_controller",
+            "arm_status_service": "",
+            "arm_backend_type": "servo_action_group",
+            "arm_backend_available": true,
+            "action_group_path": "/home/ubuntu/software/arm_pc/ActionGroups",
+            "action_files_available": {
+              "arm_home": true,
+              "camera_center": true,
+              "camera_yaw_left_15": true,
+              "camera_yaw_right_15": true,
+              "camera_pitch_up_15": true
+            },
+            "camera_pose_actions_available": {
+              "camera_center": true,
+              "camera_yaw_left_15": true,
+              "camera_yaw_right_15": true,
+              "camera_pitch_up_15": true
+            },
+            "gripper_topic": "/servo_controller",
+            "gripper_subscribers": 1,
+            "last_gripper_command": "",
+            "stop_backend": {
+              "type": "action_group_controller.stop_action_group",
+              "reason": "AgenticOS bridge owns the vendor ActionGroupController instance while an action is active."
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "prepare_arm_home",
+      "skill": "arm.move_named",
+      "success": true,
+      "error_code": "",
+      "reason": "",
+      "audit_id": "audit_013480",
+      "data": {
+        "error_code": "",
+        "reason": "",
+        "result": {
+          "status": "finished",
+          "duration_s": 1.007,
+          "profile_name": "rosorin_arm_camera",
+          "backend": "servo_action_group",
+          "action_name": "arm_home",
+          "backend_type": "servo_action_group",
+          "backend_action": "init",
+          "command_topic": "/servo_controller",
+          "status_service": "",
+          "action_group_path": "/home/ubuntu/software/arm_pc/ActionGroups",
+          "action_file": "/home/ubuntu/software/arm_pc/ActionGroups/init.d6a"
+        }
+      }
+    },
+    {
+      "name": "center_red_block",
+      "skill": "perception.center_color_block",
+      "success": true,
+      "error_code": "",
+      "reason": "",
+      "audit_id": "audit_013481",
+      "data": {
+        "error_code": "",
+        "reason": "",
+        "alignment": {
+          "base_pulse": 500,
+          "candidate": {
+            "area_px": 2562.0,
+            "center_px": [
+              337.488,
+              324.277
+            ],
+            "radius_px": 34.487
+          },
+          "centered": true,
+          "evidence_image_path": "/opt/agentic/var/evidence/color_block/red_pick_place_back_retry_center_20260701_213904_center_block_d2f1f0a41201.png",
+          "evidence_metadata_path": "/opt/agentic/var/evidence/color_block/red_pick_place_back_retry_center_20260701_213904_center_block_d2f1f0a41201.json",
+          "iterations": 8,
+          "pitch_pulse": 172,
+          "target_color": "red"
+        },
+        "evidence": {
+          "base_pulse": 500,
+          "candidate": {
+            "area_px": 2562.0,
+            "center_px": [
+              337.488,
+              324.277
+            ],
+            "radius_px": 34.487
+          },
+          "centered": true,
+          "color": "red",
+          "created_unix": 1782913144.1008472,
+          "debug_image_path": "/opt/agentic/var/evidence/color_block/red_pick_place_back_retry_center_20260701_213904_center_block_d2f1f0a41201.png",
+          "iterations": [
+            {
+              "base_pulse": 500,
+              "center_px": [
+                337.328,
+                271.568
+              ],
+              "centered": false,
+              "error_ratio": [
+                0.0071,
+                -0.1011
+              ],
+              "pitch_pulse": 188
+            },
+            {
+              "base_pulse": 500,
+              "center_px": [
+                337.328,
+                271.568
+              ],
+              "centered": false,
+              "error_ratio": [
+                0.0071,
+                -0.1011
+              ],
+              "pitch_pulse": 193
+            },
+            {
+              "base_pulse": 500,
+              "center_px": [
+                337.0,
+                371.0
+              ],
+              "centered": false,
+              "error_ratio": [
+                0.0066,
+                0.1475
+              ],
+              "pitch_pulse": 198
+            },
+            {
+              "base_pulse": 500,
+              "center_px": [
+                338.0,
+                376.0
+              ],
+              "centered": false,
+              "error_ratio": [
+                0.0081,
+                0.16
+              ],
+              "pitch_pulse": 191
+            },
+            {
+              "base_pulse": 500,
+              "center_px": [
+                337.0,
+                363.0
+              ],
+              "centered": false,
+              "error_ratio": [
+                0.0066,
+                0.1275
+              ],
+              "pitch_pulse": 184
+            },
+            {
+              "base_pulse": 500,
+              "center_px": [
+                337.748,
+                346.854
+              ],
+              "centered": false,
+              "error_ratio": [
+                0.0077,
+                0.0871
+              ],
+              "pitch_pulse": 178
+            },
+            {
+              "base_pulse": 500,
+              "center_px": [
+                337.0,
+                333.0
+              ],
+              "centered": false,
+              "error_ratio": [
+                0.0066,
+                0.0525
+              ],
+              "pitch_pulse": 174
+            },
+            {
+              "base_pulse": 500,
+              "center_px": [
+                337.488,
+                324.277
+              ],
+              "centered": true,
+              "error_ratio": [
+                0.0073,
+                0.0307
+              ],
+              "pitch_pulse": 172
+            }
+          ],
+          "kind": "color_block_alignment",
+          "label": "red_pick_place_back_retry_center",
+          "metadata_path": "/opt/agentic/var/evidence/color_block/red_pick_place_back_retry_center_20260701_213904_center_block_d2f1f0a41201.json",
+          "pitch_pulse": 172,
+          "request_id": "center_block_d2f1f0a41201",
+          "target": "workspace",
+          "target_ratio": [
+            0.52,
+            0.78
+          ],
+          "tolerance_ratio": 0.045
+        }
+      }
+    },
+    {
+      "name": "detect_red_block",
+      "skill": "perception.detect_color_block",
+      "success": true,
+      "error_code": "",
+      "reason": "",
+      "audit_id": "audit_013482",
+      "data": {
+        "error_code": "",
+        "reason": "",
+        "detection": {
+          "area_px": 2524.0,
+          "camera_position_m": [
+            0.0069,
+            0.10327,
+            0.32533
+          ],
+          "center_px": [
+            337.381,
+            318.616
+          ],
+          "color": "red",
+          "confidence": 0.1972,
+          "depth_m": 0.32533,
+          "detection_id": "det_0c42f13eac96",
+          "evidence_image_path": "/opt/agentic/var/evidence/color_block/red_pick_place_back_retry_20260701_213908_det_0c42f13eac96.png",
+          "evidence_metadata_path": "/opt/agentic/var/evidence/color_block/red_pick_place_back_retry_20260701_213908_det_0c42f13eac96.json",
+          "frame_id": "rgb_camera_link",
+          "radius_px": 34.14,
+          "target": "workspace"
+        },
+        "evidence": {
+          "area_px": 2524.0,
+          "camera_info_frame_id": "rgb_camera_link",
+          "camera_info_topic": "/depth_cam/rgb0/camera_info",
+          "camera_position_m": [
+            0.0069,
+            0.10327,
+            0.32533
+          ],
+          "center_px": [
+            337.381,
+            318.616
+          ],
+          "color": "red",
+          "confidence": 0.1972,
+          "created_unix": 1782913148.5519397,
+          "debug_image_path": "/opt/agentic/var/evidence/color_block/red_pick_place_back_retry_20260701_213908_det_0c42f13eac96.png",
+          "depth_frame_id": "depth_camera_link",
+          "depth_m": 0.32533,
+          "depth_roi_bounds": [
+            285,
+            354,
+            303,
+            372
+          ],
+          "depth_topic": "/depth_cam/depth0/image_raw",
+          "depth_valid_count": 3594,
+          "detection_id": "det_0c42f13eac96",
+          "encoding": "bgr8",
+          "frame_id": "rgb_camera_link",
+          "image_height": 400,
+          "image_width": 640,
+          "kind": "color_block_detection",
+          "label": "red_pick_place_back_retry",
+          "metadata_path": "/opt/agentic/var/evidence/color_block/red_pick_place_back_retry_20260701_213908_det_0c42f13eac96.json",
+          "radius_px": 34.14,
+          "request_id": "detect_block_777aefe9e88e",
+          "rgb_topic": "/depth_cam/rgb0/image_raw",
+          "target": "workspace"
+        }
+      }
+    },
+    {
+      "name": "before_pick_evidence",
+      "skill": "perception.capture_photo",
+      "success": true,
+      "error_code": "",
+      "reason": "",
+      "audit_id": "audit_013483",
+      "data": {
+        "error_code": "",
+        "reason": "",
+        "image_path": "/opt/agentic/var/evidence/photos/red_pick_place_back_retry_before_pick_20260701_213913_capture_016ca16209fe.png",
+        "metadata_path": "/opt/agentic/var/evidence/photos/red_pick_place_back_retry_before_pick_20260701_213913_capture_016ca16209fe.json",
+        "evidence": {
+          "target": "workspace",
+          "label": "red_pick_place_back_retry_before_pick",
+          "request_id": "capture_016ca16209fe",
+          "topic": "/depth_cam/rgb0/image_raw",
+          "frame_id": "rgb_camera_link",
+          "stamp": {
+            "sec": 1782913153,
+            "nanosec": 919000000
+          },
+          "height": 400,
+          "width": 640,
+          "encoding": "bgr8",
+          "is_bigendian": 0,
+          "step": 1920,
+          "data_length": 768000,
+          "age_s": 0.032,
+          "received_unix": 1782913153.9691062,
+          "perception_backend_status": "CAPTURED",
+          "image_path": "/opt/agentic/var/evidence/photos/red_pick_place_back_retry_before_pick_20260701_213913_capture_016ca16209fe.png",
+          "metadata_path": "/opt/agentic/var/evidence/photos/red_pick_place_back_retry_before_pick_20260701_213913_capture_016ca16209fe.json"
+        }
+      }
+    },
+    {
+      "name": "pick_red_block",
+      "skill": "manipulation.pick_color_block",
+      "success": true,
+      "error_code": "",
+      "reason": "",
+      "audit_id": "audit_013484",
+      "data": {
+        "error_code": "",
+        "reason": "",
+        "result": {
+          "arm_position_m": [
+            0.25122,
+            -0.0019,
+            -0.00276
+          ],
+          "bridge_action": "/agentic/manipulation/pick_color_block",
+          "color": "red",
+          "detection": {
+            "area_px": 2524.0,
+            "camera_position_m": [
+              0.0069,
+              0.10327,
+              0.32533
+            ],
+            "center_px": [
+              337.381,
+              318.616
+            ],
+            "color": "red",
+            "confidence": 0.1972,
+            "depth_m": 0.32533,
+            "detection_id": "det_0c42f13eac96",
+            "evidence_image_path": "/opt/agentic/var/evidence/color_block/red_pick_place_back_retry_20260701_213908_det_0c42f13eac96.png",
+            "evidence_metadata_path": "/opt/agentic/var/evidence/color_block/red_pick_place_back_retry_20260701_213908_det_0c42f13eac96.json",
+            "frame_id": "rgb_camera_link",
+            "radius_px": 34.14,
+            "target": "workspace"
+          },
+          "duration_s": 8.69,
+          "execution_strategy": "ik_color_block_pick",
+          "held": false,
+          "held_claim_source": "post_pick_vision_verification_required",
+          "held_verified": false,
+          "lift_position_m": [
+            0.25122,
+            -0.0019,
+            0.07724
+          ],
+          "lift_pulse": [
+            498,
+            225,
+            446,
+            195,
+            504
+          ],
+          "motion_completed": true,
+          "motion_sequence": [],
+          "pick_pitch": 76.0,
+          "pick_pulse": [
+            498,
+            105,
+            481,
+            267,
+            504
+          ],
+          "pregrasp_position_m": [
+            0.25122,
+            -0.0019,
+            0.03724
+          ],
+          "pregrasp_pulse": [
+            498,
+            167,
+            462,
+            223,
+            504
+          ],
+          "target": "workspace"
+        }
+      }
+    },
+    {
+      "name": "reset_arm_home_holding_gripper",
+      "skill": "arm.move_named",
+      "success": true,
+      "error_code": "",
+      "reason": "",
+      "audit_id": "audit_013485",
+      "data": {
+        "error_code": "",
+        "reason": "",
+        "result": {
+          "status": "finished",
+          "duration_s": 1.004,
+          "profile_name": "rosorin_arm_camera",
+          "backend": "servo_action_group",
+          "action_name": "arm_home",
+          "backend_type": "servo_action_group",
+          "backend_action": "init",
+          "command_topic": "/servo_controller",
+          "status_service": "",
+          "action_group_path": "/home/ubuntu/software/arm_pc/ActionGroups",
+          "action_file": "/home/ubuntu/software/arm_pc/ActionGroups/init.d6a",
+          "gripper_override_pulse": 650,
+          "gripper_override_source": "last_close_command"
+        }
+      }
+    },
+    {
+      "name": "after_pick_evidence",
+      "skill": "perception.capture_photo",
+      "success": true,
+      "error_code": "",
+      "reason": "",
+      "audit_id": "audit_013486",
+      "data": {
+        "error_code": "",
+        "reason": "",
+        "image_path": "/opt/agentic/var/evidence/photos/red_pick_place_back_retry_after_pick_20260701_213938_capture_69bb7a13f283.png",
+        "metadata_path": "/opt/agentic/var/evidence/photos/red_pick_place_back_retry_after_pick_20260701_213938_capture_69bb7a13f283.json",
+        "evidence": {
+          "target": "workspace",
+          "label": "red_pick_place_back_retry_after_pick",
+          "request_id": "capture_69bb7a13f283",
+          "topic": "/depth_cam/rgb0/image_raw",
+          "frame_id": "rgb_camera_link",
+          "stamp": {
+            "sec": 1782913178,
+            "nanosec": 320000000
+          },
+          "height": 400,
+          "width": 640,
+          "encoding": "bgr8",
+          "is_bigendian": 0,
+          "step": 1920,
+          "data_length": 768000,
+          "age_s": 0.124,
+          "received_unix": 1782913178.3937964,
+          "perception_backend_status": "CAPTURED",
+          "image_path": "/opt/agentic/var/evidence/photos/red_pick_place_back_retry_after_pick_20260701_213938_capture_69bb7a13f283.png",
+          "metadata_path": "/opt/agentic/var/evidence/photos/red_pick_place_back_retry_after_pick_20260701_213938_capture_69bb7a13f283.json"
+        }
+      }
+    },
+    {
+      "name": "place_red_block_workspace",
+      "skill": "manipulation.place_color_block",
+      "success": true,
+      "error_code": "",
+      "reason": "",
+      "audit_id": "audit_013487",
+      "data": {
+        "error_code": "",
+        "reason": "",
+        "result": {
+          "bridge_action": "/agentic/manipulation/place_color_block",
+          "color": "red",
+          "duration_s": 5.405,
+          "held": false,
+          "pick_result": {
+            "arm_position_m": [
+              0.25122,
+              -0.0019,
+              -0.00276
+            ],
+            "bridge_action": "/agentic/manipulation/pick_color_block",
+            "color": "red",
+            "detection": {
+              "area_px": 2524.0,
+              "camera_position_m": [
+                0.0069,
+                0.10327,
+                0.32533
+              ],
+              "center_px": [
+                337.381,
+                318.616
+              ],
+              "color": "red",
+              "confidence": 0.1972,
+              "depth_m": 0.32533,
+              "detection_id": "det_0c42f13eac96",
+              "evidence_image_path": "/opt/agentic/var/evidence/color_block/red_pick_place_back_retry_20260701_213908_det_0c42f13eac96.png",
+              "evidence_metadata_path": "/opt/agentic/var/evidence/color_block/red_pick_place_back_retry_20260701_213908_det_0c42f13eac96.json",
+              "frame_id": "rgb_camera_link",
+              "radius_px": 34.14,
+              "target": "workspace"
+            },
+            "duration_s": 8.69,
+            "execution_strategy": "ik_color_block_pick",
+            "gripper_closed_verified": true,
+            "held": false,
+            "held_claim_source": "post_pick_vision_verification_required",
+            "held_verified": false,
+            "last_gripper_command": "close_gripper_low_force",
+            "lift_position_m": [
+              0.25122,
+              -0.0019,
+              0.07724
+            ],
+            "lift_pulse": [
+              498,
+              225,
+              446,
+              195,
+              504
+            ],
+            "motion_completed": true,
+            "motion_sequence": [],
+            "pick_pitch": 76.0,
+            "pick_pulse": [
+              498,
+              105,
+              481,
+              267,
+              504
+            ],
+            "post_reset_arm_home": true,
+            "pregrasp_position_m": [
+              0.25122,
+              -0.0019,
+              0.03724
+            ],
+            "pregrasp_pulse": [
+              498,
+              167,
+              462,
+              223,
+              504
+            ],
+            "target": "workspace"
+          },
+          "place_target": "workspace",
+          "released": true
+        }
+      }
+    },
+    {
+      "name": "after_place_evidence",
+      "skill": "perception.capture_photo",
+      "success": true,
+      "error_code": "",
+      "reason": "",
+      "audit_id": "audit_013488",
+      "data": {
+        "error_code": "",
+        "reason": "",
+        "image_path": "/opt/agentic/var/evidence/photos/red_pick_place_back_retry_after_place_20260701_213956_capture_c2ab54d2efa5.png",
+        "metadata_path": "/opt/agentic/var/evidence/photos/red_pick_place_back_retry_after_place_20260701_213956_capture_c2ab54d2efa5.json",
+        "evidence": {
+          "target": "workspace",
+          "label": "red_pick_place_back_retry_after_place",
+          "request_id": "capture_c2ab54d2efa5",
+          "topic": "/depth_cam/rgb0/image_raw",
+          "frame_id": "rgb_camera_link",
+          "stamp": {
+            "sec": 1782913196,
+            "nanosec": 559000000
+          },
+          "height": 400,
+          "width": 640,
+          "encoding": "bgr8",
+          "is_bigendian": 0,
+          "step": 1920,
+          "data_length": 768000,
+          "age_s": 0.13,
+          "received_unix": 1782913196.6365156,
+          "perception_backend_status": "CAPTURED",
+          "image_path": "/opt/agentic/var/evidence/photos/red_pick_place_back_retry_after_place_20260701_213956_capture_c2ab54d2efa5.png",
+          "metadata_path": "/opt/agentic/var/evidence/photos/red_pick_place_back_retry_after_place_20260701_213956_capture_c2ab54d2efa5.json"
+        }
+      }
+    }
+  ],
+  "pick_result": {
+    "arm_position_m": [
+      0.25122,
+      -0.0019,
+      -0.00276
+    ],
+    "bridge_action": "/agentic/manipulation/pick_color_block",
+    "color": "red",
+    "detection": {
+      "area_px": 2524.0,
+      "camera_position_m": [
+        0.0069,
+        0.10327,
+        0.32533
+      ],
+      "center_px": [
+        337.381,
+        318.616
+      ],
+      "color": "red",
+      "confidence": 0.1972,
+      "depth_m": 0.32533,
+      "detection_id": "det_0c42f13eac96",
+      "evidence_image_path": "/opt/agentic/var/evidence/color_block/red_pick_place_back_retry_20260701_213908_det_0c42f13eac96.png",
+      "evidence_metadata_path": "/opt/agentic/var/evidence/color_block/red_pick_place_back_retry_20260701_213908_det_0c42f13eac96.json",
+      "frame_id": "rgb_camera_link",
+      "radius_px": 34.14,
+      "target": "workspace"
+    },
+    "duration_s": 8.69,
+    "execution_strategy": "ik_color_block_pick",
+    "held": false,
+    "held_claim_source": "post_pick_vision_verification_required",
+    "held_verified": false,
+    "lift_position_m": [
+      0.25122,
+      -0.0019,
+      0.07724
+    ],
+    "lift_pulse": [
+      498,
+      225,
+      446,
+      195,
+      504
+    ],
+    "motion_completed": true,
+    "motion_sequence": [],
+    "pick_pitch": 76.0,
+    "pick_pulse": [
+      498,
+      105,
+      481,
+      267,
+      504
+    ],
+    "pregrasp_position_m": [
+      0.25122,
+      -0.0019,
+      0.03724
+    ],
+    "pregrasp_pulse": [
+      498,
+      167,
+      462,
+      223,
+      504
+    ],
+    "target": "workspace",
+    "post_reset_arm_home": true,
+    "gripper_closed_verified": true,
+    "last_gripper_command": "close_gripper_low_force"
+  },
+  "place_result": {
+    "bridge_action": "/agentic/manipulation/place_color_block",
+    "color": "red",
+    "duration_s": 5.405,
+    "held": false,
+    "pick_result": {
+      "arm_position_m": [
+        0.25122,
+        -0.0019,
+        -0.00276
+      ],
+      "bridge_action": "/agentic/manipulation/pick_color_block",
+      "color": "red",
+      "detection": {
+        "area_px": 2524.0,
+        "camera_position_m": [
+          0.0069,
+          0.10327,
+          0.32533
+        ],
+        "center_px": [
+          337.381,
+          318.616
+        ],
+        "color": "red",
+        "confidence": 0.1972,
+        "depth_m": 0.32533,
+        "detection_id": "det_0c42f13eac96",
+        "evidence_image_path": "/opt/agentic/var/evidence/color_block/red_pick_place_back_retry_20260701_213908_det_0c42f13eac96.png",
+        "evidence_metadata_path": "/opt/agentic/var/evidence/color_block/red_pick_place_back_retry_20260701_213908_det_0c42f13eac96.json",
+        "frame_id": "rgb_camera_link",
+        "radius_px": 34.14,
+        "target": "workspace"
+      },
+      "duration_s": 8.69,
+      "execution_strategy": "ik_color_block_pick",
+      "gripper_closed_verified": true,
+      "held": false,
+      "held_claim_source": "post_pick_vision_verification_required",
+      "held_verified": false,
+      "last_gripper_command": "close_gripper_low_force",
+      "lift_position_m": [
+        0.25122,
+        -0.0019,
+        0.07724
+      ],
+      "lift_pulse": [
+        498,
+        225,
+        446,
+        195,
+        504
+      ],
+      "motion_completed": true,
+      "motion_sequence": [],
+      "pick_pitch": 76.0,
+      "pick_pulse": [
+        498,
+        105,
+        481,
+        267,
+        504
+      ],
+      "post_reset_arm_home": true,
+      "pregrasp_position_m": [
+        0.25122,
+        -0.0019,
+        0.03724
+      ],
+      "pregrasp_pulse": [
+        498,
+        167,
+        462,
+        223,
+        504
+      ],
+      "target": "workspace"
+    },
+    "place_target": "workspace",
+    "released": true
+  },
+  "started_at": "2026-07-01T13:38:39.703649+00:00",
+  "ended_at": "2026-07-01T21:39:57.415358"
+}

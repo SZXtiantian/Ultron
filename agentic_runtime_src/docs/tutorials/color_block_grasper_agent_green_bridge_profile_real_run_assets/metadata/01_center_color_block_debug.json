@@ -1,0 +1,41 @@
+{
+  "base_pulse": 500,
+  "candidate": {
+    "area_px": 1874.0,
+    "center_px": [
+      347.817,
+      297.799
+    ],
+    "radius_px": 29.734
+  },
+  "centered": true,
+  "color": "green",
+  "created_unix": 1782907840.543014,
+  "debug_image_path": "/opt/agentic/var/evidence/color_block/green_bridge_profile_grasp_center_20260701_201040_center_block_8f6776a72057.png",
+  "iterations": [
+    {
+      "base_pulse": 500,
+      "center_px": [
+        347.817,
+        297.799
+      ],
+      "centered": true,
+      "error_ratio": [
+        0.0235,
+        -0.0355
+      ],
+      "pitch_pulse": 188
+    }
+  ],
+  "kind": "color_block_alignment",
+  "label": "green_bridge_profile_grasp_center",
+  "metadata_path": "/opt/agentic/var/evidence/color_block/green_bridge_profile_grasp_center_20260701_201040_center_block_8f6776a72057.json",
+  "pitch_pulse": 188,
+  "request_id": "center_block_8f6776a72057",
+  "target": "workspace",
+  "target_ratio": [
+    0.52,
+    0.78
+  ],
+  "tolerance_ratio": 0.045
+}

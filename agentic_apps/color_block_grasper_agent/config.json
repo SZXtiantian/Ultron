@@ -25,15 +25,23 @@
     ],
     "keywords_zh": [
       "颜色块",
+      "色块",
       "方块",
       "夹起",
       "抓取",
+      "拿起",
       "红色方块",
+      "绿色方块",
+      "蓝色方块",
+      "黄色方块",
       "放置区"
     ],
     "keywords_en": [
       "color block",
       "red block",
+      "green block",
+      "blue block",
+      "yellow block",
       "pick",
       "grasp",
       "place"

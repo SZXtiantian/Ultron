@@ -1,0 +1,337 @@
+{
+  "agent_id": "agent_eb1f12bffb57418a80a5d89b3bb007a1",
+  "app_id": "color_block_grasper_agent",
+  "result": {
+    "app_id": "color_block_grasper_agent",
+    "audit_ids": [
+      "audit_000001",
+      "audit_000002",
+      "audit_000003",
+      "audit_000005",
+      "audit_000006",
+      "audit_000007",
+      "audit_000009"
+    ],
+    "error_code": "UNVERIFIED_REAL_DEPENDENCY",
+    "missing": [
+      "robot.get_state"
+    ],
+    "next_action": "Start the Agentic ROS2 robot state bridge and rerun readiness.",
+    "plan": {
+      "evidence_label": "safe_instructional_red_block_grasp",
+      "needs_confirmation": true,
+      "place_target": "hold_position",
+      "planner_mode": "llm",
+      "requires_manipulation": true,
+      "risk_class": "controlled_manipulation",
+      "schema_version": "1.0",
+      "steps": [
+        "prepare_arm_pose",
+        "center_color_block",
+        "detect_color_block",
+        "capture_evidence",
+        "pick_color_block",
+        "reset_arm_home_holding_gripper",
+        "post_pick_verify",
+        "place_color_block"
+      ],
+      "target": "workspace",
+      "target_color": "red",
+      "timeout_s": 30,
+      "user_summary": "Pick and hold the red color block for a safe instructional run."
+    },
+    "planner_mode": "llm",
+    "reason": "robot.get_state did not verify a real robot state backend",
+    "schema_version": "1.0",
+    "steps": [
+      {
+        "audit_id": "",
+        "data": {
+          "metadata": {
+            "facade": "agentic_runtime.sdk.LLMAPI",
+            "provider_owner": "RuntimeServer"
+          },
+          "plan": {
+            "evidence_label": "safe_instructional_red_block_grasp",
+            "needs_confirmation": true,
+            "place_target": "hold_position",
+            "planner_mode": "llm",
+            "requires_manipulation": true,
+            "risk_class": "controlled_manipulation",
+            "schema_version": "1.0",
+            "steps": [
+              "prepare_arm_pose",
+              "center_color_block",
+              "detect_color_block",
+              "capture_evidence",
+              "pick_color_block",
+              "reset_arm_home_holding_gripper",
+              "post_pick_verify",
+              "place_color_block"
+            ],
+            "target": "workspace",
+            "target_color": "red",
+            "timeout_s": 30,
+            "user_summary": "Pick and hold the red color block for a safe instructional run."
+          }
+        },
+        "error_code": "",
+        "name": "llm_plan",
+        "reason": "",
+        "skill": "ctx.llm.chat_json",
+        "success": true,
+        "syscall_id": ""
+      },
+      {
+        "audit_id": "",
+        "data": {
+          "planner_mode": "llm"
+        },
+        "error_code": "",
+        "name": "validate_plan",
+        "reason": "",
+        "skill": "deterministic.schema",
+        "success": true,
+        "syscall_id": ""
+      },
+      {
+        "audit_id": "",
+        "data": {
+          "permissions_checked": [
+            "perception.detect.color_block",
+            "perception.center.color_block",
+            "perception.capture",
+            "perception.verify.color_block_held",
+            "manipulation.pick.color_block",
+            "manipulation.place.color_block",
+            "human.ask"
+          ],
+          "risk_class": "controlled_manipulation"
+        },
+        "error_code": "",
+        "name": "validate_policy",
+        "reason": "",
+        "skill": "deterministic.policy",
+        "success": true,
+        "syscall_id": ""
+      },
+      {
+        "audit_id": "audit_000001",
+        "data": {
+          "backend": "context.sqlite",
+          "key": "color_block_grasper.task",
+          "namespace": "context",
+          "real_dependency": "context.sqlite",
+          "session_id": "sess_ed9e54a8b0ff",
+          "success": true,
+          "updated_at": "2026-07-01T06:32:02.341191+00:00"
+        },
+        "error_code": "",
+        "name": "record_context",
+        "reason": "",
+        "skill": "kernel.context.put",
+        "success": true,
+        "syscall_id": "ksc_c8f9417bf54d4de7b4d6610c3404392e"
+      },
+      {
+        "audit_id": "audit_000002",
+        "data": {
+          "collection_name": "color_block_grasper_agent",
+          "path": "/home/ubuntu/Agentic_OS_ROS_publish/agentic_runtime_src/docs/tutorials/color_block_grasper_agent_run_assets/runtime_run/storage/color_block_grasper_agent",
+          "success": true
+        },
+        "error_code": "",
+        "name": "mount_storage",
+        "reason": "",
+        "skill": "kernel.storage.mount",
+        "success": true,
+        "syscall_id": "ksc_384b1e0043204fbe8d60055ca31c8fdb"
+      },
+      {
+        "audit_id": "audit_000003",
+        "data": {
+          "path": "/home/ubuntu/Agentic_OS_ROS_publish/agentic_runtime_src/docs/tutorials/color_block_grasper_agent_run_assets/runtime_run/storage/color_block_grasper_agent/sess_ed9e54a8b0ff_start.json",
+          "size_bytes": 1493,
+          "success": true,
+          "version": ""
+        },
+        "error_code": "",
+        "name": "write_start_record",
+        "reason": "",
+        "skill": "kernel.storage.write",
+        "success": true,
+        "syscall_id": "ksc_40a760b4f8fb4c76be8ecdc935c522c0"
+      },
+      {
+        "audit_id": "",
+        "data": {
+          "answer": "CONFIRM",
+          "require_confirmation": true,
+          "source": "cli_yes_flag"
+        },
+        "error_code": "",
+        "name": "human_confirmation",
+        "reason": "",
+        "skill": "operator.confirmation",
+        "skipped": false,
+        "success": true,
+        "syscall_id": ""
+      },
+      {
+        "audit_id": "audit_000005",
+        "data": {
+          "audit_id": "audit_000004",
+          "error_code": "ROS_BRIDGE_UNAVAILABLE",
+          "reason": "safe instructional run: ROS2 bridge disabled; no real robot command was executed",
+          "result": {
+            "audit_id": "audit_000004",
+            "data": {
+              "error_code": "ROS_BRIDGE_UNAVAILABLE",
+              "reason": "safe instructional run: ROS2 bridge disabled; no real robot command was executed",
+              "state": {},
+              "success": false
+            },
+            "error_code": "ROS_BRIDGE_UNAVAILABLE",
+            "reason": "safe instructional run: ROS2 bridge disabled; no real robot command was executed",
+            "recoverable": true,
+            "success": false,
+            "suggested_recovery": [
+              "retry",
+              "ask_human",
+              "cancel"
+            ]
+          },
+          "skill_name": "robot.get_state",
+          "success": false
+        },
+        "error_code": "ROS_BRIDGE_UNAVAILABLE",
+        "name": "check_robot",
+        "reason": "safe instructional run: ROS2 bridge disabled; no real robot command was executed",
+        "skill": "robot.get_state",
+        "success": false,
+        "syscall_id": "ksc_a948bc674e874dd0bc7ee7fa9d1d8f1d"
+      },
+      {
+        "audit_id": "audit_000006",
+        "data": {
+          "memory_id": "sess_ed9e54a8b0ff:color-block-result",
+          "success": true
+        },
+        "error_code": "",
+        "name": "remember_result",
+        "reason": "",
+        "skill": "kernel.memory.remember",
+        "success": true,
+        "syscall_id": "ksc_b6447d6c2d3749578190e3ef0cb4d4d7"
+      },
+      {
+        "audit_id": "audit_000007",
+        "data": {
+          "path": "/home/ubuntu/Agentic_OS_ROS_publish/agentic_runtime_src/docs/tutorials/color_block_grasper_agent_run_assets/runtime_run/storage/color_block_grasper_agent/sess_ed9e54a8b0ff_result.json",
+          "size_bytes": 8623,
+          "success": true,
+          "version": ""
+        },
+        "error_code": "",
+        "name": "write_result",
+        "reason": "",
+        "skill": "kernel.storage.write",
+        "success": true,
+        "syscall_id": "ksc_bda1033c9f864a6bb7f53639d468c398"
+      },
+      {
+        "audit_id": "audit_000009",
+        "data": {
+          "audit_id": "audit_000008",
+          "call_id": "",
+          "error_code": "",
+          "reason": "",
+          "result": {
+            "audit_id": "audit_000008",
+            "data": {
+              "message": "Color block task did not run: UNVERIFIED_REAL_DEPENDENCY.",
+              "report_path": "/home/ubuntu/Agentic_OS_ROS_publish/agentic_runtime_src/docs/tutorials/color_block_grasper_agent_run_assets/runtime_run/reports/report.jsonl",
+              "transport": "file_report_sink"
+            },
+            "error_code": "",
+            "reason": "",
+            "recoverable": true,
+            "success": true,
+            "suggested_recovery": []
+          },
+          "skill_name": "report.say",
+          "success": true
+        },
+        "error_code": "",
+        "name": "report_failure",
+        "reason": "",
+        "skill": "report.say",
+        "success": true,
+        "syscall_id": "ksc_3e0e2fa9544043c3975e6e14df2da129"
+      }
+    ],
+    "success": false,
+    "syscall_ids": [
+      "ksc_c8f9417bf54d4de7b4d6610c3404392e",
+      "ksc_384b1e0043204fbe8d60055ca31c8fdb",
+      "ksc_40a760b4f8fb4c76be8ecdc935c522c0",
+      "ksc_a948bc674e874dd0bc7ee7fa9d1d8f1d",
+      "ksc_b6447d6c2d3749578190e3ef0cb4d4d7",
+      "ksc_bda1033c9f864a6bb7f53639d468c398",
+      "ksc_3e0e2fa9544043c3975e6e14df2da129"
+    ],
+    "task": {
+      "color": "red",
+      "evidence_label": "safe_instructional_red_block_grasp",
+      "needs_confirmation": true,
+      "operator_confirmation_source": "cli_yes_flag",
+      "operator_confirmed": true,
+      "place_target": "hold_position",
+      "plan": {
+        "evidence_label": "safe_instructional_red_block_grasp",
+        "needs_confirmation": true,
+        "place_target": "hold_position",
+        "planner_mode": "llm",
+        "requires_manipulation": true,
+        "risk_class": "controlled_manipulation",
+        "schema_version": "1.0",
+        "steps": [
+          "prepare_arm_pose",
+          "center_color_block",
+          "detect_color_block",
+          "capture_evidence",
+          "pick_color_block",
+          "reset_arm_home_holding_gripper",
+          "post_pick_verify",
+          "place_color_block"
+        ],
+        "target": "workspace",
+        "target_color": "red",
+        "timeout_s": 30,
+        "user_summary": "Pick and hold the red color block for a safe instructional run."
+      },
+      "planner_mode": "llm",
+      "require_confirmation": true,
+      "requires_manipulation": true,
+      "risk_class": "controlled_manipulation",
+      "steps": [
+        "prepare_arm_pose",
+        "center_color_block",
+        "detect_color_block",
+        "capture_evidence",
+        "pick_color_block",
+        "reset_arm_home_holding_gripper",
+        "post_pick_verify",
+        "place_color_block"
+      ],
+      "target": "workspace",
+      "target_color": "red",
+      "task_text": "把红色颜色块夹起来，保持夹住。",
+      "timeout_s": 30,
+      "user_summary": "Pick and hold the red color block for a safe instructional run."
+    },
+    "task_text": "把红色颜色块夹起来，保持夹住。"
+  },
+  "session_id": "sess_ed9e54a8b0ff",
+  "status": "failed"
+}

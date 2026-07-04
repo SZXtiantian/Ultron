@@ -128,6 +128,10 @@ class ScriptedColorBlockBackend:
                     "bridge_action": "/agentic/manipulation/pick_color_block",
                     "color": "red",
                     "held": True,
+                    "held_claim_source": "post_pick_vision_verification_required",
+                    "gripper_closed_verified": True,
+                    "last_gripper_command": "close_gripper_low_force",
+                    "motion_completed": True,
                     "duration_s": 1.0,
                 },
                 "error_code": "",
@@ -359,6 +363,107 @@ def test_verified_held_true_is_required_for_success(tmp_path):
     assert pick_result["verification_context"] == "post_reset_arm_home"
     assert pick_result["gripper_closed_verified"] is True
     assert by_name["place_color_block"]["success"] is True
+
+
+def test_post_pick_arm_state_timeout_does_not_override_visual_success(tmp_path):
+    class PostPickArmStateUnavailableBackend(ScriptedColorBlockBackend):
+        def __init__(self):
+            super().__init__(verification_result=_verify_success())
+            self.arm_state_calls = 0
+
+        def call(self, skill_name, args, *, app_id, session_id, permissions=(), call_id="", **kwargs):
+            if skill_name == "arm.get_state":
+                self.arm_state_calls += 1
+                if self.arm_state_calls >= 2:
+                    self.calls.append(
+                        {
+                            "skill_name": skill_name,
+                            "args": dict(args),
+                            "app_id": app_id,
+                            "session_id": session_id,
+                            "permissions": tuple(permissions),
+                            "call_id": call_id,
+                        }
+                    )
+                    return {
+                        "success": False,
+                        "error_code": "ROS_SERVICE_UNAVAILABLE",
+                        "reason": "arm state timed out after pick",
+                    }
+            return super().call(
+                skill_name,
+                args,
+                app_id=app_id,
+                session_id=session_id,
+                permissions=permissions,
+                call_id=call_id,
+                **kwargs,
+            )
+
+    backend = PostPickArmStateUnavailableBackend()
+    result, _llm_chat = asyncio.run(
+        _run_bare_kernel(tmp_path, llm_chat=RecordingLLMChat(_plan()), message="夹起红色方块", skill_backend=backend)
+    )
+
+    assert result["success"] is True
+    assert result["verified_held"] is True
+    assert result["post_pick_gripper_state"]["error_code"] == "ROS_SERVICE_UNAVAILABLE"
+    by_name = {step["name"]: step for step in result["steps"]}
+    assert by_name["post_pick_gripper_state"]["success"] is False
+    assert by_name["capture_post_pick_evidence"]["success"] is True
+    assert by_name["post_pick_verify"]["success"] is True
+    verify_calls = [call for call in backend.calls if call["skill_name"] == "perception.verify_held_color_block"]
+    assert verify_calls
+    pick_result = verify_calls[0]["args"]["pick_result"]
+    assert pick_result["gripper_closed_verified"] is True
+    assert pick_result["last_gripper_command"] == "close_gripper_low_force"
+    assert pick_result["gripper_state_available"] is False
+
+
+def test_post_pick_verify_uses_long_kernel_timeout(monkeypatch):
+    module = _load_module()
+    monkeypatch.setattr(module, "HOLD_STABILITY_DELAY_S", 0)
+    calls: list[dict[str, object]] = []
+
+    class SkillAPI:
+        async def call(self, skill_name, args, *, timeout_s):
+            calls.append({"skill_name": skill_name, "args": dict(args), "timeout_s": timeout_s})
+            if skill_name == "arm.get_state":
+                data = {"state": {"gripper_ready": True, "last_gripper_command": "close_gripper_low_force"}}
+            elif skill_name == "perception.capture_photo":
+                data = {"image_path": f"/tmp/{args['label']}.png", "metadata_path": f"/tmp/{args['label']}.json"}
+            else:
+                data = _verify_success()
+            return SimpleNamespace(
+                success=True,
+                error_code="",
+                audit_id="audit_test",
+                syscall_id=f"syscall_{skill_name}",
+                response=SimpleNamespace(data=data),
+            )
+
+    ctx = SimpleNamespace(kernel=SimpleNamespace(skill=SkillAPI()))
+    steps: list[dict[str, object]] = []
+
+    result = asyncio.run(
+        module._post_pick_verify(
+            ctx,
+            {
+                "color": "red",
+                "target": "workspace",
+                "evidence_label": "red_block_grasp",
+                "timeout_s": 180,
+            },
+            {"data": {"detection": _detection()}},
+            {"data": {"result": {"color": "red"}}},
+            steps,
+        )
+    )
+
+    assert result["success"] is True
+    verify_calls = [call for call in calls if call["skill_name"] == "perception.verify_held_color_block"]
+    assert [call["timeout_s"] for call in verify_calls] == [75, 75]
+    assert [call["args"]["timeout_s"] for call in verify_calls] == [30, 30]
 
 
 async def _run_bare_kernel(tmp_path, *, llm_chat, message: str, skill_backend=None):

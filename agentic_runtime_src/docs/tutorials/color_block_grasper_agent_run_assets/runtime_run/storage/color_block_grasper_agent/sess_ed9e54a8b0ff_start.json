@@ -1,0 +1,50 @@
+{
+  "color": "red",
+  "evidence_label": "safe_instructional_red_block_grasp",
+  "needs_confirmation": true,
+  "operator_confirmation_source": "cli_yes_flag",
+  "operator_confirmed": true,
+  "place_target": "hold_position",
+  "plan": {
+    "evidence_label": "safe_instructional_red_block_grasp",
+    "needs_confirmation": true,
+    "place_target": "hold_position",
+    "planner_mode": "llm",
+    "requires_manipulation": true,
+    "risk_class": "controlled_manipulation",
+    "schema_version": "1.0",
+    "steps": [
+      "prepare_arm_pose",
+      "center_color_block",
+      "detect_color_block",
+      "capture_evidence",
+      "pick_color_block",
+      "reset_arm_home_holding_gripper",
+      "post_pick_verify",
+      "place_color_block"
+    ],
+    "target": "workspace",
+    "target_color": "red",
+    "timeout_s": 30,
+    "user_summary": "Pick and hold the red color block for a safe instructional run."
+  },
+  "planner_mode": "llm",
+  "require_confirmation": true,
+  "requires_manipulation": true,
+  "risk_class": "controlled_manipulation",
+  "steps": [
+    "prepare_arm_pose",
+    "center_color_block",
+    "detect_color_block",
+    "capture_evidence",
+    "pick_color_block",
+    "reset_arm_home_holding_gripper",
+    "post_pick_verify",
+    "place_color_block"
+  ],
+  "target": "workspace",
+  "target_color": "red",
+  "task_text": "把红色颜色块夹起来，保持夹住。",
+  "timeout_s": 30,
+  "user_summary": "Pick and hold the red color block for a safe instructional run."
+}

@@ -193,6 +193,20 @@ class DispatcherPlanner:
                 "请求包含直接机器人中间件或未授权运动控制，已拒绝",
                 "unsafe direct control request",
             )
+        if _color_block_request(compact, text):
+            return _route(
+                task_id,
+                route_plan_id,
+                text,
+                "color_block_grasp",
+                "color_block_grasper_agent",
+                "named_motion",
+                True,
+                True,
+                base_input,
+                "使用 Color Block Grasper 执行受控颜色块抓取",
+                "color-block manipulation task owner",
+            )
         if _has_any(compact, text, ["最近照片", "照片列表", "拍了什么", "recent photo"]):
             return _route(
                 task_id,
@@ -399,6 +413,30 @@ def _multi_angle_request(compact: str, raw: str) -> bool:
     has_up = _has_any(compact, raw, ["上", "up"])
     wants_photo = _has_any(compact, raw, ["拍", "照片", "图片", "photo", "picture"])
     return wants_photo and (has_lr or (has_lr and has_up))
+
+
+def _color_block_request(compact: str, raw: str) -> bool:
+    has_color = _has_any(
+        compact,
+        raw,
+        [
+            "红",
+            "红色",
+            "red",
+            "绿",
+            "绿色",
+            "green",
+            "蓝",
+            "蓝色",
+            "blue",
+            "黄",
+            "黄色",
+            "yellow",
+        ],
+    )
+    has_block = _has_any(compact, raw, ["颜色块", "色块", "方块", "block", "cube"])
+    wants_pick = _has_any(compact, raw, ["夹", "夹起", "抓", "抓取", "拿", "拿起", "取", "pick", "grasp"])
+    return has_color and has_block and wants_pick
 
 
 def _unsafe_down_request(compact: str, raw: str) -> bool:

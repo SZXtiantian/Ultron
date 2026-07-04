@@ -7,7 +7,7 @@ from jsonschema import Draft202012Validator
 
 from agentic_os.kernel.hooks import InMemoryKernelEventSink, KernelQueueStore
 from agentic_os.kernel.scheduler import EnvironmentAwareDAGScheduler, FusionPlan, QueryType, ResourceRequest, TaskGraph, TaskNode
-from agentic_os.kernel.scheduler.models import TaskNodeStatus
+from agentic_os.kernel.scheduler.models import CoverageRequirement, RouteIntent, TaskNodeStatus
 from agentic_os.kernel.scheduler.preconditions import Precondition
 
 
@@ -30,7 +30,10 @@ def test_debug_snapshot_and_dot_export_are_schema_valid_and_sanitized():
         capability="report.say",
         query_type=QueryType.SKILL,
         params={"message": "private report text"},
-        metadata={"api_key": "secret-value"},
+        metadata={
+            "api_key": "secret-value",
+            "operator_notes": "plain private memory that should only be summarized",
+        },
         produces_facts=["cup_pose"],
         fusion_group_id="fusion_cup",
     )
@@ -58,6 +61,18 @@ def test_debug_snapshot_and_dot_export_are_schema_valid_and_sanitized():
         app_id="app",
         session_id="sess",
         nodes={"n": node, "consumer": consumer},
+        route_intent=RouteIntent(
+            route_id="route_inspection",
+            workspace_zones=["kitchen"],
+            metadata={"operator_notes": "plain route private memory"},
+        ),
+        coverage_requirements=[
+            CoverageRequirement(
+                requirement_id="zone_kitchen",
+                workspace_zone="kitchen",
+                metadata={"operator_notes": "plain coverage private memory"},
+            )
+        ],
     )
     scheduler.submit_graph(graph)
 
@@ -72,6 +87,20 @@ def test_debug_snapshot_and_dot_export_are_schema_valid_and_sanitized():
     assert "secret-value" not in str(snapshot)
     assert "private user goal" not in str(snapshot)
     assert "private report text" not in str(snapshot)
+    assert "plain private memory" not in str(snapshot)
+    assert "plain route private memory" not in str(snapshot)
+    assert "plain coverage private memory" not in str(snapshot)
+    snapshot_graph = snapshot["graphs"]["g"]
+    assert snapshot_graph["route_intent"]["metadata"] == "[REDACTED]"
+    assert set(snapshot_graph["route_intent"]["meta_summary"]) == {"sha256", "length", "keys"}
+    assert snapshot_graph["route_intent"]["meta_summary"]["keys"] == ["operator_notes"]
+    assert snapshot_graph["coverage_requirements"][0]["metadata"] == "[REDACTED]"
+    assert set(snapshot_graph["coverage_requirements"][0]["meta_summary"]) == {"sha256", "length", "keys"}
+    assert snapshot_graph["coverage_requirements"][0]["meta_summary"]["keys"] == ["operator_notes"]
+    snapshot_node = snapshot["graphs"]["g"]["nodes"]["n"]
+    assert snapshot_node["metadata"] == "[REDACTED]"
+    assert set(snapshot_node["meta_summary"]) == {"sha256", "length", "keys"}
+    assert snapshot_node["meta_summary"]["keys"] == ["api_key", "operator_notes"]
     assert "digraph AgenticScheduler" in dot
     assert f'graph_revision={snapshot["graph_revision"]}' in dot
     assert "report.say" in dot

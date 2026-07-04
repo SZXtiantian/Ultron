@@ -1,0 +1,230 @@
+{
+  "session_id": "sess_ceb298e9329a",
+  "profile_file_used": "/opt/agentic/etc/bridge_profiles/rosorin_arm_camera.yaml",
+  "profile_sha256": "72d99f21440451740e2dab6dbabd3b1d9b00f570b45ea48b0182ffd64278e9af",
+  "result_success": false,
+  "result_error_code": "COLOR_BLOCK_PICK_VERIFICATION_FAILED",
+  "result_reason": "post-pick independent verification did not prove the color block is held in the gripper",
+  "step_summary": [
+    {
+      "index": 0,
+      "name": "llm_plan",
+      "skill": "ctx.llm.chat_json",
+      "success": true,
+      "error_code": "",
+      "reason": ""
+    },
+    {
+      "index": 1,
+      "name": "validate_plan",
+      "skill": "deterministic.schema",
+      "success": true,
+      "error_code": "",
+      "reason": ""
+    },
+    {
+      "index": 2,
+      "name": "validate_policy",
+      "skill": "deterministic.policy",
+      "success": true,
+      "error_code": "",
+      "reason": ""
+    },
+    {
+      "index": 3,
+      "name": "record_context",
+      "skill": "kernel.context.put",
+      "success": true,
+      "error_code": "",
+      "reason": ""
+    },
+    {
+      "index": 4,
+      "name": "mount_storage",
+      "skill": "kernel.storage.mount",
+      "success": true,
+      "error_code": "",
+      "reason": ""
+    },
+    {
+      "index": 5,
+      "name": "write_start_record",
+      "skill": "kernel.storage.write",
+      "success": true,
+      "error_code": "",
+      "reason": ""
+    },
+    {
+      "index": 6,
+      "name": "human_confirmation",
+      "skill": "operator.confirmation",
+      "success": true,
+      "error_code": "",
+      "reason": ""
+    },
+    {
+      "index": 7,
+      "name": "check_robot",
+      "skill": "robot.get_state",
+      "success": true,
+      "error_code": "",
+      "reason": ""
+    },
+    {
+      "index": 8,
+      "name": "check_arm_gripper",
+      "skill": "arm.get_state",
+      "success": true,
+      "error_code": "",
+      "reason": ""
+    },
+    {
+      "index": 9,
+      "name": "prepare_arm_pose",
+      "skill": "arm.move_named",
+      "success": true,
+      "error_code": "",
+      "reason": ""
+    },
+    {
+      "index": 10,
+      "name": "center_color_block",
+      "skill": "perception.center_color_block",
+      "success": true,
+      "error_code": "",
+      "reason": ""
+    },
+    {
+      "index": 11,
+      "name": "detect_color_block",
+      "skill": "perception.detect_color_block",
+      "success": true,
+      "error_code": "",
+      "reason": ""
+    },
+    {
+      "index": 12,
+      "name": "capture_evidence",
+      "skill": "perception.capture_photo",
+      "success": true,
+      "error_code": "",
+      "reason": ""
+    },
+    {
+      "index": 13,
+      "name": "pick_color_block",
+      "skill": "manipulation.pick_color_block",
+      "success": true,
+      "error_code": "",
+      "reason": ""
+    },
+    {
+      "index": 14,
+      "name": "reset_arm_home_holding_gripper",
+      "skill": "arm.move_named",
+      "success": true,
+      "error_code": "",
+      "reason": ""
+    },
+    {
+      "index": 15,
+      "name": "post_pick_gripper_state",
+      "skill": "arm.get_state",
+      "success": true,
+      "error_code": "",
+      "reason": ""
+    },
+    {
+      "index": 16,
+      "name": "capture_post_pick_evidence",
+      "skill": "perception.capture_photo",
+      "success": true,
+      "error_code": "",
+      "reason": ""
+    },
+    {
+      "index": 17,
+      "name": "post_pick_verify",
+      "skill": "perception.verify_held_color_block",
+      "success": false,
+      "error_code": "KERNEL_SYSCALL_TIMEOUT",
+      "reason": ""
+    },
+    {
+      "index": 18,
+      "name": "remember_result",
+      "skill": "kernel.memory.remember",
+      "success": true,
+      "error_code": "",
+      "reason": ""
+    },
+    {
+      "index": 19,
+      "name": "write_result",
+      "skill": "kernel.storage.write",
+      "success": true,
+      "error_code": "",
+      "reason": ""
+    },
+    {
+      "index": 20,
+      "name": "report_failure",
+      "skill": "report.say",
+      "success": true,
+      "error_code": "",
+      "reason": ""
+    }
+  ],
+  "copied_files": [
+    [
+      "00_precheck_camera_view.png",
+      "/opt/agentic/var/evidence/photos/green_bridge_profile_precheck_20260701_200929_capture_74dbd2fd718a.png",
+      "/home/ubuntu/Agentic_OS_ROS_publish/agentic_runtime_src/docs/tutorials/color_block_grasper_agent_green_bridge_profile_real_run_assets/images/00_precheck_camera_view.png"
+    ],
+    [
+      "00_precheck_camera_view.json",
+      "/opt/agentic/var/evidence/photos/green_bridge_profile_precheck_20260701_200929_capture_74dbd2fd718a.json",
+      "/home/ubuntu/Agentic_OS_ROS_publish/agentic_runtime_src/docs/tutorials/color_block_grasper_agent_green_bridge_profile_real_run_assets/metadata/00_precheck_camera_view.json"
+    ],
+    [
+      "01_center_color_block_debug.png",
+      "/opt/agentic/var/evidence/color_block/green_bridge_profile_grasp_center_20260701_201040_center_block_8f6776a72057.png",
+      "/home/ubuntu/Agentic_OS_ROS_publish/agentic_runtime_src/docs/tutorials/color_block_grasper_agent_green_bridge_profile_real_run_assets/images/01_center_color_block_debug.png"
+    ],
+    [
+      "01_center_color_block_debug.json",
+      "/opt/agentic/var/evidence/color_block/green_bridge_profile_grasp_center_20260701_201040_center_block_8f6776a72057.json",
+      "/home/ubuntu/Agentic_OS_ROS_publish/agentic_runtime_src/docs/tutorials/color_block_grasper_agent_green_bridge_profile_real_run_assets/metadata/01_center_color_block_debug.json"
+    ],
+    [
+      "02_detect_color_block_debug.png",
+      "/opt/agentic/var/evidence/color_block/green_bridge_profile_grasp_20260701_201043_det_d4592db4aa7b.png",
+      "/home/ubuntu/Agentic_OS_ROS_publish/agentic_runtime_src/docs/tutorials/color_block_grasper_agent_green_bridge_profile_real_run_assets/images/02_detect_color_block_debug.png"
+    ],
+    [
+      "02_detect_color_block_debug.json",
+      "/opt/agentic/var/evidence/color_block/green_bridge_profile_grasp_20260701_201043_det_d4592db4aa7b.json",
+      "/home/ubuntu/Agentic_OS_ROS_publish/agentic_runtime_src/docs/tutorials/color_block_grasper_agent_green_bridge_profile_real_run_assets/metadata/02_detect_color_block_debug.json"
+    ],
+    [
+      "03_pre_pick_evidence.png",
+      "/opt/agentic/var/evidence/photos/green_bridge_profile_grasp_20260701_201049_capture_befc5e95321b.png",
+      "/home/ubuntu/Agentic_OS_ROS_publish/agentic_runtime_src/docs/tutorials/color_block_grasper_agent_green_bridge_profile_real_run_assets/images/03_pre_pick_evidence.png"
+    ],
+    [
+      "03_pre_pick_evidence.json",
+      "/opt/agentic/var/evidence/photos/green_bridge_profile_grasp_20260701_201049_capture_befc5e95321b.json",
+      "/home/ubuntu/Agentic_OS_ROS_publish/agentic_runtime_src/docs/tutorials/color_block_grasper_agent_green_bridge_profile_real_run_assets/metadata/03_pre_pick_evidence.json"
+    ],
+    [
+      "04_post_pick_evidence.png",
+      "/opt/agentic/var/evidence/photos/green_bridge_profile_grasp_post_pick_20260701_201122_capture_d40bb0982271.png",
+      "/home/ubuntu/Agentic_OS_ROS_publish/agentic_runtime_src/docs/tutorials/color_block_grasper_agent_green_bridge_profile_real_run_assets/images/04_post_pick_evidence.png"
+    ],
+    [
+      "04_post_pick_evidence.json",
+      "/opt/agentic/var/evidence/photos/green_bridge_profile_grasp_post_pick_20260701_201122_capture_d40bb0982271.json",
+      "/home/ubuntu/Agentic_OS_ROS_publish/agentic_runtime_src/docs/tutorials/color_block_grasper_agent_green_bridge_profile_real_run_assets/metadata/04_post_pick_evidence.json"
+    ]
+  ]
+}

@@ -1,0 +1,1094 @@
+{
+  "session_id": "sess_ceb298e9329a",
+  "agent_id": "agent_0da905b9737644da89f0307cd122f6e3",
+  "app_id": "color_block_grasper_agent",
+  "status": "failed",
+  "result": {
+    "schema_version": "1.0",
+    "success": false,
+    "app_id": "color_block_grasper_agent",
+    "planner_mode": "llm",
+    "task_text": "把绿色颜色块夹起来，保持夹住。",
+    "plan": {
+      "schema_version": "1.0",
+      "planner_mode": "llm",
+      "target_color": "green",
+      "place_target": "hold_position",
+      "requires_manipulation": true,
+      "needs_confirmation": true,
+      "steps": [
+        "prepare_arm_pose",
+        "center_color_block",
+        "detect_color_block",
+        "capture_evidence",
+        "pick_color_block",
+        "reset_arm_home_holding_gripper",
+        "post_pick_verify",
+        "place_color_block"
+      ],
+      "risk_class": "manipulation_real_hardware",
+      "user_summary": "抓取绿色颜色块并保持夹住。",
+      "target": "workspace",
+      "evidence_label": "green_bridge_profile_grasp",
+      "timeout_s": 180
+    },
+    "task": {
+      "task_text": "把绿色颜色块夹起来，保持夹住。",
+      "planner_mode": "llm",
+      "plan": {
+        "schema_version": "1.0",
+        "planner_mode": "llm",
+        "target_color": "green",
+        "place_target": "hold_position",
+        "requires_manipulation": true,
+        "needs_confirmation": true,
+        "steps": [
+          "prepare_arm_pose",
+          "center_color_block",
+          "detect_color_block",
+          "capture_evidence",
+          "pick_color_block",
+          "reset_arm_home_holding_gripper",
+          "post_pick_verify",
+          "place_color_block"
+        ],
+        "risk_class": "manipulation_real_hardware",
+        "user_summary": "抓取绿色颜色块并保持夹住。",
+        "target": "workspace",
+        "evidence_label": "green_bridge_profile_grasp",
+        "timeout_s": 180
+      },
+      "color": "green",
+      "target_color": "green",
+      "place_target": "hold_position",
+      "requires_manipulation": true,
+      "needs_confirmation": true,
+      "require_confirmation": true,
+      "evidence_label": "green_bridge_profile_grasp",
+      "timeout_s": 180,
+      "target": "workspace",
+      "risk_class": "manipulation_real_hardware",
+      "user_summary": "抓取绿色颜色块并保持夹住。",
+      "steps": [
+        "prepare_arm_pose",
+        "center_color_block",
+        "detect_color_block",
+        "capture_evidence",
+        "pick_color_block",
+        "reset_arm_home_holding_gripper",
+        "post_pick_verify",
+        "place_color_block"
+      ],
+      "operator_confirmed": true,
+      "operator_confirmation_source": "cli_yes_flag"
+    },
+    "steps": [
+      {
+        "name": "llm_plan",
+        "skill": "ctx.llm.chat_json",
+        "success": true,
+        "error_code": "",
+        "reason": "",
+        "syscall_id": "",
+        "audit_id": "",
+        "data": {
+          "plan": {
+            "schema_version": "1.0",
+            "planner_mode": "llm",
+            "target_color": "green",
+            "place_target": "hold_position",
+            "requires_manipulation": true,
+            "needs_confirmation": true,
+            "steps": [
+              "prepare_arm_pose",
+              "center_color_block",
+              "detect_color_block",
+              "capture_evidence",
+              "pick_color_block",
+              "reset_arm_home_holding_gripper",
+              "post_pick_verify",
+              "place_color_block"
+            ],
+            "risk_class": "manipulation_real_hardware",
+            "user_summary": "抓取绿色颜色块并保持夹住。",
+            "target": "workspace",
+            "evidence_label": "green_bridge_profile_grasp",
+            "timeout_s": 180
+          },
+          "metadata": {
+            "facade": "agentic_runtime.sdk.LLMAPI",
+            "provider_owner": "RuntimeServer"
+          }
+        }
+      },
+      {
+        "name": "validate_plan",
+        "skill": "deterministic.schema",
+        "success": true,
+        "error_code": "",
+        "reason": "",
+        "syscall_id": "",
+        "audit_id": "",
+        "data": {
+          "planner_mode": "llm"
+        }
+      },
+      {
+        "name": "validate_policy",
+        "skill": "deterministic.policy",
+        "success": true,
+        "error_code": "",
+        "reason": "",
+        "data": {
+          "risk_class": "manipulation_real_hardware",
+          "permissions_checked": [
+            "perception.detect.color_block",
+            "perception.center.color_block",
+            "perception.capture",
+            "perception.verify.color_block_held",
+            "manipulation.pick.color_block",
+            "manipulation.place.color_block",
+            "human.ask"
+          ]
+        },
+        "syscall_id": "",
+        "audit_id": ""
+      },
+      {
+        "name": "record_context",
+        "skill": "kernel.context.put",
+        "success": true,
+        "error_code": "",
+        "reason": "",
+        "syscall_id": "ksc_638737cfe7f44c0cbd9f929bbae4df65",
+        "audit_id": "audit_013436",
+        "data": {
+          "success": true,
+          "key": "color_block_grasper.task",
+          "session_id": "sess_ceb298e9329a",
+          "namespace": "context",
+          "updated_at": "2026-07-01T12:10:23.141502+00:00",
+          "backend": "context.sqlite",
+          "real_dependency": "context.sqlite"
+        }
+      },
+      {
+        "name": "mount_storage",
+        "skill": "kernel.storage.mount",
+        "success": true,
+        "error_code": "",
+        "reason": "",
+        "syscall_id": "ksc_db2474c981a94c83b6db9deb6b53fbf4",
+        "audit_id": "audit_013437",
+        "data": {
+          "success": true,
+          "collection_name": "color_block_grasper_agent",
+          "path": "/opt/agentic/var/storage/color_block_grasper_agent"
+        }
+      },
+      {
+        "name": "write_start_record",
+        "skill": "kernel.storage.write",
+        "success": true,
+        "error_code": "",
+        "reason": "",
+        "syscall_id": "ksc_b78bc4c9bf9e4c1ea1057b387dfb5db8",
+        "audit_id": "audit_013438",
+        "data": {
+          "success": true,
+          "path": "/opt/agentic/var/storage/color_block_grasper_agent/sess_ceb298e9329a_start.json",
+          "size_bytes": 1443,
+          "version": ""
+        }
+      },
+      {
+        "name": "human_confirmation",
+        "skill": "operator.confirmation",
+        "success": true,
+        "skipped": false,
+        "error_code": "",
+        "reason": "",
+        "data": {
+          "answer": "CONFIRM",
+          "require_confirmation": true,
+          "source": "cli_yes_flag"
+        },
+        "syscall_id": "",
+        "audit_id": ""
+      },
+      {
+        "name": "check_robot",
+        "skill": "robot.get_state",
+        "success": true,
+        "error_code": "",
+        "reason": "",
+        "syscall_id": "ksc_daacd62c1e1c4ddaa6b71acf9f36628c",
+        "audit_id": "audit_013440",
+        "data": {
+          "success": true,
+          "skill_name": "robot.get_state",
+          "result": {
+            "success": true,
+            "data": {
+              "error_code": "",
+              "reason": "",
+              "state": {
+                "robot_id": "real_robot",
+                "mode": "real_nav2",
+                "battery_state": "unknown",
+                "current_place": "",
+                "active_task_id": "",
+                "is_localized": false,
+                "is_moving": false,
+                "estop_pressed": false,
+                "battery_percent": 0.0,
+                "state": {
+                  "source": "state_bridge_node",
+                  "mode": "real_nav2",
+                  "profile_name": "rosorin_arm_camera",
+                  "camera_ready": true,
+                  "camera_topics": [
+                    "/depth_cam/rgb0/image_raw",
+                    "/camera/color/image_raw"
+                  ],
+                  "arm_backend_type": "servo_action_group",
+                  "arm_backend_available": true,
+                  "arm_command_topic": "/servo_controller",
+                  "arm_status_service_available": false,
+                  "arm_status_service": "",
+                  "action_group_path": "/home/ubuntu/software/arm_pc/ActionGroups",
+                  "action_files_available": {
+                    "arm_home": true,
+                    "camera_center": true,
+                    "camera_yaw_left_15": true,
+                    "camera_yaw_right_15": true,
+                    "camera_pitch_up_15": true
+                  },
+                  "gripper_topic_visible": true,
+                  "gripper_topic": "/servo_controller",
+                  "success": true,
+                  "error_code": "",
+                  "reason": ""
+                },
+                "pose": {}
+              }
+            },
+            "error_code": "",
+            "reason": "",
+            "recoverable": true,
+            "suggested_recovery": [],
+            "audit_id": "audit_013439"
+          },
+          "error_code": "",
+          "reason": "",
+          "audit_id": "audit_013439"
+        }
+      },
+      {
+        "name": "check_arm_gripper",
+        "skill": "arm.get_state",
+        "success": true,
+        "error_code": "",
+        "reason": "",
+        "syscall_id": "ksc_df40c10a1b604cf9ac1740ecf2bb491e",
+        "audit_id": "audit_013442",
+        "data": {
+          "success": true,
+          "skill_name": "arm.get_state",
+          "result": {
+            "success": true,
+            "data": {
+              "error_code": "",
+              "reason": "",
+              "state": {
+                "readiness": "ready",
+                "active_action": "",
+                "is_moving": false,
+                "gripper_ready": true,
+                "stop_available": true,
+                "state": {
+                  "arm_command_topic": "/servo_controller",
+                  "arm_status_service": "",
+                  "arm_backend_type": "servo_action_group",
+                  "arm_backend_available": true,
+                  "action_group_path": "/home/ubuntu/software/arm_pc/ActionGroups",
+                  "action_files_available": {
+                    "arm_home": true,
+                    "camera_center": true,
+                    "camera_yaw_left_15": true,
+                    "camera_yaw_right_15": true,
+                    "camera_pitch_up_15": true
+                  },
+                  "camera_pose_actions_available": {
+                    "camera_center": true,
+                    "camera_yaw_left_15": true,
+                    "camera_yaw_right_15": true,
+                    "camera_pitch_up_15": true
+                  },
+                  "gripper_topic": "/servo_controller",
+                  "gripper_subscribers": 1,
+                  "last_gripper_command": "",
+                  "stop_backend": {
+                    "type": "action_group_controller.stop_action_group",
+                    "reason": "AgenticOS bridge owns the vendor ActionGroupController instance while an action is active."
+                  }
+                }
+              }
+            },
+            "error_code": "",
+            "reason": "",
+            "recoverable": true,
+            "suggested_recovery": [],
+            "audit_id": "audit_013441"
+          },
+          "error_code": "",
+          "reason": "",
+          "audit_id": "audit_013441"
+        }
+      },
+      {
+        "name": "prepare_arm_pose",
+        "skill": "arm.move_named",
+        "success": true,
+        "error_code": "",
+        "reason": "",
+        "syscall_id": "ksc_748a2e2723f04a11a97da3597dbaba03",
+        "audit_id": "audit_013444",
+        "data": {
+          "success": true,
+          "skill_name": "arm.move_named",
+          "result": {
+            "success": true,
+            "data": {
+              "error_code": "",
+              "reason": "",
+              "result": {
+                "status": "finished",
+                "duration_s": 1.215,
+                "profile_name": "rosorin_arm_camera",
+                "backend": "servo_action_group",
+                "action_name": "arm_home",
+                "backend_type": "servo_action_group",
+                "backend_action": "init",
+                "command_topic": "/servo_controller",
+                "status_service": "",
+                "action_group_path": "/home/ubuntu/software/arm_pc/ActionGroups",
+                "action_file": "/home/ubuntu/software/arm_pc/ActionGroups/init.d6a"
+              }
+            },
+            "error_code": "",
+            "reason": "",
+            "recoverable": true,
+            "suggested_recovery": [],
+            "audit_id": "audit_013443"
+          },
+          "error_code": "",
+          "reason": "",
+          "audit_id": "audit_013443"
+        }
+      },
+      {
+        "name": "center_color_block",
+        "skill": "perception.center_color_block",
+        "success": true,
+        "error_code": "",
+        "reason": "",
+        "syscall_id": "ksc_ea8d05df113743e9b5abc7e3d194cb87",
+        "audit_id": "audit_013446",
+        "data": {
+          "success": true,
+          "skill_name": "perception.center_color_block",
+          "result": {
+            "success": true,
+            "data": {
+              "error_code": "",
+              "reason": "",
+              "alignment": {
+                "base_pulse": 500,
+                "candidate": {
+                  "area_px": 1874.0,
+                  "center_px": [
+                    347.817,
+                    297.799
+                  ],
+                  "radius_px": 29.734
+                },
+                "centered": true,
+                "evidence_image_path": "/opt/agentic/var/evidence/color_block/green_bridge_profile_grasp_center_20260701_201040_center_block_8f6776a72057.png",
+                "evidence_metadata_path": "/opt/agentic/var/evidence/color_block/green_bridge_profile_grasp_center_20260701_201040_center_block_8f6776a72057.json",
+                "iterations": 1,
+                "pitch_pulse": 188,
+                "target_color": "green"
+              },
+              "evidence": {
+                "base_pulse": 500,
+                "candidate": {
+                  "area_px": 1874.0,
+                  "center_px": [
+                    347.817,
+                    297.799
+                  ],
+                  "radius_px": 29.734
+                },
+                "centered": true,
+                "color": "green",
+                "created_unix": 1782907840.543014,
+                "debug_image_path": "/opt/agentic/var/evidence/color_block/green_bridge_profile_grasp_center_20260701_201040_center_block_8f6776a72057.png",
+                "iterations": [
+                  {
+                    "base_pulse": 500,
+                    "center_px": [
+                      347.817,
+                      297.799
+                    ],
+                    "centered": true,
+                    "error_ratio": [
+                      0.0235,
+                      -0.0355
+                    ],
+                    "pitch_pulse": 188
+                  }
+                ],
+                "kind": "color_block_alignment",
+                "label": "green_bridge_profile_grasp_center",
+                "metadata_path": "/opt/agentic/var/evidence/color_block/green_bridge_profile_grasp_center_20260701_201040_center_block_8f6776a72057.json",
+                "pitch_pulse": 188,
+                "request_id": "center_block_8f6776a72057",
+                "target": "workspace",
+                "target_ratio": [
+                  0.52,
+                  0.78
+                ],
+                "tolerance_ratio": 0.045
+              }
+            },
+            "error_code": "",
+            "reason": "",
+            "recoverable": true,
+            "suggested_recovery": [],
+            "audit_id": "audit_013445"
+          },
+          "error_code": "",
+          "reason": "",
+          "audit_id": "audit_013445"
+        }
+      },
+      {
+        "name": "detect_color_block",
+        "skill": "perception.detect_color_block",
+        "success": true,
+        "error_code": "",
+        "reason": "",
+        "syscall_id": "ksc_f51172ca986b4876bb9039350ceac491",
+        "audit_id": "audit_013448",
+        "data": {
+          "success": true,
+          "skill_name": "perception.detect_color_block",
+          "result": {
+            "success": true,
+            "data": {
+              "error_code": "",
+              "reason": "",
+              "detection": {
+                "area_px": 1874.0,
+                "camera_position_m": [
+                  0.01444,
+                  0.08347,
+                  0.312
+                ],
+                "center_px": [
+                  347.817,
+                  297.799
+                ],
+                "color": "green",
+                "confidence": 0.1464,
+                "depth_m": 0.312,
+                "detection_id": "det_d4592db4aa7b",
+                "evidence_image_path": "/opt/agentic/var/evidence/color_block/green_bridge_profile_grasp_20260701_201043_det_d4592db4aa7b.png",
+                "evidence_metadata_path": "/opt/agentic/var/evidence/color_block/green_bridge_profile_grasp_20260701_201043_det_d4592db4aa7b.json",
+                "frame_id": "rgb_camera_link",
+                "radius_px": 29.734,
+                "target": "workspace"
+              },
+              "evidence": {
+                "area_px": 1874.0,
+                "camera_info_frame_id": "rgb_camera_link",
+                "camera_info_topic": "/depth_cam/rgb0/camera_info",
+                "camera_position_m": [
+                  0.01444,
+                  0.08347,
+                  0.312
+                ],
+                "center_px": [
+                  347.817,
+                  297.799
+                ],
+                "color": "green",
+                "confidence": 0.1464,
+                "created_unix": 1782907843.9368129,
+                "debug_image_path": "/opt/agentic/var/evidence/color_block/green_bridge_profile_grasp_20260701_201043_det_d4592db4aa7b.png",
+                "depth_frame_id": "depth_camera_link",
+                "depth_m": 0.312,
+                "depth_roi_bounds": [
+                  268,
+                  329,
+                  318,
+                  379
+                ],
+                "depth_topic": "/depth_cam/depth0/image_raw",
+                "depth_valid_count": 2768,
+                "detection_id": "det_d4592db4aa7b",
+                "encoding": "bgr8",
+                "frame_id": "rgb_camera_link",
+                "image_height": 400,
+                "image_width": 640,
+                "kind": "color_block_detection",
+                "label": "green_bridge_profile_grasp",
+                "metadata_path": "/opt/agentic/var/evidence/color_block/green_bridge_profile_grasp_20260701_201043_det_d4592db4aa7b.json",
+                "radius_px": 29.734,
+                "request_id": "detect_block_9a05a146fbec",
+                "rgb_topic": "/depth_cam/rgb0/image_raw",
+                "target": "workspace"
+              }
+            },
+            "error_code": "",
+            "reason": "",
+            "recoverable": true,
+            "suggested_recovery": [],
+            "audit_id": "audit_013447"
+          },
+          "error_code": "",
+          "reason": "",
+          "audit_id": "audit_013447",
+          "validated_detection": {
+            "area_px": 1874.0,
+            "camera_position_m": [
+              0.01444,
+              0.08347,
+              0.312
+            ],
+            "center_px": [
+              347.817,
+              297.799
+            ],
+            "color": "green",
+            "confidence": 0.1464,
+            "depth_m": 0.312,
+            "detection_id": "det_d4592db4aa7b",
+            "evidence_image_path": "/opt/agentic/var/evidence/color_block/green_bridge_profile_grasp_20260701_201043_det_d4592db4aa7b.png",
+            "evidence_metadata_path": "/opt/agentic/var/evidence/color_block/green_bridge_profile_grasp_20260701_201043_det_d4592db4aa7b.json",
+            "frame_id": "rgb_camera_link",
+            "radius_px": 29.734,
+            "target": "workspace"
+          }
+        }
+      },
+      {
+        "name": "capture_evidence",
+        "skill": "perception.capture_photo",
+        "success": true,
+        "error_code": "",
+        "reason": "",
+        "syscall_id": "ksc_a577e01a0769453ebf5b462c7edb1543",
+        "audit_id": "audit_013450",
+        "data": {
+          "success": true,
+          "skill_name": "perception.capture_photo",
+          "result": {
+            "success": true,
+            "data": {
+              "error_code": "",
+              "reason": "",
+              "image_path": "/opt/agentic/var/evidence/photos/green_bridge_profile_grasp_20260701_201049_capture_befc5e95321b.png",
+              "metadata_path": "/opt/agentic/var/evidence/photos/green_bridge_profile_grasp_20260701_201049_capture_befc5e95321b.json",
+              "evidence": {
+                "target": "workspace",
+                "label": "green_bridge_profile_grasp",
+                "request_id": "capture_befc5e95321b",
+                "topic": "/depth_cam/rgb0/image_raw",
+                "frame_id": "rgb_camera_link",
+                "stamp": {
+                  "sec": 1782907849,
+                  "nanosec": 348000000
+                },
+                "height": 400,
+                "width": 640,
+                "encoding": "bgr8",
+                "is_bigendian": 0,
+                "step": 1920,
+                "data_length": 768000,
+                "age_s": 0.002,
+                "received_unix": 1782907849.381424,
+                "perception_backend_status": "CAPTURED",
+                "image_path": "/opt/agentic/var/evidence/photos/green_bridge_profile_grasp_20260701_201049_capture_befc5e95321b.png",
+                "metadata_path": "/opt/agentic/var/evidence/photos/green_bridge_profile_grasp_20260701_201049_capture_befc5e95321b.json"
+              }
+            },
+            "error_code": "",
+            "reason": "",
+            "recoverable": true,
+            "suggested_recovery": [],
+            "audit_id": "audit_013449"
+          },
+          "error_code": "",
+          "reason": "",
+          "audit_id": "audit_013449"
+        }
+      },
+      {
+        "name": "pick_color_block",
+        "skill": "manipulation.pick_color_block",
+        "success": true,
+        "error_code": "",
+        "reason": "",
+        "syscall_id": "ksc_6934664cb2b340438108f40f22f38132",
+        "audit_id": "audit_013452",
+        "data": {
+          "success": true,
+          "skill_name": "manipulation.pick_color_block",
+          "result": {
+            "success": true,
+            "data": {
+              "error_code": "",
+              "reason": "",
+              "result": {
+                "arm_position_m": [
+                  0.22674,
+                  -0.00944,
+                  -0.00092
+                ],
+                "bridge_action": "/agentic/manipulation/pick_color_block",
+                "color": "green",
+                "detection": {
+                  "area_px": 1874.0,
+                  "camera_position_m": [
+                    0.01444,
+                    0.08347,
+                    0.312
+                  ],
+                  "center_px": [
+                    347.817,
+                    297.799
+                  ],
+                  "color": "green",
+                  "confidence": 0.1464,
+                  "depth_m": 0.312,
+                  "detection_id": "det_d4592db4aa7b",
+                  "evidence_image_path": "/opt/agentic/var/evidence/color_block/green_bridge_profile_grasp_20260701_201043_det_d4592db4aa7b.png",
+                  "evidence_metadata_path": "/opt/agentic/var/evidence/color_block/green_bridge_profile_grasp_20260701_201043_det_d4592db4aa7b.json",
+                  "frame_id": "rgb_camera_link",
+                  "radius_px": 29.734,
+                  "target": "workspace"
+                },
+                "duration_s": 8.69,
+                "execution_strategy": "ik_color_block_pick",
+                "held": false,
+                "held_claim_source": "post_pick_vision_verification_required",
+                "held_verified": false,
+                "lift_position_m": [
+                  0.22674,
+                  -0.00944,
+                  0.07908
+                ],
+                "lift_pulse": [
+                  490,
+                  253,
+                  420,
+                  163,
+                  504
+                ],
+                "motion_completed": true,
+                "motion_sequence": [],
+                "pick_pitch": 76.0,
+                "pick_pulse": [
+                  490,
+                  120,
+                  479,
+                  215,
+                  504
+                ],
+                "pregrasp_position_m": [
+                  0.22674,
+                  -0.00944,
+                  0.03908
+                ],
+                "pregrasp_pulse": [
+                  490,
+                  189,
+                  448,
+                  183,
+                  504
+                ],
+                "target": "workspace"
+              }
+            },
+            "error_code": "",
+            "reason": "",
+            "recoverable": true,
+            "suggested_recovery": [],
+            "audit_id": "audit_013451"
+          },
+          "error_code": "",
+          "reason": "",
+          "audit_id": "audit_013451"
+        }
+      },
+      {
+        "name": "reset_arm_home_holding_gripper",
+        "skill": "arm.move_named",
+        "success": true,
+        "error_code": "",
+        "reason": "",
+        "syscall_id": "ksc_4cece7c2b42b441e87348e8d2e28ef7e",
+        "audit_id": "audit_013454",
+        "data": {
+          "success": true,
+          "skill_name": "arm.move_named",
+          "result": {
+            "success": true,
+            "data": {
+              "error_code": "",
+              "reason": "",
+              "result": {
+                "status": "finished",
+                "duration_s": 1.003,
+                "profile_name": "rosorin_arm_camera",
+                "backend": "servo_action_group",
+                "action_name": "arm_home",
+                "backend_type": "servo_action_group",
+                "backend_action": "init",
+                "command_topic": "/servo_controller",
+                "status_service": "",
+                "action_group_path": "/home/ubuntu/software/arm_pc/ActionGroups",
+                "action_file": "/home/ubuntu/software/arm_pc/ActionGroups/init.d6a",
+                "gripper_override_pulse": 650,
+                "gripper_override_source": "last_close_command"
+              }
+            },
+            "error_code": "",
+            "reason": "",
+            "recoverable": true,
+            "suggested_recovery": [],
+            "audit_id": "audit_013453"
+          },
+          "error_code": "",
+          "reason": "",
+          "audit_id": "audit_013453"
+        }
+      },
+      {
+        "name": "post_pick_gripper_state",
+        "skill": "arm.get_state",
+        "success": true,
+        "error_code": "",
+        "reason": "",
+        "syscall_id": "ksc_61a51d129b5048f6bce554741820adc4",
+        "audit_id": "audit_013456",
+        "data": {
+          "success": true,
+          "skill_name": "arm.get_state",
+          "result": {
+            "success": true,
+            "data": {
+              "error_code": "",
+              "reason": "",
+              "state": {
+                "readiness": "ready",
+                "active_action": "",
+                "is_moving": false,
+                "gripper_ready": true,
+                "stop_available": true,
+                "state": {
+                  "arm_command_topic": "/servo_controller",
+                  "arm_status_service": "",
+                  "arm_backend_type": "servo_action_group",
+                  "arm_backend_available": true,
+                  "action_group_path": "/home/ubuntu/software/arm_pc/ActionGroups",
+                  "action_files_available": {
+                    "arm_home": true,
+                    "camera_center": true,
+                    "camera_yaw_left_15": true,
+                    "camera_yaw_right_15": true,
+                    "camera_pitch_up_15": true
+                  },
+                  "camera_pose_actions_available": {
+                    "camera_center": true,
+                    "camera_yaw_left_15": true,
+                    "camera_yaw_right_15": true,
+                    "camera_pitch_up_15": true
+                  },
+                  "gripper_topic": "/servo_controller",
+                  "gripper_subscribers": 1,
+                  "last_gripper_command": "close_gripper_low_force",
+                  "stop_backend": {
+                    "type": "action_group_controller.stop_action_group",
+                    "reason": "AgenticOS bridge owns the vendor ActionGroupController instance while an action is active."
+                  }
+                }
+              }
+            },
+            "error_code": "",
+            "reason": "",
+            "recoverable": true,
+            "suggested_recovery": [],
+            "audit_id": "audit_013455"
+          },
+          "error_code": "",
+          "reason": "",
+          "audit_id": "audit_013455"
+        }
+      },
+      {
+        "name": "capture_post_pick_evidence",
+        "skill": "perception.capture_photo",
+        "success": true,
+        "error_code": "",
+        "reason": "",
+        "syscall_id": "ksc_8ca0da673137401a9f49d97704b8d43b",
+        "audit_id": "audit_013458",
+        "data": {
+          "success": true,
+          "skill_name": "perception.capture_photo",
+          "result": {
+            "success": true,
+            "data": {
+              "error_code": "",
+              "reason": "",
+              "image_path": "/opt/agentic/var/evidence/photos/green_bridge_profile_grasp_post_pick_20260701_201122_capture_d40bb0982271.png",
+              "metadata_path": "/opt/agentic/var/evidence/photos/green_bridge_profile_grasp_post_pick_20260701_201122_capture_d40bb0982271.json",
+              "evidence": {
+                "target": "workspace",
+                "label": "green_bridge_profile_grasp_post_pick",
+                "request_id": "capture_d40bb0982271",
+                "topic": "/depth_cam/rgb0/image_raw",
+                "frame_id": "rgb_camera_link",
+                "stamp": {
+                  "sec": 1782907882,
+                  "nanosec": 791000000
+                },
+                "height": 400,
+                "width": 640,
+                "encoding": "bgr8",
+                "is_bigendian": 0,
+                "step": 1920,
+                "data_length": 768000,
+                "age_s": 0.054,
+                "received_unix": 1782907882.880718,
+                "perception_backend_status": "CAPTURED",
+                "image_path": "/opt/agentic/var/evidence/photos/green_bridge_profile_grasp_post_pick_20260701_201122_capture_d40bb0982271.png",
+                "metadata_path": "/opt/agentic/var/evidence/photos/green_bridge_profile_grasp_post_pick_20260701_201122_capture_d40bb0982271.json"
+              }
+            },
+            "error_code": "",
+            "reason": "",
+            "recoverable": true,
+            "suggested_recovery": [],
+            "audit_id": "audit_013457"
+          },
+          "error_code": "",
+          "reason": "",
+          "audit_id": "audit_013457"
+        }
+      },
+      {
+        "name": "post_pick_verify",
+        "skill": "perception.verify_held_color_block",
+        "success": false,
+        "error_code": "KERNEL_SYSCALL_TIMEOUT",
+        "reason": "",
+        "syscall_id": "ksc_3a95e4e0c46242be83588f7822bba934",
+        "audit_id": "audit_013459",
+        "data": {}
+      },
+      {
+        "name": "remember_result",
+        "skill": "kernel.memory.remember",
+        "success": true,
+        "error_code": "",
+        "reason": "",
+        "syscall_id": "ksc_f0c0f72730d14c408b3b05e671a389fc",
+        "audit_id": "audit_013460",
+        "data": {
+          "success": true,
+          "memory_id": "sess_ceb298e9329a:color-block-result"
+        }
+      },
+      {
+        "name": "write_result",
+        "skill": "kernel.storage.write",
+        "success": true,
+        "error_code": "",
+        "reason": "",
+        "syscall_id": "ksc_3139710b5c20474d88028b6463fb1e9a",
+        "audit_id": "audit_013461",
+        "data": {
+          "success": true,
+          "path": "/opt/agentic/var/storage/color_block_grasper_agent/sess_ceb298e9329a_result.json",
+          "size_bytes": 34682,
+          "version": ""
+        }
+      },
+      {
+        "name": "report_failure",
+        "skill": "report.say",
+        "success": true,
+        "error_code": "",
+        "reason": "",
+        "syscall_id": "ksc_40c790b498ec4e329beaaebc822d2e65",
+        "audit_id": "audit_013463",
+        "data": {
+          "success": true,
+          "skill_name": "report.say",
+          "call_id": "",
+          "result": {
+            "success": true,
+            "data": {
+              "message": "Color block task did not run: COLOR_BLOCK_PICK_VERIFICATION_FAILED.",
+              "transport": "file_report_sink",
+              "report_path": "/opt/agentic/var/reports/report.jsonl"
+            },
+            "error_code": "",
+            "reason": "",
+            "recoverable": true,
+            "suggested_recovery": [],
+            "audit_id": "audit_013462"
+          },
+          "error_code": "",
+          "reason": "",
+          "audit_id": "audit_013462"
+        }
+      }
+    ],
+    "error_code": "COLOR_BLOCK_PICK_VERIFICATION_FAILED",
+    "reason": "post-pick independent verification did not prove the color block is held in the gripper",
+    "missing": [
+      "perception.verify_held_color_block"
+    ],
+    "next_action": "Capture post-pick evidence and verify the target color appears in the gripper-held ROI before declaring success.",
+    "syscall_ids": [
+      "ksc_638737cfe7f44c0cbd9f929bbae4df65",
+      "ksc_db2474c981a94c83b6db9deb6b53fbf4",
+      "ksc_b78bc4c9bf9e4c1ea1057b387dfb5db8",
+      "ksc_daacd62c1e1c4ddaa6b71acf9f36628c",
+      "ksc_df40c10a1b604cf9ac1740ecf2bb491e",
+      "ksc_748a2e2723f04a11a97da3597dbaba03",
+      "ksc_ea8d05df113743e9b5abc7e3d194cb87",
+      "ksc_f51172ca986b4876bb9039350ceac491",
+      "ksc_a577e01a0769453ebf5b462c7edb1543",
+      "ksc_6934664cb2b340438108f40f22f38132",
+      "ksc_4cece7c2b42b441e87348e8d2e28ef7e",
+      "ksc_61a51d129b5048f6bce554741820adc4",
+      "ksc_8ca0da673137401a9f49d97704b8d43b",
+      "ksc_3a95e4e0c46242be83588f7822bba934",
+      "ksc_f0c0f72730d14c408b3b05e671a389fc",
+      "ksc_3139710b5c20474d88028b6463fb1e9a",
+      "ksc_40c790b498ec4e329beaaebc822d2e65"
+    ],
+    "audit_ids": [
+      "audit_013436",
+      "audit_013437",
+      "audit_013438",
+      "audit_013440",
+      "audit_013442",
+      "audit_013444",
+      "audit_013446",
+      "audit_013448",
+      "audit_013450",
+      "audit_013452",
+      "audit_013454",
+      "audit_013456",
+      "audit_013458",
+      "audit_013459",
+      "audit_013460",
+      "audit_013461",
+      "audit_013463"
+    ],
+    "reset": {
+      "error_code": "",
+      "reason": "",
+      "result": {
+        "status": "finished",
+        "duration_s": 1.003,
+        "profile_name": "rosorin_arm_camera",
+        "backend": "servo_action_group",
+        "action_name": "arm_home",
+        "backend_type": "servo_action_group",
+        "backend_action": "init",
+        "command_topic": "/servo_controller",
+        "status_service": "",
+        "action_group_path": "/home/ubuntu/software/arm_pc/ActionGroups",
+        "action_file": "/home/ubuntu/software/arm_pc/ActionGroups/init.d6a",
+        "gripper_override_pulse": 650,
+        "gripper_override_source": "last_close_command"
+      }
+    },
+    "post_pick_evidence": {
+      "error_code": "",
+      "reason": "",
+      "image_path": "/opt/agentic/var/evidence/photos/green_bridge_profile_grasp_post_pick_20260701_201122_capture_d40bb0982271.png",
+      "metadata_path": "/opt/agentic/var/evidence/photos/green_bridge_profile_grasp_post_pick_20260701_201122_capture_d40bb0982271.json",
+      "evidence": {
+        "target": "workspace",
+        "label": "green_bridge_profile_grasp_post_pick",
+        "request_id": "capture_d40bb0982271",
+        "topic": "/depth_cam/rgb0/image_raw",
+        "frame_id": "rgb_camera_link",
+        "stamp": {
+          "sec": 1782907882,
+          "nanosec": 791000000
+        },
+        "height": 400,
+        "width": 640,
+        "encoding": "bgr8",
+        "is_bigendian": 0,
+        "step": 1920,
+        "data_length": 768000,
+        "age_s": 0.054,
+        "received_unix": 1782907882.880718,
+        "perception_backend_status": "CAPTURED",
+        "image_path": "/opt/agentic/var/evidence/photos/green_bridge_profile_grasp_post_pick_20260701_201122_capture_d40bb0982271.png",
+        "metadata_path": "/opt/agentic/var/evidence/photos/green_bridge_profile_grasp_post_pick_20260701_201122_capture_d40bb0982271.json"
+      }
+    },
+    "post_pick_gripper_state": {
+      "error_code": "",
+      "reason": "",
+      "state": {
+        "readiness": "ready",
+        "active_action": "",
+        "is_moving": false,
+        "gripper_ready": true,
+        "stop_available": true,
+        "state": {
+          "arm_command_topic": "/servo_controller",
+          "arm_status_service": "",
+          "arm_backend_type": "servo_action_group",
+          "arm_backend_available": true,
+          "action_group_path": "/home/ubuntu/software/arm_pc/ActionGroups",
+          "action_files_available": {
+            "arm_home": true,
+            "camera_center": true,
+            "camera_yaw_left_15": true,
+            "camera_yaw_right_15": true,
+            "camera_pitch_up_15": true
+          },
+          "camera_pose_actions_available": {
+            "camera_center": true,
+            "camera_yaw_left_15": true,
+            "camera_yaw_right_15": true,
+            "camera_pitch_up_15": true
+          },
+          "gripper_topic": "/servo_controller",
+          "gripper_subscribers": 1,
+          "last_gripper_command": "close_gripper_low_force",
+          "stop_backend": {
+            "type": "action_group_controller.stop_action_group",
+            "reason": "AgenticOS bridge owns the vendor ActionGroupController instance while an action is active."
+          }
+        }
+      }
+    },
+    "post_pick_verification": {},
+    "verified_held": false
+  }
+}

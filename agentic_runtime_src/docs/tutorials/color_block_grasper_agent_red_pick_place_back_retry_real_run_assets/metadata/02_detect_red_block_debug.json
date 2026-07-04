@@ -1,0 +1,40 @@
+{
+  "area_px": 2524.0,
+  "camera_info_frame_id": "rgb_camera_link",
+  "camera_info_topic": "/depth_cam/rgb0/camera_info",
+  "camera_position_m": [
+    0.0069,
+    0.10327,
+    0.32533
+  ],
+  "center_px": [
+    337.381,
+    318.616
+  ],
+  "color": "red",
+  "confidence": 0.1972,
+  "created_unix": 1782913148.5519397,
+  "debug_image_path": "/opt/agentic/var/evidence/color_block/red_pick_place_back_retry_20260701_213908_det_0c42f13eac96.png",
+  "depth_frame_id": "depth_camera_link",
+  "depth_m": 0.32533,
+  "depth_roi_bounds": [
+    285,
+    354,
+    303,
+    372
+  ],
+  "depth_topic": "/depth_cam/depth0/image_raw",
+  "depth_valid_count": 3594,
+  "detection_id": "det_0c42f13eac96",
+  "encoding": "bgr8",
+  "frame_id": "rgb_camera_link",
+  "image_height": 400,
+  "image_width": 640,
+  "kind": "color_block_detection",
+  "label": "red_pick_place_back_retry",
+  "metadata_path": "/opt/agentic/var/evidence/color_block/red_pick_place_back_retry_20260701_213908_det_0c42f13eac96.json",
+  "radius_px": 34.14,
+  "request_id": "detect_block_777aefe9e88e",
+  "rgb_topic": "/depth_cam/rgb0/image_raw",
+  "target": "workspace"
+}

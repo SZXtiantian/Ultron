@@ -48,6 +48,18 @@ def test_last_task_is_builtin(app_root):
     assert plan["intent"] == "last_task"
 
 
+def test_green_color_block_routes_to_grasper_without_llm(app_root):
+    flags = GatewayFlags(allow_arm_motion=True, assume_yes=True)
+    plan = _plan(app_root, "夹起绿色方块", flags)
+    assert plan["selected_app_id"] == "color_block_grasper_agent"
+    assert plan["intent"] == "color_block_grasp"
+    assert plan["risk_class"] == "named_motion"
+    assert plan["requires_robot_motion"] is True
+    assert plan["needs_confirmation"] is True
+    validated = DispatcherValidator().validate(plan, AppIndex.load(app_root), flags)
+    assert validated["app_task_input"]["text"] == "夹起绿色方块"
+
+
 def test_dispatcher_writes_failed_task_log_when_photo_bridge_unavailable(tmp_path, monkeypatch):
     monkeypatch.setenv("AGENTIC_TASK_LOG_ROOT", str(tmp_path / "tasks"))
     monkeypatch.setenv("AGENTIC_PHOTO_EVIDENCE_ROOT", str(tmp_path / "raw_photos"))

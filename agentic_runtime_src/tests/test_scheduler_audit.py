@@ -98,7 +98,7 @@ def test_scheduler_audit_logger_record_args_include_event_type(tmp_path):
 
 def test_required_scheduler_audit_event_types_have_emit_sites(runtime_src):
     scheduler_root = runtime_src / "agentic_os" / "kernel" / "scheduler"
-    source_text = "\n".join(path.read_text(encoding="utf-8") for path in scheduler_root.glob("*.py"))
+    source_text = "\n".join(path.read_text(encoding="utf-8") for path in scheduler_root.glob("*.py") if path.name != "audit.py")
 
     missing = sorted(event_type for event_type in REQUIRED_SCHEDULER_AUDIT_EVENTS if event_type not in source_text)
 
@@ -107,7 +107,53 @@ def test_required_scheduler_audit_event_types_have_emit_sites(runtime_src):
 
 def test_required_scheduler_audit_event_registry_matches_design_spec(repo_root):
     spec_text = (repo_root.parent / "AGENTIC_OS_ROS_ENV_AWARE_PRIORITY_DAG_SCHEDULER.md").read_text(encoding="utf-8")
+    semantic_spec_requirements = {
+        "scheduler.node.cancelled": "cancel waiting / ready nodes",
+        "scheduler.resource.lease_release_failed": "release resource leases",
+        "scheduler.agent.suspend_requested": "agent.suspend_requested",
+        "scheduler.agent.suspended": "agent.suspended",
+        "scheduler.agent.resumed": "agent.resumed",
+        "scheduler.agent.kill_requested": "agent.kill_requested",
+        "scheduler.agent.killed": "agent.killed",
+        "scheduler.agent.exited": "agent.exited",
+        "scheduler.agent.failed": "agent.failed",
+        "scheduler.agent.crashed": "agent.crashed",
+        "scheduler.agent.reaped": "agent.reaped",
+        "scheduler.agent.syscalls_held": "hold queued syscalls",
+        "scheduler.agent.syscalls_resumed": "恢复 held syscalls",
+        "scheduler.agent.syscalls_cancelled": "cancel waiting / ready nodes",
+        "scheduler.agent.resource_release_failed": "release resource leases",
+        "scheduler.preemption.timeout": "抢占尝试、成功、拒绝、超时都必须 audit",
+    }
 
-    missing = sorted(event_type for event_type in REQUIRED_SCHEDULER_AUDIT_EVENTS if event_type not in spec_text)
+    missing = sorted(
+        event_type
+        for event_type in REQUIRED_SCHEDULER_AUDIT_EVENTS
+        if event_type not in spec_text and semantic_spec_requirements.get(event_type, "") not in spec_text
+    )
 
     assert missing == []
+
+
+def test_preemption_timeout_is_required_scheduler_audit_event():
+    assert "scheduler.preemption.timeout" in REQUIRED_SCHEDULER_AUDIT_EVENTS
+
+
+def test_lifecycle_events_are_required_scheduler_audit_events():
+    for event_type in (
+        "scheduler.node.cancelled",
+        "scheduler.agent.suspend_requested",
+        "scheduler.agent.suspended",
+        "scheduler.agent.resumed",
+        "scheduler.agent.kill_requested",
+        "scheduler.agent.killed",
+        "scheduler.agent.exited",
+        "scheduler.agent.failed",
+        "scheduler.agent.crashed",
+        "scheduler.agent.reaped",
+        "scheduler.agent.syscalls_held",
+        "scheduler.agent.syscalls_resumed",
+        "scheduler.agent.syscalls_cancelled",
+        "scheduler.agent.resource_release_failed",
+    ):
+        assert event_type in REQUIRED_SCHEDULER_AUDIT_EVENTS

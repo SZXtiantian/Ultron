@@ -1,0 +1,119 @@
+{
+  "base_pulse": 492,
+  "candidate": {
+    "area_px": 1646.0,
+    "center_px": [
+      352.493,
+      329.418
+    ],
+    "radius_px": 27.663
+  },
+  "centered": true,
+  "color": "green",
+  "created_unix": 1782890099.555412,
+  "debug_image_path": "/opt/agentic/var/evidence/color_block/green_block_grasp_center_20260701_151459_center_block_f4fbf49dad18.png",
+  "iterations": [
+    {
+      "base_pulse": 500,
+      "center_px": [
+        363.0,
+        261.0
+      ],
+      "centered": false,
+      "error_ratio": [
+        0.0472,
+        -0.1275
+      ],
+      "pitch_pulse": 188
+    },
+    {
+      "base_pulse": 496,
+      "center_px": [
+        363.0,
+        261.0
+      ],
+      "centered": false,
+      "error_ratio": [
+        0.0472,
+        -0.1275
+      ],
+      "pitch_pulse": 194
+    },
+    {
+      "base_pulse": 492,
+      "center_px": [
+        356.387,
+        360.255
+      ],
+      "centered": false,
+      "error_ratio": [
+        0.0369,
+        0.1206
+      ],
+      "pitch_pulse": 200
+    },
+    {
+      "base_pulse": 492,
+      "center_px": [
+        352.0,
+        369.0
+      ],
+      "centered": false,
+      "error_ratio": [
+        0.03,
+        0.1425
+      ],
+      "pitch_pulse": 194
+    },
+    {
+      "base_pulse": 492,
+      "center_px": [
+        351.622,
+        353.563
+      ],
+      "centered": false,
+      "error_ratio": [
+        0.0294,
+        0.1039
+      ],
+      "pitch_pulse": 187
+    },
+    {
+      "base_pulse": 492,
+      "center_px": [
+        351.75,
+        336.5
+      ],
+      "centered": false,
+      "error_ratio": [
+        0.0296,
+        0.0613
+      ],
+      "pitch_pulse": 182
+    },
+    {
+      "base_pulse": 492,
+      "center_px": [
+        352.493,
+        329.418
+      ],
+      "centered": true,
+      "error_ratio": [
+        0.0308,
+        0.0435
+      ],
+      "pitch_pulse": 179
+    }
+  ],
+  "kind": "color_block_alignment",
+  "label": "green_block_grasp_center",
+  "metadata_path": "/opt/agentic/var/evidence/color_block/green_block_grasp_center_20260701_151459_center_block_f4fbf49dad18.json",
+  "pitch_pulse": 179,
+  "request_id": "center_block_f4fbf49dad18",
+  "target": "workspace",
+  "target_ratio": [
+    0.52,
+    0.78
+  ],
+  "tolerance_ratio": 0.045
+}

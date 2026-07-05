@@ -188,6 +188,34 @@ def test_left_right_plan_uses_yaw_named_actions(monkeypatch):
     assert "camera_yaw_right_15" in names
 
 
+def test_parametric_camera_angle_plan_validates(monkeypatch):
+    monkeypatch.setenv("AGENTIC_REAL_ROBOT_ALLOW_ARM_MOTION", "1")
+    plan = plan_task("左转20度，上抬10度拍一张")
+    validated = validate_plan(plan, allow_arm_motion=True, assume_yes=True)
+    assert validated["intent"] == "parametric_camera_capture"
+    assert validated["risk_class"] == "named_motion"
+    assert validated["steps"][0] == {"type": "arm_camera_pose", "yaw_deg": 20.0, "pitch_deg": 10.0, "timeout_s": 8}
+    assert validated["steps"][1]["type"] == "capture_photo"
+    assert validated["steps"][-1]["name"] == "arm_home"
+
+
+def test_parametric_camera_angle_right_and_down_plan_validates(monkeypatch):
+    monkeypatch.setenv("AGENTIC_REAL_ROBOT_ALLOW_ARM_MOTION", "1")
+    plan = plan_task("右转30度，向下10度拍照")
+    validated = validate_plan(plan, allow_arm_motion=True, assume_yes=True)
+    assert validated["steps"][0]["yaw_deg"] == -30.0
+    assert validated["steps"][0]["pitch_deg"] == -10.0
+
+
+def test_parametric_camera_angle_out_of_range_rejected(monkeypatch):
+    monkeypatch.setenv("AGENTIC_REAL_ROBOT_ALLOW_ARM_MOTION", "1")
+    plan = plan_task("左转120度拍照")
+    assert plan["intent"] == "parametric_camera_capture"
+    with pytest.raises(PhotoPlanValidationError) as exc:
+        validate_plan(plan, allow_arm_motion=True, assume_yes=True)
+    assert exc.value.code in {"PHOTO_PLAN_INVALID", "CAMERA_YAW_RANGE_INVALID"}
+
+
 def test_up_down_plan_rejects_unverified_pitch_down(monkeypatch):
     monkeypatch.setenv("AGENTIC_REAL_ROBOT_ALLOW_ARM_MOTION", "1")
     plan = plan_task("上下角度各拍一张")

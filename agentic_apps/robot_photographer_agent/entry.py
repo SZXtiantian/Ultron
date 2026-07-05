@@ -1,25 +1,45 @@
 from __future__ import annotations
 
 import asyncio
+import importlib.util
+import inspect
 import sys
 from pathlib import Path
 from typing import Any
 
-from agentic_runtime.real_only import unsupported_task_field
 from agentic_runtime.server import RuntimeServer
 
 APP_DIR = Path(__file__).resolve().parent
 if str(APP_DIR) not in sys.path:
     sys.path.insert(0, str(APP_DIR))
 
-from planner import plan_task
-from validation import PhotoPlanValidationError, validate_plan
+
+def _load_local_module(module_name: str):
+    qualified_name = f"_robot_photographer_agent_{module_name}"
+    if qualified_name in sys.modules:
+        return sys.modules[qualified_name]
+    module_path = APP_DIR / f"{module_name}.py"
+    spec = importlib.util.spec_from_file_location(qualified_name, module_path)
+    if spec is None or spec.loader is None:
+        raise RuntimeError(f"cannot load local module: {module_path}")
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[qualified_name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+_planner = _load_local_module("planner")
+_validation = _load_local_module("validation")
+plan_task = _planner.plan_task
+PhotoPlanValidationError = _validation.PhotoPlanValidationError
+validate_plan = _validation.validate_plan
 
 
 class RobotPhotographerAgent:
-    def __init__(self, agent_name: str = "robot_photographer_agent", runtime: RuntimeServer | None = None) -> None:
+    def __init__(self, agent_name: str = "robot_photographer_agent", runtime: RuntimeServer | None = None, mock: bool = True) -> None:
         self.agent_name = agent_name
         self.runtime = runtime
+        self.mock = mock
 
     def run(self, task_input: Any) -> dict[str, Any]:
         try:
@@ -30,16 +50,7 @@ class RobotPhotographerAgent:
 
     async def arun(self, task_input: Any) -> dict[str, Any]:
         task = _normalize_task(task_input)
-        unsupported = unsupported_task_field(task)
-        if unsupported is not None:
-            return {
-                "schema_version": "1.0",
-                "plan_id": "",
-                "planner_mode": "",
-                "steps": [],
-                **unsupported,
-            }
-        runtime = self.runtime or RuntimeServer.create()
+        runtime = self.runtime or _create_runtime(mock=bool(task.get("mock", self.mock)))
         try:
             plan = plan_task(task, llm_chat=getattr(runtime, "llm_chat", None))
         except Exception as exc:
@@ -70,11 +81,10 @@ class RobotPhotographerAgent:
                 "plan": plan,
             }
 
-        return await runtime.scheduler.run_app(
-            "robot_photographer_agent",
-            plan=validated,
-            task_input=task,
-        )
+        run_app_kwargs: dict[str, Any] = {"plan": validated, "task_input": task}
+        if "mock" in inspect.signature(runtime.scheduler.run_app).parameters:
+            run_app_kwargs["mock"] = bool(task.get("mock", self.mock))
+        return await runtime.scheduler.run_app("robot_photographer_agent", **run_app_kwargs)
 
 
 def _normalize_task(task_input: Any) -> dict[str, Any]:
@@ -84,3 +94,10 @@ def _normalize_task(task_input: Any) -> dict[str, Any]:
             data["text"] = data["task"]
         return data
     return {"text": str(task_input)}
+
+
+def _create_runtime(*, mock: bool) -> RuntimeServer:
+    try:
+        return RuntimeServer.create(mock=mock)
+    except TypeError:
+        return RuntimeServer.create()

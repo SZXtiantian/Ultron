@@ -70,10 +70,14 @@ def _validate_steps(plan: dict[str, Any], policy: dict[str, Any]) -> None:
     max_interval = float(policy.get("burst", {}).get("interval_s_max", 5))
     max_capture_timeout = int(policy.get("capture", {}).get("timeout_s_max", 5))
     multi_angle = dict(policy.get("multi_angle") or {})
+    camera_pose = dict(policy.get("camera_pose") or {})
     max_pose_count = int(multi_angle.get("max_pose_count", 5))
     min_difference_score = float(multi_angle.get("min_image_difference_score", 0.08))
+    yaw_min, yaw_max = [float(v) for v in list(camera_pose.get("yaw_deg_range", [-90, 90]))[:2]]
+    pitch_min, pitch_max = [float(v) for v in list(camera_pose.get("pitch_deg_range", [-30, 30]))[:2]]
     capture_count = 0
     camera_pose_count = 0
+    has_parametric_camera_pose = False
     has_verification = False
 
     for step in plan.get("steps", []):
@@ -86,6 +90,17 @@ def _validate_steps(plan: dict[str, Any], policy: dict[str, Any]) -> None:
                 raise PhotoPlanValidationError("ARM_TIMEOUT_LIMIT_EXCEEDED", "arm action timeout exceeds policy")
             if name.startswith("camera_"):
                 camera_pose_count += 1
+        elif step_type == "arm_camera_pose":
+            yaw_deg = float(step.get("yaw_deg", 0.0))
+            pitch_deg = float(step.get("pitch_deg", 0.0))
+            if yaw_deg < yaw_min or yaw_deg > yaw_max:
+                raise PhotoPlanValidationError("CAMERA_YAW_RANGE_INVALID", f"yaw_deg {yaw_deg:g} outside [{yaw_min:g}, {yaw_max:g}]")
+            if pitch_deg < pitch_min or pitch_deg > pitch_max:
+                raise PhotoPlanValidationError("CAMERA_PITCH_RANGE_INVALID", f"pitch_deg {pitch_deg:g} outside [{pitch_min:g}, {pitch_max:g}]")
+            if int(step.get("timeout_s", max_arm_timeout)) > max_arm_timeout:
+                raise PhotoPlanValidationError("ARM_TIMEOUT_LIMIT_EXCEEDED", "arm camera pose timeout exceeds policy")
+            camera_pose_count += 1
+            has_parametric_camera_pose = True
         elif step_type == "capture_photo":
             capture_count += 1
             target = str(step.get("target", plan.get("target", "workspace")))
@@ -115,12 +130,20 @@ def _validate_steps(plan: dict[str, Any], policy: dict[str, Any]) -> None:
             arm_steps = [step for step in plan.get("steps", []) if step["type"] == "arm_named_action"]
             if not arm_steps or arm_steps[-1].get("name") != "arm_home":
                 raise PhotoPlanValidationError("ARM_HOME_REQUIRED", "multi-angle capture must return arm_home")
+    if plan.get("intent") == "parametric_camera_capture":
+        if not has_parametric_camera_pose:
+            raise PhotoPlanValidationError("CAMERA_POSE_REQUIRED", "parametric camera capture requires arm_camera_pose")
+        if capture_count < 1:
+            raise PhotoPlanValidationError("PHOTO_CAPTURE_REQUIRED", "parametric camera capture requires capture_photo")
+        arm_steps = [step for step in plan.get("steps", []) if step["type"] == "arm_named_action"]
+        if bool(camera_pose.get("require_return_home_after_sequence", True)) and (not arm_steps or arm_steps[-1].get("name") != "arm_home"):
+            raise PhotoPlanValidationError("ARM_HOME_REQUIRED", "parametric camera capture must return arm_home")
 
 
 def _classify_risk(plan: dict[str, Any]) -> str:
     if any(step["type"] == "stop" for step in plan.get("steps", [])):
         return "emergency_control"
-    if any(step["type"] == "arm_named_action" for step in plan.get("steps", [])):
+    if any(step["type"] in {"arm_named_action", "arm_camera_pose"} for step in plan.get("steps", [])):
         return "named_motion"
     return "read_only"
 

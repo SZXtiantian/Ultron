@@ -35,7 +35,9 @@ def test_aios_manifest_and_app_policy_load():
     assert "agenticos/perception_capture_photo" in config["tools"]
     assert manifest["runtime_type"] == "aios_agent_package"
     assert "perception.capture_photo" in manifest["required_capabilities"]
-    assert manifest["allowed_targets"] == ["workspace"]
+    assert "workspace" in manifest["allowed_targets"]
+    assert "工位1" in manifest["allowed_targets"]
+    assert "工位10" in manifest["allowed_targets"]
 
 
 def test_entry_loads_and_motion_rejected_without_permission(monkeypatch):
@@ -48,14 +50,17 @@ def test_entry_loads_and_motion_rejected_without_permission(monkeypatch):
     assert result["error_code"] == "ARM_MOTION_DISABLED"
 
 
-def test_entry_rejects_simulated_task_field_even_with_runtime():
+def test_entry_handles_mock_field_through_runtime_session():
     module = _load_entry()
     server = create_test_runtime_server()
     agent = module.RobotPhotographerAgent(runtime=server)
     result = agent.run({"text": "拍一张照片", "mock": True})
-    assert result["success"] is False
-    assert result["error_code"] == "TASK_INPUT_FIELD_UNSUPPORTED"
-    assert server.test_bridge_calls == []
+    assert result["status"] == "failed"
+    assert result["result"]["success"] is False
+    assert result["result"]["error_code"] == "ROS_BRIDGE_UNAVAILABLE"
+    session = server.session_manager.get_session(result["session_id"])
+    assert session is not None
+    assert session.task["task_input"]["mock"] is True
 
 
 def test_read_only_robot_photographer_reports_missing_camera_bridge(tmp_path, monkeypatch):

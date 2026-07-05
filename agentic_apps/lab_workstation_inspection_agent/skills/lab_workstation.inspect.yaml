@@ -1,0 +1,146 @@
+name: lab_workstation.inspect
+version: 0.1.0
+description: Globally plan and execute a lab workstation inspection route.
+
+input_schema:
+  type: object
+  properties:
+    targets:
+      oneOf:
+        - type: string
+        - type: array
+          items:
+            type: string
+        - type: "null"
+      default: all
+    return_to:
+      type:
+        - string
+        - "null"
+      default: 门口
+    route_mode:
+      type: string
+      enum:
+        - global_shortest
+        - llm_semantic
+        - user_order
+      default: llm_semantic
+    cost_model:
+      type: string
+      enum:
+        - euclidean
+        - occupancy_grid_astar
+      default: occupancy_grid_astar
+    speed_profile:
+      type: string
+      enum:
+        - workstation_slow
+        - normal
+      default: workstation_slow
+    max_replans:
+      type: integer
+      minimum: 0
+      maximum: 5
+      default: 2
+    user_instruction:
+      type:
+        - string
+        - "null"
+      default: null
+    llm_fallback_route_mode:
+      type: string
+      enum:
+        - global_shortest
+        - none
+      default: global_shortest
+    inspection_mode:
+      type: string
+      enum:
+        - inspect_area
+        - multi_angle_photo
+      default: multi_angle_photo
+    allow_arm_motion:
+      type: boolean
+      default: false
+    assume_yes:
+      type: boolean
+      default: false
+    require_photo_llm:
+      type: boolean
+      default: true
+    dry_run:
+      type: boolean
+      default: false
+  required: []
+
+output_schema:
+  type: object
+  required:
+    - success
+    - route
+    - results
+  properties:
+    success:
+      type: boolean
+    error_code:
+      type: string
+    reason:
+      type: string
+    summary:
+      type: string
+    route:
+      type: array
+      items:
+        type: string
+    route_plan:
+      type: object
+    results:
+      type: array
+      items:
+        type: object
+    replan_events:
+      type: array
+      items:
+        type: object
+
+permission_requirements:
+  - lab_workstation.inspect
+  - robot.state.read
+  - robot.move
+  - robot.stop
+  - world.read
+  - perception.inspect
+  - perception.capture
+  - arm.move.named
+  - memory.read
+  - memory.write
+  - human.ask
+  - report.say
+  - llm.plan
+  - llm.chat
+
+resource_requirements:
+  locks:
+    - lab_workstation_inspection
+
+safety_constraints:
+  require_estop_released: true
+  allow_cancel: true
+  max_duration_s: 1200
+  runtime_timeout_margin_s: 10
+
+timeout_s: 1200
+
+retry_policy:
+  max_attempts: 0
+  retry_on: []
+
+backend:
+  type: app_python
+  module: lab_workstation_inspection_agent.app_skills.inspect
+  callable: run
+
+observability:
+  audit: true
+  record_feedback: true
+  record_result: true

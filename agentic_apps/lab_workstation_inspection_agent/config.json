@@ -1,0 +1,84 @@
+{
+  "name": "lab_workstation_inspection_agent",
+  "description": "Inspect selected lab workstations by planning a safe route, navigating through AgenticOS capabilities, and using multi-angle workstation photography at each stop.",
+  "tools": [
+    "agenticos/robot_get_state",
+    "agenticos/robot_navigate_to",
+    "agenticos/arm_move_named",
+    "agenticos/perception_capture_photo",
+    "agenticos/robot_stop",
+    "agenticos/world_resolve_place",
+    "agenticos/llm_chat"
+  ],
+  "meta": {
+    "author": "AgenticOS",
+    "version": "0.1.0",
+    "license": "Proprietary"
+  },
+  "dispatch": {
+    "enabled": true,
+    "priority": 110,
+    "intents": [
+      "lab_workstation_inspection"
+    ],
+    "keywords_zh": [
+      "巡检",
+      "工位",
+      "工作站",
+      "检查工位",
+      "实验室巡检"
+    ],
+    "keywords_en": [
+      "inspect workstation",
+      "lab inspection",
+      "workstation inspection"
+    ],
+    "risk_classes": [
+      "named_motion"
+    ],
+    "intent_policies": {
+      "lab_workstation_inspection": {
+        "risk_class": "named_motion",
+        "requires_robot_motion": true,
+        "needs_confirmation": true
+      }
+    },
+    "intent_rules": {
+      "lab_workstation_inspection": {
+        "priority": 80,
+        "keywords_zh": [
+          "巡检",
+          "检查工位",
+          "实验室巡检",
+          "工位",
+          "工作站"
+        ],
+        "keywords_en": [
+          "inspect workstation",
+          "lab inspection",
+          "workstation inspection"
+        ],
+        "required_any": [
+          "巡检",
+          "检查",
+          "inspection",
+          "inspect"
+        ],
+        "task_input_defaults": {
+          "targets": "$user_text",
+          "user_instruction": "$user_text",
+          "inspection_mode": "multi_angle_photo",
+          "require_photo_llm": true
+        },
+        "user_summary": "使用工位巡检 Agent 执行路线巡检和多角度拍照",
+        "route_reason": "manifest rule matched lab workstation inspection"
+      }
+    },
+    "task_input_defaults": {
+      "targets": "$user_text",
+      "user_instruction": "$user_text",
+      "inspection_mode": "multi_angle_photo",
+      "require_photo_llm": true
+    }
+  }
+}

@@ -1,0 +1,136 @@
+{
+  "artifacts": {
+    "json": "/home/ubuntu/agentic_ws/src/lab_workstation_inspection_agent/artifacts/route_plan_lab_workstations_1_5_inflated_astar.json",
+    "png": "/home/ubuntu/agentic_ws/src/lab_workstation_inspection_agent/artifacts/route_plan_lab_workstations_1_5_inflated_astar.png"
+  },
+  "assumption": "No robot state query was performed. Start pose is set to 门口 for this offline map-rendering test.",
+  "grid_segments": [
+    {
+      "distance_m": 7.338,
+      "from": "门口",
+      "points": 137,
+      "to": "工位3"
+    },
+    {
+      "distance_m": 2.416,
+      "from": "工位3",
+      "points": 46,
+      "to": "工位5"
+    },
+    {
+      "distance_m": 1.257,
+      "from": "工位5",
+      "points": 22,
+      "to": "工位4"
+    },
+    {
+      "distance_m": 2.45,
+      "from": "工位4",
+      "points": 50,
+      "to": "工位2"
+    },
+    {
+      "distance_m": 1.25,
+      "from": "工位2",
+      "points": 26,
+      "to": "工位1"
+    },
+    {
+      "distance_m": 4.797,
+      "from": "工位1",
+      "points": 87,
+      "to": "门口"
+    }
+  ],
+  "inflation_radius_m": 0.15,
+  "llm_parse_result": {
+    "app_id": "lab_workstation_inspection_agent",
+    "cost_model": "occupancy_grid_astar",
+    "return_to": "门口",
+    "route_mode": "global_shortest",
+    "skill": "lab_workstation.inspect",
+    "speed_profile": "workstation_slow",
+    "targets": [
+      "工位1",
+      "工位2",
+      "工位3",
+      "工位4",
+      "工位5"
+    ]
+  },
+  "polyline_names": [
+    "门口",
+    "工位3",
+    "工位5",
+    "工位4",
+    "工位2",
+    "工位1",
+    "门口"
+  ],
+  "route_plan": {
+    "cost_model": "occupancy_grid_astar",
+    "return_to": "门口",
+    "route": [
+      "工位3",
+      "工位5",
+      "工位4",
+      "工位2",
+      "工位1",
+      "门口"
+    ],
+    "route_mode": "global_shortest",
+    "start_pose": {
+      "frame_id": "map",
+      "x": 5.4,
+      "y": -4.375,
+      "yaw": 3.142
+    },
+    "steps": [
+      {
+        "estimated_distance_from_previous_m": 7.338477631085008,
+        "index": 1,
+        "inspect": true,
+        "place_id": "workstation_03",
+        "place_name": "工位3"
+      },
+      {
+        "estimated_distance_from_previous_m": 2.415685424949238,
+        "index": 2,
+        "inspect": true,
+        "place_id": "workstation_05",
+        "place_name": "工位5"
+      },
+      {
+        "estimated_distance_from_previous_m": 1.257106781186548,
+        "index": 3,
+        "inspect": true,
+        "place_id": "workstation_04",
+        "place_name": "工位4"
+      },
+      {
+        "estimated_distance_from_previous_m": 2.4499999999999993,
+        "index": 4,
+        "inspect": true,
+        "place_id": "workstation_02",
+        "place_name": "工位2"
+      },
+      {
+        "estimated_distance_from_previous_m": 1.2500000000000004,
+        "index": 5,
+        "inspect": true,
+        "place_id": "workstation_01",
+        "place_name": "工位1"
+      },
+      {
+        "estimated_distance_from_previous_m": 4.797056274847706,
+        "index": 6,
+        "inspect": false,
+        "place_id": "door",
+        "place_name": "门口"
+      }
+    ],
+    "total_estimated_distance_m": 19.508
+  },
+  "test_mode": "offline_no_physical_operation",
+  "user_text": "巡检1，2，3，4，5号工位"
+}

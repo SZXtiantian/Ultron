@@ -19,6 +19,8 @@ CAMERA_POSE_ACTIONS = [
     "camera_pitch_up_15",
 ]
 ARM_ACTIONS = ["arm_home", *CAMERA_POSE_ACTIONS]
+WORKSTATION_TARGETS = [f"工位{i}" for i in range(1, 11)]
+TARGETS = ["workspace", *WORKSTATION_TARGETS]
 
 
 def plan_task(task_input: Any, *, llm_chat: Any | None = None) -> dict[str, Any]:
@@ -40,7 +42,7 @@ def _plan_task_with_llm(task: dict[str, Any], *, llm_chat: Any) -> dict[str, Any
     text = str(task.get("text", "")).strip()
     if not text:
         raise ValueError("empty task text")
-    plan = llm_chat.chat_json(system_prompt=_load_system_prompt(), user_prompt=_build_user_prompt(text))
+    plan = llm_chat.chat_json(system_prompt=_load_system_prompt(), user_prompt=_build_user_prompt(text, task=task))
     Draft202012Validator(_load_plan_schema()).validate(plan)
     if plan.get("planner_mode") != "llm":
         raise ValueError("LLM plan must use planner_mode=llm")
@@ -51,10 +53,11 @@ def _rule_plan_task(task_input: Any) -> dict[str, Any]:
     task = _normalize_task(task_input)
     text = str(task.get("text", "")).strip()
     compact = re.sub(r"\s+", "", text.lower())
-    target = "workspace"
 
     if not text:
         return _plan("unsupported", "read_only", False, False, [], "没有收到任务文本")
+
+    target = _target_from_task(task, text)
 
     if _has_any(compact, text, ["停止", "取消", "别动了", "stop", "cancel"]):
         return _plan(
@@ -72,6 +75,11 @@ def _rule_plan_task(task_input: Any) -> dict[str, Any]:
 
     if _has_any(compact, text, ["最近照片", "上一张", "拍了什么", "recent"]):
         return _plan("recent_photos", "read_only", False, False, [{"type": "recent_photos", "limit": 5}], "查看最近照片", target=target)
+
+    parametric_angles = _extract_parametric_camera_angles(text)
+    if parametric_angles is not None and _requests_parametric_camera_capture(compact, text):
+        yaw_deg, pitch_deg = parametric_angles
+        return _parametric_camera_capture_plan(yaw_deg, pitch_deg, target=target)
 
     if _requests_unsupported_pitch_down(compact, text):
         return _plan(
@@ -170,12 +178,14 @@ def _load_plan_schema() -> dict[str, Any]:
     return json.loads((APP_DIR / "schemas" / "photo_plan.schema.json").read_text(encoding="utf-8"))
 
 
-def _build_user_prompt(text: str) -> str:
+def _build_user_prompt(text: str, *, task: dict[str, Any] | None = None) -> str:
+    target_hint = _target_from_task(task or {"text": text}, text)
     return json.dumps(
         {
             "task": text,
             "required_plan_id": new_id("plan"),
-            "target_allowlist": ["workspace"],
+            "target_hint": target_hint,
+            "target_allowlist": TARGETS,
             "arm_action_allowlist": ARM_ACTIONS,
             "multi_angle_camera_poses": CAMERA_POSE_ACTIONS,
             "allowed_intents": [
@@ -184,6 +194,7 @@ def _build_user_prompt(text: str) -> str:
                 "move_camera_pose",
                 "arm_home",
                 "before_after_capture",
+                "parametric_camera_capture",
                 "multi_angle_capture",
                 "verify_photo_differences",
                 "recent_photos",
@@ -192,6 +203,12 @@ def _build_user_prompt(text: str) -> str:
                 "unsupported",
             ],
             "max_capture_count": 5,
+            "camera_angle_limits": {"yaw_deg": [-90, 90], "pitch_deg": [-30, 30]},
+            "parametric_camera_pose_contract": (
+                "For numeric camera angle requests, use intent parametric_camera_capture and an arm_camera_pose step. "
+                "Positive yaw turns left, negative yaw turns right. Positive pitch points up, negative pitch points down. "
+                "Never output servo pulses."
+            ),
             "max_capture_timeout_s": 5,
             "max_arm_timeout_s": 8,
             "max_sleep_s": 5,
@@ -199,8 +216,23 @@ def _build_user_prompt(text: str) -> str:
                 "Return one raw JSON object compatible with photo_plan.schema.json. "
                 "Use required_plan_id exactly as plan_id. Include user_summary. "
                 "Every capture_photo step must include target, label, and timeout_s. "
-                "Every arm_named_action step must include name and timeout_s."
+                "Every arm_named_action step must include name and timeout_s. "
+                "Do not omit any key shown in output_template."
             ),
+            "output_template": {
+                "schema_version": "1.0",
+                "plan_id": "<required_plan_id>",
+                "intent": "<one allowed intent>",
+                "risk_class": "<read_only | named_motion | emergency_control>",
+                "requires_motion": False,
+                "needs_confirmation": False,
+                "planner_mode": "llm",
+                "target": target_hint,
+                "steps": [
+                    {"type": "capture_photo", "target": target_hint, "label": "photo", "timeout_s": 5}
+                ],
+                "user_summary": "<short Chinese summary>",
+            },
         },
         ensure_ascii=False,
     )
@@ -213,6 +245,17 @@ def _normalize_task(task_input: Any) -> dict[str, Any]:
             data["text"] = data["task"]
         return data
     return {"text": str(task_input)}
+
+
+def _target_from_task(task: dict[str, Any], text: str) -> str:
+    explicit = str(task.get("target") or "").strip()
+    if explicit in TARGETS:
+        return explicit
+    compact = re.sub(r"\s+", "", text)
+    match = re.search(r"工位\s*(10|[1-9])", compact)
+    if match:
+        return f"工位{int(match.group(1))}"
+    return "workspace"
 
 
 def _plan(
@@ -275,6 +318,28 @@ def _multi_angle_plan(poses: list[str], *, verify: bool, target: str) -> dict[st
     )
 
 
+def _parametric_camera_capture_plan(yaw_deg: float, pitch_deg: float, *, target: str) -> dict[str, Any]:
+    label = f"yaw_{_angle_label(yaw_deg)}_pitch_{_angle_label(pitch_deg)}"
+    return _plan(
+        "parametric_camera_capture",
+        "named_motion",
+        True,
+        True,
+        [
+            {"type": "arm_camera_pose", "yaw_deg": round(float(yaw_deg), 3), "pitch_deg": round(float(pitch_deg), 3), "timeout_s": 8},
+            {"type": "capture_photo", "target": target, "label": label, "timeout_s": 5},
+            {"type": "arm_named_action", "name": "arm_home", "timeout_s": 8},
+        ],
+        f"按参数化角度 yaw={yaw_deg:g} 度、pitch={pitch_deg:g} 度拍摄一张照片并回到初始位",
+        target=target,
+    )
+
+
+def _angle_label(value: float) -> str:
+    text = f"{float(value):g}".replace("-", "m").replace(".", "p")
+    return text
+
+
 def _has_any(compact: str, raw: str, tokens: list[str]) -> bool:
     lowered = raw.lower()
     return any(token.lower().replace(" ", "") in compact or token.lower() in lowered for token in tokens)
@@ -293,6 +358,80 @@ def _requests_multi_angle(compact: str, raw: str) -> bool:
     has_center = _has_any(compact, raw, ["中间", "中心", "正中", "center"])
     has_up = _has_any(compact, raw, ["上面", "上方", "抬高", "向上", "up", "pitch up"])
     return wants_photo and ((has_left and has_right) or (has_center and (has_left or has_right or has_up)))
+
+
+def _requests_parametric_camera_capture(compact: str, raw: str) -> bool:
+    return _has_any(compact, raw, ["拍", "照片", "图片", "看一下", "看看", "相机", "photo", "picture", "image", "camera", "调整", "调到", "转到"])
+
+
+def _extract_parametric_camera_angles(text: str) -> tuple[float, float] | None:
+    yaw = _extract_axis_angle(
+        text,
+        positive_words=["左转", "向左", "左边", "左侧", "往左", "左"],
+        negative_words=["右转", "向右", "右边", "右侧", "往右", "右"],
+        explicit_axis_words=["yaw", "水平"],
+        limit=90.0,
+    )
+    pitch = _extract_axis_angle(
+        text,
+        positive_words=["上抬", "抬高", "向上", "往上", "上调", "上面", "上方"],
+        negative_words=["下压", "下调", "向下", "往下", "降低", "俯拍", "朝下", "下方"],
+        explicit_axis_words=["pitch", "俯仰", "垂直"],
+        limit=30.0,
+    )
+    if yaw is None and pitch is None:
+        return None
+    return float(yaw or 0.0), float(pitch or 0.0)
+
+
+def _extract_axis_angle(
+    text: str,
+    *,
+    positive_words: list[str],
+    negative_words: list[str],
+    explicit_axis_words: list[str],
+    limit: float,
+) -> float | None:
+    compact = re.sub(r"\s+", "", text.lower())
+    for word in positive_words:
+        value = _number_near_word(compact, word)
+        if value is not None:
+            return value
+    for word in negative_words:
+        value = _number_near_word(compact, word)
+        if value is not None:
+            return -value
+    for word in explicit_axis_words:
+        value = _explicit_axis_number(compact, word)
+        if value is not None:
+            return value
+    return None
+
+
+def _number_near_word(compact: str, word: str) -> float | None:
+    escaped = re.escape(word.lower().replace(" ", ""))
+    patterns = [
+        rf"{escaped}(-?\d+(?:\.\d+)?)[度°]?",
+        rf"(-?\d+(?:\.\d+)?)[度°]?{escaped}",
+    ]
+    for pattern in patterns:
+        match = re.search(pattern, compact)
+        if match:
+            return float(match.group(1))
+    return None
+
+
+def _explicit_axis_number(compact: str, word: str) -> float | None:
+    escaped = re.escape(word.lower().replace(" ", ""))
+    patterns = [
+        rf"{escaped}[:=]?(-?\d+(?:\.\d+)?)[度°]?",
+        rf"{escaped}(-?\d+(?:\.\d+)?)[度°]?",
+    ]
+    for pattern in patterns:
+        match = re.search(pattern, compact)
+        if match:
+            return float(match.group(1))
+    return None
 
 
 def _extract_count(text: str, default: int) -> int:

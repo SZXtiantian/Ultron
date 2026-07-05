@@ -1,0 +1,128 @@
+map: map_01_clean_v3
+frame_id: map
+resolution: 0.05
+origin: [-2.71, -11.8, 0]
+notes:
+  numbering: "workstations are numbered bottom-to-top, right-to-left"
+  policy: "patrol points are placed beside workstations, not inside workstation boxes"
+places:
+  工位1:
+    id: workstation_01
+    frame_id: map
+    pixel: {x: 148, y: 83}
+    pose:
+      x: 4.715
+      y: -0.075
+      yaw: -1.571
+    allowed: true
+    type: workstation_patrol
+  工位2:
+    id: workstation_02
+    frame_id: map
+    pixel: {x: 123, y: 83}
+    pose:
+      x: 3.465
+      y: -0.075
+      yaw: -1.571
+    allowed: true
+    type: workstation_patrol
+  工位3:
+    id: workstation_03
+    frame_id: map
+    pixel: {x: 98, y: 82}
+    pose:
+      x: 2.215
+      y: 0.025
+      yaw: -1.571
+    allowed: true
+    type: workstation_patrol
+  工位4:
+    id: workstation_04
+    frame_id: map
+    pixel: {x: 74, y: 83}
+    pose:
+      x: 1.015
+      y: -0.075
+      yaw: -1.571
+    allowed: true
+    type: workstation_patrol
+  工位5:
+    id: workstation_05
+    frame_id: map
+    pixel: {x: 53, y: 76}
+    pose:
+      x: -0.035
+      y: 0.125
+      yaw: 3.142
+    allowed: true
+    type: workstation_patrol
+  工位6:
+    id: workstation_06
+    frame_id: map
+    pixel: {x: 52, y: 76}
+    pose:
+      x: -0.335
+      y: 0.125
+      yaw: 3.142
+    allowed: true
+    type: workstation_patrol
+  工位7:
+    id: workstation_07
+    frame_id: map
+    pixel: {x: 151, y: 72}
+    pose:
+      x: 4.865
+      y: 0.525
+      yaw: 1.571
+    allowed: true
+    type: workstation_patrol
+  工位8:
+    id: workstation_08
+    frame_id: map
+    pixel: {x: 129, y: 68}
+    pose:
+      x: 3.765
+      y: 0.725
+      yaw: 1.571
+    allowed: true
+    type: workstation_patrol
+  工位9:
+    id: workstation_09
+    frame_id: map
+    pixel: {x: 105, y: 64}
+    pose:
+      x: 2.565
+      y: 0.875
+      yaw: 1.571
+    allowed: true
+    type: workstation_patrol
+  工位10:
+    id: workstation_10
+    frame_id: map
+    pixel: {x: 78, y: 64}
+    pose:
+      x: 1.215
+      y: 0.875
+      yaw: 1.571
+    allowed: true
+    type: workstation_patrol
+  门口:
+    id: door
+    frame_id: map
+    pixel: {x: 162, y: 170}
+    pose:
+      x: 5.4
+      y: -4.375
+      yaw: 3.142
+    allowed: true
+    type: entrance
+  车库:
+    id: garage
+    frame_id: map
+    pixel: {x: 68, y: 72}
+    pose:
+      x: 0.7
+      y: 0.53
+      yaw: 0.0
+    allowed: true
+    type: garage

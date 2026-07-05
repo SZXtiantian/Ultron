@@ -1,9 +1,10 @@
 {
   "name": "robot_photographer_agent",
-  "description": "A real-robot photography Agent App running on AgenticOS. It captures workspace photos and may execute only allowlisted named camera-arm motions through AgenticOS-safe capabilities.",
+  "description": "A real-robot photography Agent App running on AgenticOS. It captures workspace or workstation photos and may execute only allowlisted named camera-arm motions through AgenticOS-safe capabilities.",
   "tools": [
     "agenticos/perception_capture_photo",
     "agenticos/arm_move_named",
+    "agenticos/arm_move_camera_pose",
     "agenticos/robot_stop",
     "agenticos/robot_status",
     "agenticos/recent_photos",
@@ -24,17 +25,28 @@
     "intents": [
       "capture_photo",
       "multi_angle_photo",
+      "parametric_camera_capture",
       "recent_photos",
       "robot_status",
       "robot_stop"
     ],
     "keywords_zh": [
       "拍照",
+      "拍",
       "照片",
       "相机",
       "图片",
       "多角度",
-      "最近照片"
+      "最近照片",
+      "左转",
+      "右转",
+      "向左",
+      "向右",
+      "上抬",
+      "下压",
+      "向上",
+      "向下",
+      "度"
     ],
     "keywords_en": [
       "photo",
@@ -47,6 +59,177 @@
       "named_motion",
       "emergency_control"
     ],
-    "default_target": "workspace"
+    "intent_policies": {
+      "capture_photo": {
+        "risk_class": "read_only",
+        "requires_robot_motion": false,
+        "needs_confirmation": false
+      },
+      "multi_angle_photo": {
+        "risk_class": "named_motion",
+        "requires_robot_motion": true,
+        "needs_confirmation": true
+      },
+      "parametric_camera_capture": {
+        "risk_class": "named_motion",
+        "requires_robot_motion": true,
+        "needs_confirmation": true
+      },
+      "recent_photos": {
+        "risk_class": "read_only",
+        "requires_robot_motion": false,
+        "needs_confirmation": false
+      },
+      "robot_status": {
+        "risk_class": "read_only",
+        "requires_robot_motion": false,
+        "needs_confirmation": false
+      },
+      "robot_stop": {
+        "risk_class": "emergency_control",
+        "requires_robot_motion": false,
+        "needs_confirmation": false
+      }
+    },
+    "intent_rules": {
+      "recent_photos": {
+        "priority": 80,
+        "keywords_zh": [
+          "最近照片",
+          "照片列表",
+          "拍了什么"
+        ],
+        "keywords_en": [
+          "recent photo",
+          "recent photos"
+        ],
+        "user_summary": "使用拍照 Agent 查看最近照片",
+        "route_reason": "manifest rule matched recent photo query"
+      },
+      "multi_angle_photo": {
+        "priority": 70,
+        "keywords_zh": [
+          "多角度",
+          "不同角度",
+          "一组角度",
+          "左边",
+          "右边",
+          "上面"
+        ],
+        "keywords_en": [
+          "multi-angle",
+          "multiangle",
+          "different angles"
+        ],
+        "required_any": [
+          [
+            "多角度",
+            "不同角度",
+            "一组角度",
+            "multi-angle",
+            "multiangle"
+          ],
+          [
+            "左边",
+            "右边",
+            "上面"
+          ]
+        ],
+        "user_summary": "使用拍照 Agent 执行受控多角度拍摄",
+        "route_reason": "manifest rule matched multi-angle photography"
+      },
+      "parametric_camera_capture": {
+        "priority": 95,
+        "keywords_zh": [
+          "左转",
+          "右转",
+          "向左",
+          "向右",
+          "上抬",
+          "下压",
+          "向上",
+          "向下",
+          "度"
+        ],
+        "keywords_en": [
+          "yaw",
+          "pitch",
+          "degree",
+          "degrees"
+        ],
+        "required_any": [
+          "度",
+          "yaw",
+          "pitch",
+          "degree",
+          "degrees"
+        ],
+        "user_summary": "使用拍照 Agent 按参数化角度调整相机后拍照",
+        "route_reason": "manifest rule matched parametric camera angle capture"
+      },
+      "capture_photo": {
+        "priority": 10,
+        "keywords_zh": [
+          "拍照",
+          "照片",
+          "图片",
+          "相机",
+          "看一下",
+          "看看"
+        ],
+        "keywords_en": [
+          "photo",
+          "picture",
+          "image",
+          "camera"
+        ],
+        "user_summary": "使用拍照 Agent 拍摄一张工作区照片",
+        "route_reason": "manifest rule matched single photo capture"
+      },
+      "robot_status": {
+        "priority": 10,
+        "keywords_zh": [
+          "状态",
+          "现在情况"
+        ],
+        "keywords_en": [
+          "status",
+          "state"
+        ],
+        "user_summary": "查看机器人状态",
+        "route_reason": "manifest rule matched robot status"
+      },
+      "robot_stop": {
+        "priority": 10,
+        "keywords_zh": [
+          "停止",
+          "急停",
+          "取消"
+        ],
+        "keywords_en": [
+          "stop",
+          "cancel"
+        ],
+        "task_input_defaults": {
+          "reason": "operator_requested_from_photographer_manifest"
+        },
+        "user_summary": "停止机器人",
+        "route_reason": "manifest rule matched robot stop"
+      }
+    },
+    "default_target": "workspace",
+    "allowed_targets": [
+      "workspace",
+      "工位1",
+      "工位2",
+      "工位3",
+      "工位4",
+      "工位5",
+      "工位6",
+      "工位7",
+      "工位8",
+      "工位9",
+      "工位10"
+    ]
   }
 }

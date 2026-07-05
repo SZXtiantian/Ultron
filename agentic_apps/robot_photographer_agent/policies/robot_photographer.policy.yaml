@@ -4,6 +4,16 @@ name: robot_photographer_policy
 targets:
   allowed:
     - workspace
+    - 工位1
+    - 工位2
+    - 工位3
+    - 工位4
+    - 工位5
+    - 工位6
+    - 工位7
+    - 工位8
+    - 工位9
+    - 工位10
 
 read_only:
   capture_photo_allowed_by_default: true
@@ -33,6 +43,11 @@ multi_angle:
   require_return_home_after_sequence: true
   require_difference_verification: true
   min_image_difference_score: 0.08
+
+camera_pose:
+  yaw_deg_range: [-90, 90]
+  pitch_deg_range: [-30, 30]
+  require_return_home_after_sequence: true
 
 burst:
   count_max: 5

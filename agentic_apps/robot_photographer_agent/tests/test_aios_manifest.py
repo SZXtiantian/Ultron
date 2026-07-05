@@ -13,6 +13,7 @@ def test_aios_manifest_describes_agent_package():
     assert config["build"]["entry"] == "entry.py"
     assert config["build"]["module"] == "RobotPhotographerAgent"
     assert "agenticos/perception_capture_photo" in config["tools"]
+    assert "agenticos/arm_move_camera_pose" in config["tools"]
     assert "agenticos/llm_chat" in config["tools"]
 
 
@@ -23,7 +24,9 @@ def test_app_yaml_describes_robot_policy():
     assert "llm.chat" in manifest["required_capabilities"]
     assert manifest["runtime_limits"]["llm_planning_provider"] == "agenticos.runtime.llm_chat"
     assert "arm.move.named" in manifest["permissions"]
-    assert manifest["allowed_targets"] == ["workspace"]
+    assert "arm.move.camera_pose" in manifest["permissions"]
+    assert "workspace" in manifest["allowed_targets"]
+    assert "工位10" in manifest["allowed_targets"]
     assert set(manifest["allowed_arm_actions"]) == {
         "arm_home",
         "camera_center",

@@ -109,6 +109,20 @@ async def _execute_step(
     if step_type == "arm_named_action":
         result = await ctx.arm.move_named(str(step["name"]), timeout_s=int(step.get("timeout_s", 8)))
         return {"type": step_type, "success": True, "name": step["name"], "result": result.to_dict(), "audit_id": result.audit_id}
+    if step_type == "arm_camera_pose":
+        result = await ctx.arm.move_camera_pose(
+            yaw_deg=float(step.get("yaw_deg", 0.0)),
+            pitch_deg=float(step.get("pitch_deg", 0.0)),
+            timeout_s=int(step.get("timeout_s", 8)),
+        )
+        return {
+            "type": step_type,
+            "success": True,
+            "yaw_deg": float(step.get("yaw_deg", 0.0)),
+            "pitch_deg": float(step.get("pitch_deg", 0.0)),
+            "result": result.to_dict(),
+            "audit_id": result.audit_id,
+        }
     if step_type == "recent_photos":
         photos = await ctx.storage.list_recent_photos(limit=int(step.get("limit", 5)))
         return {"type": step_type, "success": True, "photos": photos}

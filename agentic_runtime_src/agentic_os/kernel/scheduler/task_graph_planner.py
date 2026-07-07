@@ -8,7 +8,9 @@ from agentic_os.kernel.system_call import LLMQuery
 
 from .admission import AdmissionController
 from .audit import SchedulerAudit
+from .dag_compiler import compile_deterministic_task_graph
 from .errors import SchedulerError
+from .goal_coverage import raise_for_goal_coverage
 from .models import stable_hash_payload
 from .task_graph import TaskGraph
 
@@ -29,7 +31,31 @@ class TaskGraphPlanner:
         session_id: str,
         agent_name: str = "",
         user_goal_id: str = "",
+        global_envelope: dict[str, Any] | None = None,
     ) -> TaskGraph:
+        deterministic = compile_deterministic_task_graph(
+            goal,
+            agent_id=agent_id,
+            app_id=app_id,
+            session_id=session_id,
+            agent_name=agent_name,
+            user_goal_id=user_goal_id,
+            global_envelope=global_envelope,
+        )
+        if deterministic is not None:
+            self.audit.emit(
+                "scheduler.compiler.deterministic_completed",
+                agent_id=agent_id,
+                app_id=app_id,
+                session_id=session_id,
+                goal_id=deterministic.user_goal_id,
+                task_graph_id=deterministic.task_graph_id,
+                compiler="deterministic_scheduler_dag_compiler",
+                capabilities=sorted(node.capability for node in deterministic.nodes.values()),
+                success=True,
+            )
+            return deterministic
+
         query = LLMQuery(
             operation_type="scheduler_generate_task_graph",
             params={"goal_length": len(goal), "schema_id": "task_graph.schema.json"},
@@ -157,6 +183,24 @@ class TaskGraphPlanner:
             if isinstance(exc, SchedulerError):
                 metadata.update(exc.metadata)
             raise SchedulerError("SCHEDULER_LLM_OUTPUT_SCHEMA_INVALID", str(exc), metadata) from exc
+        try:
+            raise_for_goal_coverage(graph)
+        except SchedulerError as exc:
+            coverage_metadata = dict(exc.metadata)
+            coverage_metadata.pop("task_graph_id", None)
+            self.audit.emit(
+                "scheduler.goal.coverage_invalid",
+                success=False,
+                error_code=exc.error_code,
+                agent_id=agent_id,
+                app_id=app_id,
+                session_id=session_id,
+                goal_id=user_goal_id,
+                task_graph_id=graph.task_graph_id,
+                syscall_id=result.syscall.syscall_id,
+                **coverage_metadata,
+            )
+            raise
         self.audit.emit(
             "scheduler.llm.real_call_completed",
             agent_id=agent_id,
@@ -388,7 +432,7 @@ def _node_query_type(node_payload: dict[str, Any], *, capability: str) -> str:
     }
     if normalized in aliases:
         return aliases[normalized]
-    if capability.startswith(("robot.", "arm.", "gripper.", "manipulation.", "perception.")):
+    if capability.startswith(("robot.", "arm.", "gripper.", "manipulation.", "perception.", "world.")):
         return "robot_capability"
     if capability.startswith(("memory.", "ctx.", "context.")):
         return "context" if capability.startswith(("ctx.", "context.")) else "memory"

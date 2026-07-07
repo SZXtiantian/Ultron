@@ -41,6 +41,13 @@ class RosBridgeClientTransport:
             return await self.client.get_arm_state()
         if capability == "arm.move_named":
             return await self.client.move_arm_named(str(payload["name"]), int(payload.get("timeout_s", 10)), payload.get("cancel_event"))
+        if capability == "arm.move_camera_pose":
+            return await self.client.move_arm_camera_pose(
+                float(payload["yaw_deg"]),
+                float(payload["pitch_deg"]),
+                int(payload.get("timeout_s", 8)),
+                payload.get("cancel_event"),
+            )
         if capability == "gripper.set":
             return await self.client.set_gripper(
                 str(payload["command"]),

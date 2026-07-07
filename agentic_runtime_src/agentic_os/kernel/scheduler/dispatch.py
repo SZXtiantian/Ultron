@@ -42,7 +42,7 @@ class DispatchLaneMapper:
             return DispatchLaneName.LLM_TOOL
         if capability.startswith(("robot.navigate_to", "arm.", "gripper.", "manipulation.")):
             return DispatchLaneName.MOTION
-        if capability.startswith(("perception.", "robot.get_state", "robot.inspect_area")):
+        if capability.startswith(("perception.", "world.", "robot.get_state", "robot.inspect_area")):
             return DispatchLaneName.PERCEPTION
         if capability.startswith("human."):
             return DispatchLaneName.SAFETY
@@ -201,6 +201,7 @@ class CapabilityDispatchAdapter:
             "node_id": node.node_id,
             "scheduler_revision": scheduler_revision,
             "resource_lease_ids": [lease.lease_id for lease in leases],
+            "scheduler_resource_leases": [_runtime_lease_payload(lease) for lease in leases],
             "scheduler_component": "environment_aware_dag",
         }
         params = dict(node.params)
@@ -254,6 +255,21 @@ class CapabilityDispatchAdapter:
 
 def _syscall_agent_id(syscall: Any) -> str:
     return str(getattr(syscall, "agent_id", "") or getattr(syscall, "aid", "") or "")
+
+
+def _runtime_lease_payload(lease: ResourceLease) -> dict[str, Any]:
+    metadata = dict(lease.metadata)
+    return {
+        "lease_id": lease.lease_id,
+        "resource_id": lease.resource_id,
+        "holder_node_id": lease.holder_node_id,
+        "holder_agent_id": lease.holder_agent_id,
+        "mode": lease.mode,
+        "status": lease.status,
+        "device_owner": str(metadata.get("device_owner") or lease.holder_node_id),
+        "device_lease_id": str(metadata.get("device_lease_id") or ""),
+        "backend": "scheduler.resource_arbiter",
+    }
 
 
 def _exception_summary(exc: Exception) -> dict[str, Any]:

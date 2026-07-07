@@ -62,8 +62,10 @@ class SkillExecutor:
         call_id: str = "",
         agent_id: str = "",
         kernel_internal: bool = False,
+        kernel_metadata: dict[str, Any] | None = None,
     ) -> SkillResult:
         args = dict(args or {})
+        kernel_metadata = dict(kernel_metadata or {})
         if self.agent_lifecycle is not None:
             if not agent_id and not kernel_internal:
                 return SkillResult(
@@ -117,6 +119,7 @@ class SkillExecutor:
         self._record_syscall(syscall)
         self._set_current_skill(session_id, skill.name)
         acquired: list[tuple[str, str]] = []
+        adopted_scheduler_lease = False
         backend_name = str(skill.implementation.get("audit_backend") or skill.implementation.get("type", "unconfigured"))
 
         try:
@@ -168,22 +171,44 @@ class SkillExecutor:
                 syscall.safety_result = safety_result
 
             for resource in skill.resource_requirements.get("locks", []):
-                lease = self.resource_manager.acquire(str(resource), session_id, call.call_id, agent_id=agent_id)
+                scheduler_lease = _scheduler_lease_for_resource(kernel_metadata, str(resource))
+                lease = self.resource_manager.acquire(
+                    str(resource),
+                    session_id,
+                    call.call_id,
+                    agent_id=agent_id,
+                    external_lease=scheduler_lease,
+                )
+                adopted_scheduler_lease = adopted_scheduler_lease or lease.adopted
                 handle_id = ""
                 if self.agent_lifecycle is not None and agent_id:
                     handle_id = self.agent_lifecycle.register_resource(
                         agent_id=agent_id,
-                        resource_type="skill_lock",
+                        resource_type="scheduler_skill_lock" if lease.adopted else "skill_lock",
                         resource_id=str(resource),
-                        backend="skill_executor.resource_manager",
+                        backend=lease.external_backend or "skill_executor.resource_manager",
                         session_id=session_id,
                         skill_call_id=call.call_id,
                         lease_id=lease.lease_id,
+                        metadata={
+                            "scheduler_resource_lease_reused": lease.adopted,
+                            "external_owner": lease.external_owner,
+                            "device_lease_id": lease.device_lease_id,
+                        },
                     )
                 acquired.append((str(resource), handle_id))
             if acquired:
-                resource_result = "locked"
+                resource_result = "scheduler_lease_reused" if adopted_scheduler_lease else "locked"
                 syscall.resource_lock_result = resource_result
+                if adopted_scheduler_lease:
+                    self._emit_event(
+                        "runtime.resource.scheduler_lease_reused",
+                        app_id=app.name,
+                        session_id=session_id,
+                        skill_name=skill.name,
+                        agent_id=agent_id,
+                        call_id=call.call_id,
+                    )
 
             operation_timeout_s = int(args.get("timeout_s") or skill.timeout_s)
             timeout_s = operation_timeout_s + int(skill.safety_constraints.get("runtime_timeout_margin_s", 0))
@@ -576,3 +601,15 @@ def raise_for_result(result: SkillResult) -> None:
     if code == "SCHEMA_INVALID":
         raise SchemaInvalidError(message)
     raise AgenticRuntimeError(code or "UNEXPECTED_ERROR", message or "skill failed")
+
+
+def _scheduler_lease_for_resource(kernel_metadata: dict[str, Any], resource: str) -> dict[str, Any] | None:
+    if str(kernel_metadata.get("scheduler_component") or "") != "environment_aware_dag":
+        return None
+    leases = kernel_metadata.get("scheduler_resource_leases") or []
+    if not isinstance(leases, list):
+        return None
+    for item in leases:
+        if isinstance(item, dict) and str(item.get("resource_id") or item.get("resource") or "") == resource:
+            return dict(item)
+    return None

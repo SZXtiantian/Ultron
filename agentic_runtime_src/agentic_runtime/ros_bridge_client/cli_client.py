@@ -372,6 +372,34 @@ class Ros2CliBridgeClient:
             "result": result_json,
         }
 
+    async def move_arm_camera_pose(self, yaw_deg: float, pitch_deg: float, timeout_s: int, cancel_event=None) -> dict[str, Any]:
+        if cancel_event is not None and cancel_event.is_set():
+            return {"success": False, "error_code": "SKILL_CANCELLED", "reason": "camera pose action cancelled before dispatch"}
+        try:
+            output = await self._action_send_goal(
+                "/agentic/arm/move_camera_pose",
+                "agentic_msgs/action/MoveArmCameraPose",
+                {
+                    "yaw_deg": float(yaw_deg),
+                    "pitch_deg": float(pitch_deg),
+                    "request_id": new_id("camera_pose"),
+                    "timeout_s": int(timeout_s),
+                },
+                int(timeout_s) + 2,
+            )
+            data = _parse_required_response(output)
+            success = self._finalize_response("move_arm_camera_pose", data, "success")
+        except RosBridgeCommandError as exc:
+            self._record_error("move_arm_camera_pose", exc)
+            return _bridge_error(exc, result={})
+        result_json = _decode_json_field(data.get("result_json"))
+        return {
+            "success": success,
+            "error_code": str(data.get("error_code", "")),
+            "reason": str(data.get("reason", "")),
+            "result": result_json,
+        }
+
     async def set_gripper(
         self,
         command: str,

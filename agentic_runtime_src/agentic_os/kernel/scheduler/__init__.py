@@ -10,6 +10,7 @@ from .errors import SchedulerError, SchedulerResult
 from .fifo_scheduler import FIFOKernelScheduler
 from .fusion import FusionCommitResult, FusionPlan, GoalFusionEngine, ReuseEdge
 from .graph_store import TaskGraphStore
+from .goal_coverage import goal_coverage_requirements, validate_goal_coverage
 from .lanes import DEFAULT_DAG_DISPATCH_LANES, DEFAULT_SCHEDULER_LANES, SchedulerLaneSpec
 from .models import DispatchLaneName, EdgeType, PreemptPolicy, QueryType, TaskGraphStatus, TaskNodeStatus
 from .preconditions import Precondition, PreconditionEvaluator
@@ -54,6 +55,7 @@ __all__ = [
     "FusionPlan",
     "FactReusePlanner",
     "GoalFusionEngine",
+    "goal_coverage_requirements",
     "ImpactIndex",
     "Precondition",
     "PreconditionEvaluator",
@@ -85,4 +87,5 @@ __all__ = [
     "compute_critical_path_rank",
     "topological_sort",
     "validate_acyclic",
+    "validate_goal_coverage",
 ]

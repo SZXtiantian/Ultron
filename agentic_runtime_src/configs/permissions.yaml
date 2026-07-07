@@ -21,6 +21,8 @@ permissions:
     description: Read arm readiness and active action metadata.
   arm.move.named:
     description: Execute only allowlisted named arm actions.
+  arm.move.camera_pose:
+    description: Execute bounded camera yaw/pitch arm pose through the manipulation bridge.
   gripper.control:
     description: Control the gripper through allowlisted low-force commands.
   memory.read:

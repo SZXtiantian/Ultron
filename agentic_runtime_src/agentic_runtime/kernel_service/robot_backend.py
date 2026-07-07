@@ -18,6 +18,7 @@ class RuntimeRobotCapabilityBackend:
         query = getattr(syscall, "query", None)
         skill_name = self._skill_name(syscall)
         params = self._capability_args(dict(getattr(query, "params", {}) or syscall.params or {}))
+        kernel_metadata = dict(getattr(query, "metadata", {}) or {})
         app_id = str(getattr(query, "app_id", "") or syscall.agent_name)
         session_id = str(getattr(query, "session_id", "") or getattr(query, "metadata", {}).get("session_id", "") or params.pop("session_id", "") or "kernel")
         permissions = tuple(getattr(query, "metadata", {}).get("permissions") or params.pop("permissions", ()))
@@ -38,6 +39,7 @@ class RuntimeRobotCapabilityBackend:
                 session_id,
                 agent_id=agent_id,
                 call_id=str(getattr(syscall, "syscall_id", "") or ""),
+                kernel_metadata=kernel_metadata,
             )
         )
         payload = result.to_dict()
@@ -99,6 +101,7 @@ class RuntimeRobotCapabilityBackend:
         *,
         agent_id: str = "",
         call_id: str = "",
+        kernel_metadata: dict[str, Any] | None = None,
     ):
         execute = self.runtime_server.executor.execute
         kwargs: dict[str, Any] = {}
@@ -113,11 +116,15 @@ class RuntimeRobotCapabilityBackend:
                 kwargs["call_id"] = call_id
             if agent_id and ("agent_id" in parameters or accepts_kwargs):
                 kwargs["agent_id"] = agent_id
+            if kernel_metadata and ("kernel_metadata" in parameters or accepts_kwargs):
+                kwargs["kernel_metadata"] = dict(kernel_metadata)
         else:
             if call_id:
                 kwargs["call_id"] = call_id
             if agent_id:
                 kwargs["agent_id"] = agent_id
+            if kernel_metadata:
+                kwargs["kernel_metadata"] = dict(kernel_metadata)
         return execute(app, skill_name, params, session_id, **kwargs)
 
     def _checkpoint_result(self, result: Any, syscall: KernelSyscall) -> dict[str, Any]:

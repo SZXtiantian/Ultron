@@ -27,6 +27,14 @@ class ArmAPI:
         raise_for_result(result)
         return result
 
+    async def move_camera_pose(self, yaw_deg: float, pitch_deg: float, timeout_s: int = 8) -> SkillResult:
+        result = await self.ctx.call_skill(
+            "arm.move_camera_pose",
+            {"yaw_deg": float(yaw_deg), "pitch_deg": float(pitch_deg), "timeout_s": int(timeout_s)},
+        )
+        raise_for_result(result)
+        return result
+
 
 class GripperAPI:
     def __init__(self, ctx) -> None:

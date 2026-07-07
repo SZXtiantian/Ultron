@@ -180,6 +180,8 @@ class DefaultAccessPolicy:
                 "robot.motion.execute",
                 "robot.operator",
                 "arm.move.named",
+                "arm.move.camera_pose",
+                "arm.move_camera_pose",
                 "gripper.control",
                 "skill.execute.robot",
             }

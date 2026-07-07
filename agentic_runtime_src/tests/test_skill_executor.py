@@ -245,6 +245,59 @@ def test_skill_executor_passes_call_id_to_inspection_bridge_request(tmp_path):
     asyncio.run(run())
 
 
+def test_skill_executor_reuses_scheduler_resource_lease_for_robot_capability(tmp_path):
+    class InspectionBridge:
+        def __init__(self):
+            self.inspect_calls = []
+
+        async def check_safety(self, skill_name, args, app_id):
+            return {"allowed": True, "error_code": "", "reason": ""}
+
+        async def inspect_area(self, place, timeout_s, request_id=""):
+            self.inspect_calls.append({"place": place, "timeout_s": timeout_s, "request_id": request_id})
+            return {"success": True, "summary": "inspection finished", "objects": [], "anomalies": []}
+
+    async def run():
+        executor, _, resources, _ = make_executor(tmp_path)
+        bridge = InspectionBridge()
+        executor.dispatcher.bridge_client = bridge
+        device = resources.kernel.acquire("camera", "inspect_node", reason="scheduler:robot.inspect_area")
+
+        result = await executor.execute(
+            app_with_permissions(FULL_PERMS),
+            "robot.inspect_area",
+            {"place": "lab", "timeout_s": 2},
+            "sess",
+            call_id="ksc_inspect",
+            kernel_metadata={
+                "scheduler_component": "environment_aware_dag",
+                "node_id": "inspect_node",
+                "scheduler_resource_leases": [
+                    {
+                        "lease_id": "lease_scheduler_camera",
+                        "resource_id": "camera",
+                        "holder_node_id": "inspect_node",
+                        "holder_agent_id": "agent_inspect",
+                        "status": "acquired",
+                        "device_owner": "inspect_node",
+                        "device_lease_id": device["lease"]["lease_id"],
+                        "backend": "scheduler.resource_arbiter",
+                    }
+                ],
+            },
+        )
+
+        assert result.success is True
+        assert bridge.inspect_calls == [{"place": "lab", "timeout_s": 2, "request_id": "ksc_inspect"}]
+        assert resources.snapshot() == {}
+        assert resources.kernel.status()["leases"]["camera"]["owner"] == "inspect_node"
+        resources.kernel.release("camera", "inspect_node")
+        audit = executor.audit_logger.recent(limit=1)[0]
+        assert audit["resource_lock_result"] == "scheduler_lease_reused"
+
+    asyncio.run(run())
+
+
 def test_checkpoint_capability_delegates_to_bridge_and_audits_progress(tmp_path):
     class CheckpointBridge:
         def __init__(self):

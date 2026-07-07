@@ -15,6 +15,7 @@ from .errors import SchedulerError
 from .fifo_scheduler import FIFOKernelScheduler
 from .fusion import GoalFusionEngine
 from .graph_store import TaskGraphStore
+from .goal_coverage import is_multi_app_robot_goal
 from .lifecycle_integration import SchedulerLifecycleHooks
 from .models import QueryType, TaskNodeStatus, now_ns, stable_hash_payload
 from .opportunity import OpportunityIndex
@@ -115,6 +116,10 @@ class EnvironmentAwareDAGScheduler(FIFOKernelScheduler):
                 "SCHEDULER_REAL_DEPENDENCY_UNAVAILABLE",
                 metadata={"reason": "kernel service not configured", "goal_id": goal_id},
             )
+        envelope_response = self._prepare_global_envelope(goal, agent_id=agent_id, app_id=app_id, session_id=session_id, agent_name=agent_name, goal_id=goal_id)
+        if not envelope_response.success:
+            return envelope_response
+        global_envelope = envelope_response.data if isinstance(envelope_response.data, dict) else None
         try:
             graph = self.planner.generate_task_graph(
                 goal,
@@ -123,10 +128,112 @@ class EnvironmentAwareDAGScheduler(FIFOKernelScheduler):
                 session_id=session_id,
                 agent_name=agent_name,
                 user_goal_id=goal_id,
+                global_envelope=global_envelope,
             )
         except SchedulerError as exc:
+            self._fail_global_envelope_agents(global_envelope, reason=exc.error_code)
             return KernelResponse.error(exc.error_code, metadata={"goal_id": goal_id, **exc.metadata})
         return self.submit_graph(graph)
+
+    def _prepare_global_envelope(
+        self,
+        goal: str,
+        *,
+        agent_id: str,
+        app_id: str,
+        session_id: str,
+        agent_name: str,
+        goal_id: str,
+    ) -> KernelResponse:
+        if not is_multi_app_robot_goal(goal):
+            return KernelResponse.ok(data=None)
+        if self.agent_lifecycle is None:
+            return KernelResponse.error(
+                "SCHEDULER_MULTI_APP_DAG_UNSUPPORTED",
+                metadata={
+                    "goal_id": goal_id,
+                    "upstream_error_code": "SCHEDULER_MULTI_APP_DAG_UNSUPPORTED",
+                    "reason": "multi-app DAG requires ACB lifecycle manager",
+                    "requires": ["cross_app_edges", "multi_acb_identity_model"],
+                },
+            )
+        photo_app_id = "robot_photographer_agent"
+        try:
+            photo_agent = self.agent_lifecycle.create_agent(
+                app_id=photo_app_id,
+                session_id=f"{session_id}__{photo_app_id}",
+                agent_name=photo_app_id,
+                parent_agent_id=agent_id,
+                created_by="scheduler_global_envelope",
+                metadata={"root_goal_id": goal_id, "root_goal": goal, "primary_agent_id": agent_id, "primary_app_id": app_id},
+                agent_id=monotonic_id("agent"),
+            )
+            start_result = self.agent_lifecycle.start_agent(photo_agent.agent_id, reason="scheduler_global_envelope")
+        except Exception as exc:
+            return KernelResponse.error(
+                "SCHEDULER_MULTI_APP_DAG_UNSUPPORTED",
+                metadata={
+                    "goal_id": goal_id,
+                    "upstream_error_code": "SCHEDULER_MULTI_APP_DAG_UNSUPPORTED",
+                    "reason": f"failed to create secondary ACB: {type(exc).__name__}: {exc}",
+                },
+            )
+        if not start_result.success:
+            return KernelResponse.error(
+                "SCHEDULER_AGENT_NOT_RUNNABLE",
+                metadata={
+                    "goal_id": goal_id,
+                    "upstream_error_code": start_result.error_code,
+                    "secondary_agent_id": photo_agent.agent_id,
+                    "secondary_app_id": photo_app_id,
+                },
+            )
+        envelope = {
+            "envelope_id": monotonic_id("global_dag_env"),
+            "kind": "multi_app_global_dag",
+            "goal_id": goal_id,
+            "primary_segment": "inspection",
+            "agents": {
+                "inspection": {
+                    "agent_id": agent_id,
+                    "app_id": app_id,
+                    "session_id": session_id,
+                    "agent_name": agent_name or app_id,
+                },
+                "photo": {
+                    "agent_id": photo_agent.agent_id,
+                    "app_id": photo_app_id,
+                    "session_id": photo_agent.session_id,
+                    "agent_name": photo_app_id,
+                },
+            },
+        }
+        self.audit.emit(
+            "scheduler.global_envelope.created",
+            agent_id=agent_id,
+            app_id=app_id,
+            session_id=session_id,
+            goal_id=goal_id,
+            secondary_agent_id=photo_agent.agent_id,
+            secondary_app_id=photo_app_id,
+            envelope_id=envelope["envelope_id"],
+            success=True,
+        )
+        return KernelResponse.ok(envelope, data=envelope)
+
+    def _fail_global_envelope_agents(self, global_envelope: dict[str, Any] | None, *, reason: str) -> None:
+        if self.agent_lifecycle is None or not isinstance(global_envelope, dict):
+            return
+        agents = dict(global_envelope.get("agents") or {})
+        primary_agent_id = str(dict(agents.get("inspection") or {}).get("agent_id") or "")
+        for segment, identity in agents.items():
+            agent_id = str(dict(identity or {}).get("agent_id") or "")
+            if not agent_id or agent_id == primary_agent_id:
+                continue
+            try:
+                self.agent_lifecycle.fail_agent(agent_id, reason=f"scheduler_global_envelope_failed:{reason}", error_code=reason)
+            except Exception:
+                continue
 
     def submit_graph(self, graph: TaskGraph) -> KernelResponse:
         result = self.admission.admit(graph)

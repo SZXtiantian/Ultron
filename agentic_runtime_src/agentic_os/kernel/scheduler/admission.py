@@ -9,6 +9,7 @@ from typing import Any
 from jsonschema import Draft202012Validator, ValidationError
 
 from .errors import SchedulerResult
+from .goal_coverage import validate_goal_coverage
 from .models import QueryType, TaskNodeStatus
 from .resources import ResourceRequest
 from .task_graph import TaskGraph
@@ -71,6 +72,9 @@ class AdmissionController:
         identity_result = self.validate_graph_identity(graph)
         if not identity_result.success:
             return identity_result
+        coverage_result = self.validate_goal_coverage(graph)
+        if not coverage_result.success:
+            return coverage_result
         contract_result = self.validate_capability_contracts(graph)
         if not contract_result.success:
             return contract_result
@@ -84,17 +88,53 @@ class AdmissionController:
             node.status = TaskNodeStatus.ADMITTED
         return AdmissionResult(True)
 
+    def validate_goal_coverage(self, graph: TaskGraph) -> AdmissionResult:
+        result = validate_goal_coverage(graph)
+        if result.success:
+            return AdmissionResult(True)
+        return AdmissionResult(False, result.error_code, result.reason, dict(result.metadata or {}))
+
     def validate_graph_identity(self, graph: TaskGraph) -> AdmissionResult:
+        envelope_ids = {
+            str(node.metadata.get("global_envelope_id") or "")
+            for node in graph.nodes.values()
+            if node.metadata.get("global_envelope_id")
+        }
+        is_global_envelope = len(envelope_ids) == 1
         for node_key, node in graph.nodes.items():
+            identity_fields = [
+                ("task_graph_id", graph.task_graph_id, node.task_graph_id),
+                ("user_goal_id", graph.user_goal_id, node.user_goal_id),
+            ]
+            if is_global_envelope:
+                missing_identity = [
+                    field_name
+                    for field_name, node_value in (
+                        ("agent_id", node.agent_id),
+                        ("app_id", node.app_id),
+                        ("session_id", node.session_id),
+                        ("global_envelope_segment", node.metadata.get("global_envelope_segment")),
+                    )
+                    if not node_value
+                ]
+                if missing_identity:
+                    return AdmissionResult(
+                        False,
+                        "SCHEDULER_GRAPH_SCHEMA_INVALID",
+                        "global DAG envelope nodes must carry per-node identity",
+                        {"task_graph_id": graph.task_graph_id, "node_id": node.node_id, "missing_identity": missing_identity},
+                    )
+            else:
+                identity_fields.extend(
+                    [
+                        ("agent_id", graph.agent_id, node.agent_id),
+                        ("app_id", graph.app_id, node.app_id),
+                        ("session_id", graph.session_id, node.session_id),
+                    ]
+                )
             mismatches = {
                 field_name: {"graph": graph_value, "node": node_value}
-                for field_name, graph_value, node_value in (
-                    ("task_graph_id", graph.task_graph_id, node.task_graph_id),
-                    ("user_goal_id", graph.user_goal_id, node.user_goal_id),
-                    ("agent_id", graph.agent_id, node.agent_id),
-                    ("app_id", graph.app_id, node.app_id),
-                    ("session_id", graph.session_id, node.session_id),
-                )
+                for field_name, graph_value, node_value in identity_fields
                 if graph_value != node_value
             }
             if node.node_id != node_key:

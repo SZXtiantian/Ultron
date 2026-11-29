@@ -35,4 +35,3 @@ class Tasks:
             await asyncio.sleep(0.2)
             if self.current and time.monotonic() >= self.current["deadline"]:
                 await self.finish()
-

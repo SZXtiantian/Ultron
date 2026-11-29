@@ -88,4 +88,3 @@ class Gateway:
         finally:
             writer.close()
             await writer.wait_closed()
-

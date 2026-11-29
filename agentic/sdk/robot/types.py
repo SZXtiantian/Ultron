@@ -257,4 +257,3 @@ class TransformPointsResult(Result):
     simulated: bool
     points_m: list[list[float]]
     frame_id: str
-

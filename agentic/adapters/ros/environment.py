@@ -79,4 +79,3 @@ class RosBackend:
         except (subprocess.TimeoutExpired, OSError, ValueError):
             details={'command_may_have_been_sent':True,'stage':'worker_transport_unknown'} if isinstance(payload,dict) and payload.get('operation') in ('motion','command') else None
             raise AgenticError("ros_unavailable", "ROS worker timed out or returned invalid output",details) from None
-

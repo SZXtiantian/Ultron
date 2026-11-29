@@ -22,4 +22,3 @@ class SleepResult(Result):
     requested_seconds: float
     elapsed_seconds: float
     clock: str
-

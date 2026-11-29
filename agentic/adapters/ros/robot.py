@@ -169,4 +169,3 @@ class RobotBackend:
                 'joint_range_service':self.config.get('joint_range_service','/kinematics/get_joint_range'),
                 'command_topic':self.config.get('command_topic','/servo_controller'),
                 'package_root':str(Path(__file__).resolve().parents[3])}
-

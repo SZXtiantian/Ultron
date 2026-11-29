@@ -6,4 +6,3 @@ class AgenticError(Exception):
 
     def to_dict(self):
         return {'code':self.code,'message':self.message,**({'details':self.details} if self.details is not None else {})}
-

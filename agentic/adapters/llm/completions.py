@@ -76,4 +76,3 @@ class Completions:
             raise AgenticError("llm_http", f"Model endpoint returned HTTP {exc.code}") from None
         except (OSError, ValueError, KeyError, IndexError, TypeError):
             raise AgenticError("llm_transport", "Model request failed or response was invalid") from None
-

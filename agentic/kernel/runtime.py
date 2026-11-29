@@ -32,4 +32,3 @@ class Kernel:
             await asyncio.gather(self.watchdog, return_exceptions=True)
         await self.tasks.finish()
         await self.scheduler.shutdown()
-

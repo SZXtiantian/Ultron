@@ -70,7 +70,7 @@ def generate():
         client=client.replace('from .types import *','from .types import (\n'+''.join('    '+name+',\n' for name in sorted(seen))+')')
         outputs['agentic/sdk/'+domain+'/client.py']=client
         outputs['agentic/sdk/'+domain+'/__init__.py']='"""Public '+domain+' SDK."""\nfrom .client import '+domain.upper().replace('ROBOT','Robot').replace('SYSTEM','System')+'SDK\n'
-    return outputs
+    return {path:source.rstrip()+'\n' for path,source in outputs.items()}
 
 if __name__=='__main__':
     outputs=generate()

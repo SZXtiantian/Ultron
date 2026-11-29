@@ -31,4 +31,3 @@ def clusters(points, voxel=0.008, minimum=30):
         result.append({"position_m": [float(statistics.median(values)) for values in axes],
                        "size_m": [float(v) for v in size], "points": len(collected)})
     return result
-

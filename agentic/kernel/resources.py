@@ -32,4 +32,3 @@ class Resources:
                 async with self.condition:
                     self.held.difference_update(names)
                     self.condition.notify_all()
-

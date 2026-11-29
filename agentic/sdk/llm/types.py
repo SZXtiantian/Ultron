@@ -13,4 +13,3 @@ class ChatResult(Result):
     model: str
     usage: dict[str, Any]
     finish_reason: str | None
-

@@ -1,0 +1,4 @@
+id = "pick_block"
+description = "One initial RGB/depth localization, then open/approach/descend/close and stop without lift or final photo; App-owned color segmentation, geometry and state using generic SDK. No collision planning or verified physical grasp."
+parameters = ["color"]
+optional_parameters = ["mode", "plan_id", "step", "downward_m"]

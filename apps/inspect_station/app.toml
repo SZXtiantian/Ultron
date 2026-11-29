@@ -1,0 +1,3 @@
+id = "inspect_station"
+description = "Read robot status and capture a frame at the CURRENT station; does not navigate. Mock returns synthetic metadata only."
+parameters = ["station"]

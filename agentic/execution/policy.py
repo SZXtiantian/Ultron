@@ -1,0 +1,102 @@
+"""A small auditable Python policy subset; not arbitrary Python execution."""
+import ast
+from agentic.sdk.errors import AgenticError
+
+from agentic.sdk.contracts import CONTRACTS
+
+CALLS = {"sdk.submit", "sdk.wait", "sdk.catalog", "apps.run", "len"} | {c.sdk_method for c in CONTRACTS.values()}
+RESULT_FIELDS={"id"}
+for contract in CONTRACTS.values():
+    for variant in contract.output_schema.get("oneOf",[contract.output_schema]):
+        RESULT_FIELDS.update(variant.get("properties",{}))
+
+ALLOWED = (ast.Module, ast.AsyncFunctionDef, ast.arguments, ast.arg, ast.Return, ast.Assign, ast.Expr,
+           ast.If, ast.Await, ast.Call, ast.keyword, ast.Name, ast.Load, ast.Store, ast.Attribute,
+           ast.Constant, ast.Dict, ast.List, ast.Tuple, ast.Subscript, ast.Compare, ast.Eq, ast.NotEq,
+           ast.Lt, ast.LtE, ast.Gt, ast.GtE, ast.In, ast.NotIn, ast.Is, ast.IsNot, ast.BoolOp, ast.And, ast.Or,
+           ast.UnaryOp, ast.Not, ast.USub, ast.UAdd, ast.BinOp, ast.Add, ast.Sub)
+RESERVED = {"sdk", "apps", "len", "main"}
+
+
+def local_target(node):
+    if isinstance(node,ast.Name):
+        return node.id not in RESERVED and not node.id.startswith('_')
+    if isinstance(node,(ast.Tuple,ast.List)):
+        return all(local_target(item) for item in node.elts)
+    if isinstance(node,ast.Subscript):
+        base=node.value
+        while isinstance(base,ast.Subscript):base=base.value
+        return isinstance(base,ast.Name) and local_target(base)
+    return False
+
+
+def dotted(node):
+    if isinstance(node, ast.Name):
+        return node.id
+    if isinstance(node, ast.Attribute):
+        return dotted(node.value) + "." + node.attr
+    return "<expression>"
+
+
+def validate(source):
+    if not isinstance(source, str) or len(source.encode()) > 64 * 1024:
+        raise AgenticError("policy", "Policy must be Python source no larger than 64 KiB")
+    try:
+        tree = ast.parse(source)
+    except SyntaxError:
+        raise AgenticError("policy", "Policy contains invalid Python syntax") from None
+    if len(tree.body) != 1 or not isinstance(tree.body[0], ast.AsyncFunctionDef):
+        raise AgenticError("policy", "Policy must define only async def main(sdk, apps)")
+    function = tree.body[0]
+    args = function.args
+    if (function.name != "main" or [arg.arg for arg in args.args] != ["sdk", "apps"]
+            or args.posonlyargs or args.kwonlyargs or args.vararg or args.kwarg or args.defaults
+            or args.kw_defaults or function.decorator_list or function.returns or any(a.annotation for a in args.args)):
+        raise AgenticError("policy", "Invalid main signature")
+    nodes = list(ast.walk(tree))
+    if not any(isinstance(node, ast.Return) for node in nodes):
+        raise AgenticError("policy", "Policy must explicitly return its result")
+    if len(nodes) > 4096:
+        raise AgenticError("policy", "Policy is too complex")
+    for node in nodes:
+        if not isinstance(node, ALLOWED) or (isinstance(node, ast.AsyncFunctionDef) and node is not function):
+            raise AgenticError("policy", f"Unsupported policy syntax: {type(node).__name__}")
+        if isinstance(node, ast.Name) and node.id.startswith("_"):
+            raise AgenticError("policy", "Private names are not allowed")
+        if isinstance(node, ast.Attribute):
+            path = dotted(node)
+            base=node
+            while isinstance(base,ast.Attribute):base=base.value
+            domain_path=any(call==path or call.startswith(path+'.') for call in CALLS)
+            result_field=(isinstance(base,ast.Name) and local_target(base) and
+                          all(not part.startswith('_') for part in path.split('.')) and node.attr in RESULT_FIELDS)
+            if not domain_path and not result_field:
+                raise AgenticError('policy','Only public SDK methods and declared result fields are accessible')
+        if isinstance(node, ast.Call):
+            if dotted(node.func) not in CALLS or any(keyword.arg is None for keyword in node.keywords):
+                raise AgenticError("policy", "Policy calls must target public SDK or App methods")
+            if dotted(node.func)=='sdk.submit' and (len(node.args)!=1 or not isinstance(node.args[0],ast.Call) or
+                    dotted(node.args[0].func) not in {c.sdk_method for c in CONTRACTS.values()}):
+                raise AgenticError('policy','submit requires a domain call, for example sdk.submit(sdk.robot.snapshot())')
+        if isinstance(node, ast.Assign):
+            if any(not local_target(target) for target in node.targets):
+                raise AgenticError("policy", "Assignment must target local variables or local containers; sdk, apps, len and main are reserved")
+        if isinstance(node, ast.Constant) and isinstance(node.value, (int, float)) and abs(node.value) > 1_000_000:
+            raise AgenticError("policy", "Numeric literal exceeds policy bound")
+    # Typed domain calls may be deferred only as the first argument of an awaited submit.
+    deferred={id(node.args[0]) for node in nodes if isinstance(node,ast.Call) and
+              dotted(node.func)=='sdk.submit' and node.args and isinstance(node.args[0],ast.Call) and
+              dotted(node.args[0].func) in {c.sdk_method for c in CONTRACTS.values()}}
+    # Every other SDK/App call must be directly awaited.
+    awaited = {id(node.value) for node in nodes if isinstance(node, ast.Await)}
+    for node in nodes:
+        if isinstance(node, ast.Call) and dotted(node.func) != "len" and id(node) not in awaited and id(node) not in deferred:
+            raise AgenticError("policy", "SDK and App calls must be awaited")
+    return tree
+
+
+async def execute(source, sdk, apps):
+    tree = validate(source)
+    namespace = {"__builtins__": {"len": len}}
+    exec(compile(tree, "<task-policy>", "exec"), namespace)
+    return await namespace["main"](sdk, apps)

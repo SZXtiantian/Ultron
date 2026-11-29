@@ -1,0 +1,5 @@
+* text=auto eol=lf
+
+# Preserve the original GitBook blobs without line-ending conversion.
+gitbook/** -text
+.gitbook.yaml -text

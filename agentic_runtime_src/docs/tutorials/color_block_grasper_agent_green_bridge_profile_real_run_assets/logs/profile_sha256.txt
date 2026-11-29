@@ -1,2 +1,0 @@
-72d99f21440451740e2dab6dbabd3b1d9b00f570b45ea48b0182ffd64278e9af  /opt/agentic/etc/bridge_profiles/rosorin_arm_camera.yaml
-0d1c484985b89d0295604943949aaa58d3a2e09edce2b4ffca5ae0f5606eec7b  /opt/agentic/etc/robot_profiles/rosorin_arm_camera.yaml

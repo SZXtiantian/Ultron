@@ -1,0 +1,21 @@
+{
+  "name": "agentic-client",
+  "version": "0.2.0-dev.1",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.19.0"
+  },
+  "scripts": {
+    "build": "tsc",
+    "test": "npm run build && node --test tests/*.test.mjs"
+  },
+  "dependencies": {
+    "@earendil-works/pi-tui": "1.6.1"
+  },
+  "devDependencies": {
+    "@types/node": "24.10.1",
+    "@xterm/headless": "5.5.0",
+    "typescript": "5.9.3"
+  }
+}

@@ -1,0 +1,38 @@
+[client]
+default_mode = "chat"
+context_chars = 24000 # Character budget for conversation history, not an exact model token limit.
+
+[kernel]
+port = 0
+call_timeout = 30
+task_timeout = 120
+
+[robot]
+backend = "mock"
+allow_motion = false
+require_motion_confirmation = true # false skips per-action prompts when allow_motion is true.
+
+[llm]
+base_url = "https://api.deepseek.com/v1"
+model = "" # Set the exact model identifier supported by your provider.
+api_key_env = "AGENTIC_LLM_API_KEY"
+json_mode = true # Request JSON-object output for task planning; disable only for providers without support.
+timeout = 60
+
+[ros]
+setup = [] # e.g. ["/opt/ros/humble/setup.bash", "/home/user/ros_ws/install/local_setup.bash"]
+python = "/usr/bin/python3" # ROS-compatible interpreter, independent of the client virtualenv/PATH.
+domain_id = 0
+rmw = ""
+rgb_topic = "/depth_cam/rgb0/image_raw"
+
+[ros.robot]
+enabled = false
+cloud_topic = "/depth_cam/depth0/points"
+base_frame = "kinematics_base"
+# Base-frame point cloud capture needs a calibrated hand_eye matrix and hand_eye_frame.
+workspace = [[0.10, 0.35], [-0.18, 0.18], [0.015, 0.30]]
+
+joint_pulse_limits = { "1" = [0, 1000], "2" = [0, 1000], "3" = [0, 1000], "4" = [0, 1000], "5" = [0, 1000], "10" = [150, 650] }
+gripper_open_pulse = 150
+gripper_closed_pulse = 650

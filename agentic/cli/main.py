@@ -45,6 +45,8 @@ def parser():
     app.add_argument('app_id')
     app.add_argument('--args',default='{}')
     app.add_argument('--plan-only',action='store_true')
+    app_config=commands.add_parser('app-config',help='Show effective App configuration and value sources without executing the App')
+    app_config.add_argument('app_id')
     ask = commands.add_parser("ask")
     ask.add_argument("text")
     ask.add_argument("--plan-only", action="store_true")
@@ -72,6 +74,9 @@ async def execute(args):
         root=initialize(args.root)
         return {"root": str(root), "backend": Config(root).robot.get('backend','mock')}
     config = Config(args.root)
+    if args.command=='app-config':
+        from agentic.execution.apps import Apps
+        return Apps(config.root,None).configuration(args.app_id)
     if args.command in {"status", "catalog", "kernel"}:
         endpoint = await connect(config, start=args.command == "catalog" or (args.command == "kernel" and args.action == "start"))
         method = "catalog" if args.command == "catalog" else "shutdown" if args.command == "kernel" and args.action == "stop" else "health"

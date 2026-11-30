@@ -20,7 +20,7 @@ include = ["agentic", "agentic.*"]
 
 [tool.setuptools.data-files]
 "share/agentic/apps/inspect_station" = ["apps/inspect_station/app.toml", "apps/inspect_station/main.py"]
-"share/agentic/apps/pick_block" = ["apps/pick_block/app.toml", "apps/pick_block/main.py", "apps/pick_block/defaults.toml", "apps/pick_block/perception.py", "apps/pick_block/geometry.py"]
+"share/agentic/apps/pick_block" = ["apps/pick_block/app.toml", "apps/pick_block/main.py", "apps/pick_block/perception.py", "apps/pick_block/geometry.py"]
 "share/agentic/skills/sdk/core" = ["skills/sdk/core/SKILL.md"]
 "share/agentic/skills/sdk/robot" = ["skills/sdk/robot/SKILL.md"]
 "share/agentic/skills/sdk/system" = ["skills/sdk/system/SKILL.md"]

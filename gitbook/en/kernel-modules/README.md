@@ -1,27 +1,22 @@
-# Kernel Modules
+# Kernel modules
 
-This section is organized by source directory under `agentic_runtime_src/agentic_os/kernel`. "App-facing entry" means a stable SDK method, system skill, or syscall facade that an Agent App may depend on. Runtime manager classes are not Agent App APIs.
+The Kernel receives, schedules and records SDK operations. Natural-language conversation and business code generation belong to the client.
 
-| Kernel Directory | App-Facing Entry | Status |
-| --- | --- | --- |
-| [`access`](access.md) | `ctx.kernel.access.*`, plus automatic access/intervention in skill calls | Available advanced API |
-| [`agent`](agent.md) | No direct App API yet | Runtime-internal lifecycle, to be expanded |
-| [`capability`](capability.md) | manifest, system skill contracts, Runtime capability preflight | Indirect use |
-| [`context`](context.md) | `ctx.kernel.context.*` | Available advanced API |
-| [`device_arbitration`](device_arbitration.md) | No direct App API yet | Runtime-internal resource arbitration, to be expanded |
-| [`hooks`](hooks.md) | No direct App API yet | Runtime-internal events, queues, and metrics hooks |
-| [`human`](human.md) | `ctx.human.ask(...)`, `human.ask` system skill | Available App API |
-| [`llm_core`](llm_core.md) | `ctx.llm.chat_json(...)`, `ctx.kernel.llm.*` | Available App API |
-| [`memory`](memory.md) | `ctx.memory.*`, `ctx.kernel.memory.*` | Available App API |
-| [`model_library`](model_library.md) | No direct App API yet | Model management contract, to be expanded |
-| [`perception`](perception.md) | `ctx.perception.*`, perception system skills | Available App API |
-| [`scheduler`](scheduler.md) | No direct App API yet | Runtime-internal scheduling, to be expanded |
-| [`skill_library`](skill_library.md) | `ctx.kernel.skill.*`, system/app skill registry | Available advanced API |
-| [`storage`](storage.md) | `ctx.storage.*`, `ctx.kernel.storage.*` | Available App API |
-| [`system_call`](system_call.md) | `KernelSDKResult` returned by `ctx.kernel.*` | Syscall contract |
-| [`tool`](tool.md) | `ctx.kernel.tool.*` | Non-robot tool API |
-| [`world_model`](world_model.md) | `ctx.world.resolve_place(...)` | Available App API |
+| Module | Responsibility |
+| --- | --- |
+| `bootstrap.py` | Select adapters and assemble services/catalog |
+| `runtime.py` | Kernel composition and lifecycle |
+| `server.py` | Process entry, exclusive root ownership and endpoint file |
+| `gateway.py` | Loopback RPC, authentication and task/operation routing |
+| `catalog.py` | Register contracts, resource requirements and handlers |
+| `tasks.py` | One active task, total deadline, closure and persistence |
+| `scheduler.py` | Dependencies, confirmation, resources, timeouts and results |
+| `resources.py` | Named resource mutexes |
+| `permissions.py` | Motion admission and operator decisions |
+| `operations.py` | Operation records and terminal states |
+| `events.py` | Append operation lifecycle facts |
+| `services/` | robot/system/llm handlers and resource policy |
 
-Developers should prefer high-level SDK methods such as `ctx.robot.get_state()`, `ctx.memory.remember(...)`, and `ctx.human.ask(...)`. Use `ctx.kernel.*` only when the app needs lower-level Runtime capabilities.
+SDK methods do not import ROS. Calls follow protocol → gateway → scheduler → service → adapter. Services do not recursively call the public SDK.
 
-Agent Apps should not import manager classes from `agentic_os.kernel.*`, and must not bypass skills/runtime to call ROS2, Nav2, MoveIt, or hardware drivers.
+Prototype names such as memory, world_model, tool and skill_library do not describe implemented current Kernel modules. Use this map and the current source.

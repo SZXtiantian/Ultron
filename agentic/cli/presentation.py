@@ -65,6 +65,13 @@ def describe(value):
 
 def reply(report, *, root=None):
     if isinstance(report, dict):
+        if report.get('kind')=='app_config':
+            lines=['App '+report['app_id']+' 的有效配置：']
+            for key,value in report['values'].items():
+                source='用户覆盖' if report['sources'][key]=='user' else '应用默认'
+                lines.append(f'{key} = {value}（{source}）')
+            if not report['values']:lines.append('此 App 没有持久配置项。')
+            return '\n'.join(lines)
         if report.get('ok') is False:
             return error_reply(report.get('error') or {})
         if report.get('mode') == 'plan' and report.get('ok'):

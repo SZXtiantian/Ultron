@@ -1,5 +1,7 @@
-from agentic.protocol.codec import to_data
 """Flat trusted Apps and non-executable Skills. No recursive discovery."""
+from agentic.protocol.codec import to_data
+from copy import deepcopy
+from agentic.execution.app_config import ID,checked_path,read_manifest,effective_config
 from contextvars import ContextVar
 import importlib.util
 from pathlib import Path
@@ -7,12 +9,10 @@ import re
 import inspect
 import json
 import sys
-from agentic.config import tomllib
 from agentic.sdk.errors import AgenticError
 from agentic.config import private_write
 
 _active_app = ContextVar("active_app", default=None)
-ID = re.compile(r"[a-z][a-z0-9_]{0,63}\Z")
 
 
 class AppContext:
@@ -20,20 +20,10 @@ class AppContext:
     def __init__(self,root,app_id):self.root,self.app_id=Path(root).resolve(),app_id
 
     def checked(self,path):
-        path=Path(path)
-        if not path.is_absolute():path=self.root/path
-        if not path.resolve().is_relative_to(self.root) or any(p.is_symlink() for p in [path,*path.parents] if p.is_relative_to(self.root)):
-            raise AgenticError('app_path','App path escapes root or uses a symlink')
-        return path
+        return checked_path(self.root,path)
 
     def config(self):
-        defaults=self.checked(self.root/'apps'/self.app_id/'defaults.toml')
-        user=self.checked(self.root/'config/apps'/(self.app_id+'.toml'))
-        result={}
-        for path in (defaults,user):
-            if path.is_file():
-                with path.open('rb') as stream:result.update(tomllib.load(stream))
-        return result
+        return effective_config(self.root,self.app_id)['values']
 
     def state_path(self,key):
         if not re.fullmatch('[0-9a-f]{32}',key):raise AgenticError('app_state','Invalid App state ID')
@@ -73,26 +63,18 @@ class Apps:
         self.root, self.sdk = Path(root), sdk
         self.entries = {}
         for folder in direct_directories(self.root / "apps"):
-            manifest = folder / "app.toml"
-            if not manifest.is_file():
-                raise AgenticError("app_manifest", f"Missing manifest: {folder.name}")
-            with manifest.open("rb") as stream:
-                value = tomllib.load(stream)
-            if not {"id","description","parameters"}<=set(value) or set(value)-{"id","description","parameters","optional_parameters"} or value["id"] != folder.name or not ID.fullmatch(folder.name):
-                raise AgenticError("app_manifest", "Invalid App identity or unsupported manifest field")
-            if not isinstance(value["description"], str) or not isinstance(value["parameters"], list) or any(not isinstance(x, str) for x in value["parameters"]):
-                raise AgenticError("app_manifest", "Invalid App description or parameter names")
-            optional=value.get('optional_parameters',[])
-            if not isinstance(optional,list) or any(not isinstance(x,str) for x in optional) or set(optional)&set(value['parameters']):
-                raise AgenticError('app_manifest','Invalid optional App parameters')
-            if 'context' in set(optional)|set(value['parameters']):raise AgenticError('app_manifest','context is supplied only by the runtime')
+            value=read_manifest(self.root,folder.name).metadata
             entry = folder / "main.py"
             if entry.is_symlink() or not entry.is_file():
                 raise AgenticError("app_manifest", "App requires a regular main.py")
             self.entries[value["id"]] = (value, entry)
 
     def catalog(self):
-        return [value for value, _ in self.entries.values()]
+        return deepcopy([value for value, _ in self.entries.values()])
+
+    def configuration(self,app_id):
+        if app_id not in self.entries:raise AgenticError('unknown_app','App unavailable: '+app_id)
+        return effective_config(self.root,app_id)
 
     async def run(self, app_id, **params):
         if _active_app.get() is not None:
@@ -102,6 +84,8 @@ class Apps:
         manifest, path = self.entries[app_id]
         if set(manifest['parameters'])-set(params) or set(params)-(set(manifest['parameters'])|set(manifest.get('optional_parameters',[]))):
             raise AgenticError("arguments", "App parameters do not match its manifest")
+        context=AppContext(self.root,app_id)
+        context.config()
         name='agentic_installed_app_'+app_id
         spec = importlib.util.spec_from_file_location(name,path,submodule_search_locations=[str(path.parent)])
         module = importlib.util.module_from_spec(spec)
@@ -110,8 +94,8 @@ class Apps:
             sys.modules[name]=module
             spec.loader.exec_module(module)
             if 'context' in inspect.signature(module.run).parameters:
-                return to_data(await module.run(self.sdk,context=AppContext(self.root,app_id),**params))
-            return await module.run(self.sdk, **params)
+                return to_data(await module.run(self.sdk,context=context,**params))
+            return to_data(await module.run(self.sdk, **params))
         finally:
             for key in list(sys.modules):
                 if key==name or key.startswith(name+'.'):sys.modules.pop(key,None)

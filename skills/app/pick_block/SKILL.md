@@ -17,7 +17,7 @@ App plan_id 与 SDK 的机械臂 plan_id 不同，不能混用。App 状态在 v
 App 后续只检查关节反馈和初始定位时效，不再采集图像或点云。假设木块在首次定位后保持不动，不提供目标运动跟踪。初始定位默认 120 秒有效；过期停止，要求用户重新提交任务，不自动补拍。App 状态可保存 10 分钟供查询或显式恢复，但不延长定位时效。
 
 
-可选用户配置在 config/apps/pick_block.toml，默认设置在 App 的 defaults.toml：pitch_deg、grasp_depth_m、clearance_m、minimum_points、observation_ttl_s、arm_duration_s（1–10 秒，默认 3）、gripper_duration_s（0.2–10 秒，默认 0.8）。手眼标定、舵机映射、关节限位属于 ros.robot 硬件配置，不放进业务逻辑。
+可选用户配置在 config/apps/pick_block.toml，只写需要覆盖的项；默认设置及类型/范围声明在 App 的 app.toml 的 [config] 和 [config_schema] 中。配置由执行层加载与校验，不属于 apps.run 的任务参数，也不出现在模型的 App 能力目录里。可用 agentic app-config pick_block 查看最终值及来源。手眼标定、舵机映射、关节限位属于 ros.robot 硬件配置，不放进业务逻辑。
 
 张开夹爪之前必须完成两个目标的 SDK 规划预检查。preflight 保存的是从初始实测姿态出发的目标检查记录，不是整条抓取轨迹的安全证明，不能直接用其中 ID 执行下降。各阶段执行前从最新反馈重新建立单次计划；不改变目标，不是失败重试。没有路径、碰撞或速度/加速度规划；末端接近/下降不保证沿直线。
 

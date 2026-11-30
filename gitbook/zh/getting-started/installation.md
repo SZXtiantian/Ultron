@@ -1,42 +1,37 @@
 # 安装
 
-Agentic OS 安装在 ROS2 旁边，而不是安装进 ROS2。推荐布局：
+## Requirements
 
-```text
-/opt/ros/humble
-/opt/agentic
-/home/ubuntu/agentic_ws
-/home/ubuntu/ros2_ws
-```
+- Python 3.10 或更新版本；真实 ROS 后端要求 Linux。
+- 安装时可访问 Python/npm 软件源和 `nodejs.org`。
+- 一个空的安装目录；安装器不覆盖已有部署。
 
-## Runtime 开发安装
+在源码仓库根目录执行：
 
 ```bash
-cd /home/ubuntu/Agentic_OS_ROS_publish/agentic_runtime_src
-python -m pip install -e ".[dev]"
+python deploy/install.py --root "$HOME/agentic_os"
+"$HOME/agentic_os/bin/agentic" call system.info
 ```
 
-## ROS2 Bridge 构建
+安装器创建虚拟环境、安装 Python 包，下载并校验固定版本 Node 24.16.0，然后构建 TypeScript 客户端。运行时不依赖用户另外安装的 Node。Windows 同样支持安装，入口为 `bin/agentic.cmd`；Windows 不支持真实 ROS 后端。
 
-ROS2 bridge 是 Agentic OS-owned HAL/adapter，只允许放在 `agentic_ws/ros2_bridge_src`。
+## 安装结果
+
+所有程序、配置和数据归入一个安装根目录，见[目录结构](../reference/layout.md)。默认后端为 `mock`，不需要 ROS 或真实硬件。模型调用需要另行填写[配置](environment-variables.md)。
+
+安装器不修改 PATH、shell 初始化文件或 systemd，不自动启动厂商 ROS 服务。示例中的 `agentic` 均指安装目录的入口；未加入 PATH 时使用完整路径：
 
 ```bash
-source /opt/ros/humble/setup.bash
-cd /home/ubuntu/agentic_ws
-colcon --log-base log/ros2_bridge build \
-  --base-paths ros2_bridge_src \
-  --build-base build/ros2_bridge \
-  --install-base install/ros2_bridge
+export PATH="$HOME/agentic_os/bin:$PATH"
+agentic
 ```
 
-## 验证
+如需持久加入 PATH，由用户将这条 PATH 设置写入自己的 shell 配置。无需手动激活 `.venv`。
+
+## 其他安装参数
 
 ```bash
-cd /home/ubuntu/Agentic_OS_ROS_publish
-python scripts/check_agentic_app_boundaries.py agentic_apps
-
-cd agentic_runtime_src
-PYTHONPATH=. pytest -q
+python deploy/install.py --help
 ```
 
-没有真实 ROS2 bridge 时，机器人能力应该返回结构化错误，而不是伪造成功。
+`--wheel` 指定预构建的 Python wheel，`--node-archive` 指定已下载的官方 Node 压缩包，后者仍校验校验和。完整客户端安装仍需要 npm 依赖。当前安装器只用于新安装，不提供原地升级或包管理器分发命令。

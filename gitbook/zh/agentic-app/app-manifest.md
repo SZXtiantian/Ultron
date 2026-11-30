@@ -1,34 +1,54 @@
-# App Manifest
+# App Manifest 与配置
 
-每个 Agent App 使用 `app.yaml` 声明身份、入口、权限、capability、安全策略和运行限制。
+## Manifest
 
-```yaml
-name: room_inspection_app
-version: 0.1.0
-description: Inspect a named room using robot navigation and perception.
-entrypoint: main:run
-permissions:
-  - robot.state.read
-  - robot.move
-  - robot.stop
-  - world.read
-  - perception.inspect
-  - memory.write
-  - report.say
-required_capabilities:
-  - robot.get_state
-  - robot.navigate_to
-  - robot.inspect_area
-  - robot.stop
-  - world.resolve_place
-  - memory.remember
-  - report.say
-safety_policy:
-  allow_autonomous_navigation: true
-  allow_manipulation: false
-runtime_limits:
-  max_concurrent_tasks: 1
-  max_retries_per_skill: 1
+`apps/<app_id>/app.toml` 集中描述应用身份、任务参数、默认配置及校验规则：
+
+```toml
+id = "example_app"
+description = "Describe the executable behavior and limits."
+parameters = ["target"]
+optional_parameters = ["mode"]
+
+[config]
+arm_duration_s = 3.0
+
+[config_schema.arm_duration_s]
+type = "number"
+minimum = 1.0
+maximum = 10.0
 ```
 
-Manifest 不授予直接 ROS2 访问权限。所有 capability 仍需通过 Runtime 执行。
+| 字段 | 必需 | 说明 |
+| --- | --- | --- |
+| `id` | 是 | 与平铺 App 目录名相同 |
+| `description` | 是 | 应用用途与限制 |
+| `parameters` | 是 | 必填任务参数名列表，可为空 |
+| `optional_parameters` | 否 | 可选任务参数名列表 |
+| `config` | 否 | 持久参数默认值 |
+| `config_schema` | 有 config 时需要 | 每个配置字段的类型与范围，键必须和 config 完全一致 |
+
+当前校验规则支持 `number`、`integer`、`string`、`boolean` 标量，以及对应的 `minimum/maximum`、`minLength/maxLength`、`enum`、`description`。不支持嵌套配置和数组设置。布尔值不能冒充数值，NaN/Infinity 会拒绝。
+
+## 用户覆盖
+
+可选文件 `config/apps/<app_id>.toml` 只写需要改变的字段：
+
+```toml
+arm_duration_s = 4.0
+```
+
+加载顺序为 App `[config]` → 用户顶层字段覆盖 → 合并后校验。默认值错误属于 `app_manifest`；用户未知项、错误类型、超范围或 TOML 语法错误属于 `app_configuration`。校验发生在 App 导入和 SDK 调用之前，跨字段业务约束由 App 继续检查。
+
+全部采用默认值时不需要用户文件。旧 `defaults.toml` 已移除。任务参数不参与这层配置合并，环境变量也不会逐字段覆盖 App 设置。
+
+## 查询与模型可见性
+
+```bash
+agentic app-config pick_block
+agentic app-config pick_block --json
+```
+
+返回有效 `values`、逐字段 `sources`（app/user）、默认和覆盖路径、覆盖文件是否存在。查询不启动 Kernel、不导入 App。
+
+模型 App 清单只包含 `id`、`description`、`parameters` 和可选参数列表，不包含默认配置或配置 Schema。配置由用户和开发者管理，不让模型把持久设置误当成本轮任务参数。

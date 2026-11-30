@@ -1,19 +1,25 @@
-# scheduler
+# 调度、资源与操作状态
 
-Source: `agentic_runtime_src/agentic_os/kernel/scheduler`
+## 调度单位
 
-`scheduler` 管理 Runtime 内部 syscall、task graph、lane、resource lease、preemption 和 audit lifecycle。
+单次 SDK 调用是一个 Operation；整个 App 或整轮脚本不是最小调度单位。客户端当前一次处理一个用户任务，同一任务中可提交多个操作。
 
-## App 可用入口
+直接 `await sdk.robot.snapshot()` 等待完成才继续。使用 `sdk.submit` 可先提交多个 Call，再 `sdk.wait`；并发由依赖关系和服务声明的资源共同决定，不由 LLM 自行跳过锁。
 
-当前暂无直接 App API。
+## 资源策略
 
-## 当前状态
+资源锁根据服务显式声明取得，当前不是自动推断的最优调度器。真实控制适配器大多数传感、反馈、规划和运动调用保守地共享 arm/gripper/camera/base 资源；所以“机械臂和夹爪是两个接口”不代表可以同时动作。status/model 不占这些设备锁，system.sleep 不占设备资源，模型处理使用 llm 资源。
 
-App 通过 SDK/skill 发起请求，Runtime 再把请求交给 scheduler。面向 App 的调度状态查询、任务图诊断和取消接口会在后续完善。
+## 状态
 
-## 开发者注意
+```text
+queued → [awaiting_approval] → running → succeeded
+                                  ├── failed
+                                  ├── timed_out
+                                  └── cancelled
+前序未成功 → blocked
+```
 
-- App 不应该直接构造 scheduler TaskNode 来调用 ROS2、Nav2 或 MoveIt。
-- 机器人运动走专用 lane，并且默认不可抢占。
-- App 想取消任务时，应使用 Runtime 暴露的 cancel/status facade，而不是直接操作 scheduler 内部队列。
+依赖等待和资源等待计入操作执行期限；确认等待另有 120 秒上限，同时受任务总期限限制。一个操作失败后不会自动重试。任务结束时取消尚未结束的操作并落盘。
+
+单个失败不保证系统自动撤回其他已运行的独立操作。应用要根据共享物理状态设计依赖，不要无条件并行。当前调度器不提供优先级抢占、实时保证、跨用户并发或硬件急停。

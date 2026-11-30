@@ -1,19 +1,25 @@
-# scheduler
+# Scheduling, resources and operation states
 
-Source: `agentic_runtime_src/agentic_os/kernel/scheduler`
+## Scheduling unit
 
-`scheduler` manages Runtime-internal syscalls, task graphs, lanes, resource leases, preemption, and audit lifecycle.
+Each SDK call is one Operation. An App or entire policy is not the smallest unit. One user task can contain multiple operations even though only one user task is active.
 
-## App-Facing Entry
+A direct await waits before continuing. `sdk.submit` allows several Calls to be submitted before `sdk.wait`; dependencies and declared resources determine concurrency.
 
-There is no direct App API yet.
+## Resource policy
 
-## Status
+Locks are explicitly declared by services, not inferred by an optimizing scheduler. Most real sensing, feedback, planning and motion calls conservatively share arm/gripper/camera/base resources. Separate arm and gripper interfaces therefore do not imply simultaneous motion. status/model avoid these device locks, system.sleep uses no device resource, and model calls use the llm resource.
 
-Apps start requests through SDK/skill calls, and Runtime passes those requests to the scheduler. App-facing scheduling status, task graph diagnostics, and cancellation APIs will be expanded later.
+## States
 
-## Notes
+```text
+queued → [awaiting_approval] → running → succeeded
+                                  ├── failed
+                                  ├── timed_out
+                                  └── cancelled
+unsuccessful predecessor → blocked
+```
 
-- Apps should not construct scheduler TaskNodes to call ROS2, Nav2, or MoveIt.
-- Robot motion uses a dedicated lane and is non-preemptible by default.
-- To cancel work, use Runtime-exposed cancel/status facades rather than internal scheduler queues.
+Dependency/resource waiting counts toward operation execution timeout. Approval has a separate 120-second limit and is also bounded by the task deadline. Operations do not automatically retry. Task closure cancels unfinished operations and persists records.
+
+One failure does not retract independent operations already running. Design dependencies around shared physical state. Priority preemption, real-time guarantees, concurrent users and hardware emergency stop are not implemented.

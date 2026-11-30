@@ -1,27 +1,22 @@
-# Kernel Modules
+# Kernel 模块
 
-本节按照源码目录 `agentic_runtime_src/agentic_os/kernel` 组织 API。这里的“App 可用入口”指 Agent App 可以稳定依赖的 SDK、system skill 或 syscall facade；Runtime manager 内部类不是 App API。
+Kernel 不负责自然语言对话或生成业务代码，负责接收 SDK 操作、调度并记录后端执行。
 
-| Kernel 目录 | App 可用入口 | 状态 |
-| --- | --- | --- |
-| [`access`](access.md) | `ctx.kernel.access.*`，以及 skill 调用中的自动 access/intervention | 已有进阶入口 |
-| [`agent`](agent.md) | 暂无直接 App API | Runtime 内部生命周期管理，后续完善 |
-| [`capability`](capability.md) | manifest、system skill contract、Runtime capability preflight | 间接使用 |
-| [`context`](context.md) | `ctx.kernel.context.*` | 已有进阶入口 |
-| [`device_arbitration`](device_arbitration.md) | 暂无直接 App API | Runtime 内部资源仲裁，后续完善 |
-| [`hooks`](hooks.md) | 暂无直接 App API | Runtime 内部事件、队列、指标 hooks |
-| [`human`](human.md) | `ctx.human.ask(...)`、`human.ask` system skill | 已有 App 入口 |
-| [`llm_core`](llm_core.md) | `ctx.llm.chat_json(...)`、`ctx.kernel.llm.*` | 已有 App 入口 |
-| [`memory`](memory.md) | `ctx.memory.*`、`ctx.kernel.memory.*` | 已有 App 入口 |
-| [`model_library`](model_library.md) | 暂无直接 App API | 模型管理 contract，后续完善 |
-| [`perception`](perception.md) | `ctx.perception.*`、perception system skills | 已有 App 入口 |
-| [`scheduler`](scheduler.md) | 暂无直接 App API | Runtime 内部调度，后续完善 |
-| [`skill_library`](skill_library.md) | `ctx.kernel.skill.*`、system/app skill registry | 已有进阶入口 |
-| [`storage`](storage.md) | `ctx.storage.*`、`ctx.kernel.storage.*` | 已有 App 入口 |
-| [`system_call`](system_call.md) | `ctx.kernel.*` 返回的 `KernelSDKResult` | syscall contract |
-| [`tool`](tool.md) | `ctx.kernel.tool.*` | 非机器人工具入口 |
-| [`world_model`](world_model.md) | `ctx.world.resolve_place(...)` | 已有 App 入口 |
+| 模块 | 责任 |
+| --- | --- |
+| `bootstrap.py` | 选择后端，装配服务和能力目录 |
+| `runtime.py` | 组装 Kernel 实例、启动/关闭生命周期 |
+| `server.py` | Kernel 进程入口、根目录独占与 endpoint 文件 |
+| `gateway.py` | loopback RPC、身份认证、任务与调用路由 |
+| `catalog.py` | 登记能力，关联契约、资源、后端处理函数 |
+| `tasks.py` | 同时只允许一个任务、总期限、关闭及持久化 |
+| `scheduler.py` | 操作依赖、确认、资源锁、超时和结果状态 |
+| `resources.py` | 按资源名取得互斥锁 |
+| `permissions.py` | 运动许可和操作者确认 |
+| `operations.py` | 操作数据结构和终态 |
+| `events.py` | 追加记录操作生命周期事实 |
+| `services/` | robot、system、llm 领域处理与资源策略 |
 
-开发者应该优先使用高层 SDK，例如 `ctx.robot.get_state()`、`ctx.memory.remember(...)`、`ctx.human.ask(...)`。只有当 App 确实需要更底层的 Runtime 能力时，才使用 `ctx.kernel.*`。
+SDK 的领域方法不直接导入 ROS。调用经过 protocol → gateway → scheduler → service → adapter；服务内部不再调用公共 SDK，避免重复调度。
 
-Agent App 不应该直接 import `agentic_os.kernel.*` 的 manager 类，也不应该绕过 skill/runtime 去调用 ROS2、Nav2、MoveIt 或硬件驱动。
+原型中的 memory、world_model、tool、skill_library 等名字并不对应当前同名 Kernel 模块；不要据此推断已实现的能力。当前结构以此表和源码为准。

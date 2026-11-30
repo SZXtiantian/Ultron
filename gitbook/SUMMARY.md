@@ -1,95 +1,73 @@
 # Table of contents
 
-* [README](README.md)
+* [Agentic OS](README.md)
 * [欢迎](zh/README.md)
+* [English documentation](en/README.md)
 
 ## Getting Started
 
 * [安装](zh/getting-started/installation.md)
 * [快速开始](zh/getting-started/quickstart.md)
-* [环境变量配置](zh/getting-started/environment-variables.md)
+* [配置与环境变量](zh/getting-started/environment-variables.md)
+* [ROS 接入](zh/getting-started/ros.md)
+
+## Client
+
+* [对话、任务与上下文](zh/client/overview.md)
+* [命令行](zh/client/commands.md)
 
 ## Agentic Runtime
 
-* [Runtime 概览](zh/agentic-runtime/overview.md)
-* [架构边界](zh/agentic-runtime/architecture.md)
-* [权限、安全与审计](zh/agentic-runtime/permissions-safety-audit.md)
-* [Runtime 错误模型](zh/agentic-runtime/errors.md)
+* [任务执行流程](zh/agentic-runtime/overview.md)
+* [整体架构与边界](zh/agentic-runtime/architecture.md)
+* [权限、执行边界与审计](zh/agentic-runtime/permissions-safety-audit.md)
 
 ## Agent App
 
-* [如何使用 Agent App](zh/agentic-app/overview.md)
-* [如何开发 Agent App](zh/agentic-app/develop-agent-apps.md)
-* [App Manifest](zh/agentic-app/app-manifest.md)
-* [测试 Agent App](zh/agentic-app/testing.md)
+* [如何使用 App](zh/agentic-app/overview.md)
+* [开发 App](zh/agentic-app/develop-agent-apps.md)
+* [App Manifest 与配置](zh/agentic-app/app-manifest.md)
+* [按颜色抓取木块](zh/agentic-app/pick-block.md)
+* [测试 App](zh/agentic-app/testing.md)
 
-## Agent App SDK
+## SDK
 
 * [SDK 概览](zh/sdk/overview.md)
-* [Robot API](zh/sdk/robot-api/README.md)
-  * [ctx.robot.get\_state](zh/sdk/robot-api/get_state.md)
-  * [ctx.robot.navigate\_to](zh/sdk/robot-api/navigate_to.md)
-  * [ctx.robot.inspect\_area](zh/sdk/robot-api/inspect_area.md)
-  * [ctx.robot.stop](zh/sdk/robot-api/stop.md)
-* [World API](zh/sdk/world-api/README.md)
-  * [ctx.world.resolve\_place](zh/sdk/world-api/resolve_place.md)
-* [Memory API](zh/sdk/memory-api/README.md)
-  * [ctx.memory.remember](zh/sdk/memory-api/remember.md)
-  * [ctx.memory.recall](zh/sdk/memory-api/recall.md)
-* [Human API](zh/sdk/human-api/README.md)
-  * [ctx.human.ask](zh/sdk/human-api/ask.md)
-* [Report API](zh/sdk/report-api/README.md)
-  * [ctx.report.say](zh/sdk/report-api/say.md)
-  * [ctx.report.log](zh/sdk/report-api/log.md)
-* [LLM API](zh/sdk/llm-api/README.md)
-  * [ctx.llm.chat\_json](zh/sdk/llm-api/chat_json.md)
-* [Perception API](zh/sdk/perception-api/README.md)
-  * [ctx.perception.observe](zh/sdk/perception-api/observe.md)
-  * [ctx.perception.capture\_photo](zh/sdk/perception-api/capture_photo.md)
-* [Arm API](zh/sdk/arm-api/README.md)
-  * [ctx.arm.get\_state](zh/sdk/arm-api/get_state.md)
-  * [ctx.arm.move\_named](zh/sdk/arm-api/move_named.md)
-* [Gripper API](zh/sdk/gripper-api/README.md)
-  * [ctx.gripper.open](zh/sdk/gripper-api/open.md)
-  * [ctx.gripper.close](zh/sdk/gripper-api/close.md)
-  * [ctx.gripper.set](zh/sdk/gripper-api/set.md)
-* [Storage API](zh/sdk/storage-api/README.md)
-  * [ctx.storage.list\_recent\_photos](zh/sdk/storage-api/list_recent_photos.md)
-* [Agentic System Calls](zh/sdk/kernel-api/README.md)
-  * [context](zh/sdk/kernel-api/context.md)
-  * [memory](zh/sdk/kernel-api/memory.md)
-  * [storage](zh/sdk/kernel-api/storage.md)
-  * [tool](zh/sdk/kernel-api/tool.md)
-  * [skill](zh/sdk/kernel-api/skill.md)
-  * [llm](zh/sdk/kernel-api/llm.md)
-  * [access](zh/sdk/kernel-api/access.md)
+* [Robot SDK](zh/sdk/robot-api/README.md)
+  * [sdk.robot.status](zh/sdk/robot-api/status.md)
+  * [sdk.robot.snapshot](zh/sdk/robot-api/snapshot.md)
+  * [sdk.robot.move](zh/sdk/robot-api/move.md)
+  * [sdk.robot.plan_relative_move](zh/sdk/robot-api/plan_relative_move.md)
+  * [sdk.robot.execute_arm_plan](zh/sdk/robot-api/execute_arm_plan.md)
+  * [sdk.robot.model](zh/sdk/robot-api/model.md)
+  * [sdk.robot.get_joint_state](zh/sdk/robot-api/get_joint_state.md)
+  * [sdk.robot.set_joint_pulses](zh/sdk/robot-api/set_joint_pulses.md)
+  * [sdk.robot.offset_joint_pulses](zh/sdk/robot-api/offset_joint_pulses.md)
+  * [sdk.robot.gripper_state](zh/sdk/robot-api/gripper_state.md)
+  * [sdk.robot.set_gripper](zh/sdk/robot-api/set_gripper.md)
+  * [sdk.robot.arm_pose](zh/sdk/robot-api/arm_pose.md)
+  * [sdk.robot.forward_kinematics](zh/sdk/robot-api/forward_kinematics.md)
+  * [sdk.robot.inverse_kinematics](zh/sdk/robot-api/inverse_kinematics.md)
+  * [sdk.robot.plan_arm_move](zh/sdk/robot-api/plan_arm_move.md)
+  * [sdk.robot.point_cloud](zh/sdk/robot-api/point_cloud.md)
+  * [sdk.robot.transform_points](zh/sdk/robot-api/transform_points.md)
+* [System SDK](zh/sdk/system-api/README.md)
+  * [sdk.system.info](zh/sdk/system-api/info.md)
+  * [sdk.system.sleep](zh/sdk/system-api/sleep.md)
+* [Llm SDK](zh/sdk/llm-api/README.md)
+  * [sdk.llm.chat](zh/sdk/llm-api/chat.md)
 
 ## Kernel Modules
 
-* [Kernel Modules 概览](zh/kernel-modules/README.md)
-  * [access](zh/kernel-modules/access.md)
-  * [agent](zh/kernel-modules/agent.md)
-  * [capability](zh/kernel-modules/capability.md)
-  * [context](zh/kernel-modules/context.md)
-  * [device\_arbitration](zh/kernel-modules/device_arbitration.md)
-  * [hooks](zh/kernel-modules/hooks.md)
-  * [human](zh/kernel-modules/human.md)
-  * [llm\_core](zh/kernel-modules/llm_core.md)
-  * [memory](zh/kernel-modules/memory.md)
-  * [model\_library](zh/kernel-modules/model_library.md)
-  * [perception](zh/kernel-modules/perception.md)
-  * [scheduler](zh/kernel-modules/scheduler.md)
-  * [skill\_library](zh/kernel-modules/skill_library.md)
-  * [storage](zh/kernel-modules/storage.md)
-  * [system\_call](zh/kernel-modules/system_call.md)
-  * [tool](zh/kernel-modules/tool.md)
-  * [world\_model](zh/kernel-modules/world_model.md)
+* [Kernel 模块](zh/kernel-modules/README.md)
+* [调度、资源与操作状态](zh/kernel-modules/scheduler.md)
 
 ## Reference
 
-* [Skills: system 和 app](zh/reference/skills.md)
-* [System Skills](zh/reference/system-skills.md)
-* [错误码](zh/reference/errors.md)
+* [SDK Skill 与 App Skill](zh/reference/skills.md)
+* [执行记录与产物](zh/reference/records.md)
+* [错误模型](zh/reference/errors.md)
+* [仓库与部署目录](zh/reference/layout.md)
 
 ## Community
 

@@ -1,9 +1,9 @@
-# LLM API
+# LLM SDK
 
-`ctx.llm` asks Runtime to run structured LLM calls. App code does not read provider secrets or construct provider clients.
+Domain methods pass through Kernel contracts, permissions, scheduling and recording. Availability comes from `agentic catalog`; not every SDK method is registered by every backend.
 
-## APIs
+| Method | Purpose | Effect |
+| --- | --- | --- |
+| [sdk.llm.chat](chat.md) | Generate text with the configured model; no implicit file or image access | `model` |
 
-| API | Description |
-| --- | --- |
-| [`ctx.llm.chat_json(system_prompt=..., user_prompt=..., timeout_s=None)`](chat_json.md) | Ask Runtime for a JSON object result. |
+[Common calls and scheduling](../overview.md)

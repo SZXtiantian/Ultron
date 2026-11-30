@@ -1,33 +1,18 @@
-# 错误码
+# 错误模型
 
-常见结构化错误码：
+SDK 失败抛出 `AgenticError(code, message, details=None)`。执行层和 CLI 将错误序列化为 code/message/可选 details。不要只根据自然语言 message 决定是否重试。
 
-| 场景 | 错误码 |
-| --- | --- |
-| 权限不足 | `PERMISSION_DENIED`、`ACCESS_DENIED` |
-| 需要人工介入 | `ACCESS_INTERVENTION_REQUIRED`、`ACCESS_INTERVENTION_DENIED` |
-| 资源被锁 | `RESOURCE_LOCKED` |
-| 输入 schema 错误 | `SCHEMA_INVALID` |
-| 地点不存在或禁区 | `PLACE_NOT_FOUND`、`FORBIDDEN_ZONE` |
-| 机器人状态不满足 | `ROBOT_NOT_LOCALIZED`、`ESTOP_PRESSED` |
-| 安全拒绝 | `SAFETY_REJECTED` |
-| 超时 | `SKILL_TIMEOUT`、`NAVIGATION_TIMEOUT` |
-| 取消 | `SKILL_CANCELLED`、`SESSION_STOPPED` |
-| ROS2 bridge 缺失 | `ROS_BRIDGE_UNAVAILABLE` |
-| ROS2 service/action 缺失 | `ROS_SERVICE_UNAVAILABLE`、`ROS_ACTION_UNAVAILABLE` |
-| LLM 未配置或不可用 | `LLMCHAT_UNAVAILABLE`、`LLM_PROVIDER_UNCONFIGURED`、`LLM_PROVIDER_REQUEST_FAILED`、`LLM_RESPONSE_INVALID` |
-| Human provider | `HUMAN_PROVIDER_UNCONFIGURED`、`HUMAN_BACKEND_UNAVAILABLE`、`HUMAN_OPERATOR_TIMEOUT`、`HUMAN_CANCELLED` |
-| 真实依赖未验证 | `UNVERIFIED_REAL_DEPENDENCY` |
-| 未预期异常 | `UNEXPECTED_ERROR` |
+| 类别 | 常见 code | 含义 |
+| --- | --- | --- |
+| 配置/加载 | config, not_initialized, app_manifest, app_configuration, app_path | 根目录、配置或 App 声明无效 |
+| 模型/脚本准备 | model_empty_output, model_output_format, model_output_schema, policy | 未得到符合格式的脚本或语法被拒绝 |
+| 能力/参数 | unknown_capability, unknown_app, arguments, result_contract | 能力缺失、输入或后端输出不符合契约 |
+| 生命周期 | busy, task_expired, kernel_unavailable, task_timeout | 任务占用、到期或通信/进程失败 |
+| 运动许可 | motion_disabled, approval_denied, approval | 禁止运动或审批不通过 |
+| 计划/反馈 | plan_expired, arm_state_changed, pose_disagreement, ik_unreachable, ik_tolerance | 计划失效、反馈不一致或运动学不满足 |
+| 硬件执行 | controller_conflict, motion_feedback, motion_fault, ros_unavailable | 控制器冲突、执行反馈或 ROS 传输异常 |
+| App 业务 | app_step_order, app_plan_expired, app_observation_expired, app_height | 步序、时效或业务条件不满足 |
 
-推荐应用侧处理：
+这不是全部错误码的穷举。接口页列出契约声明的主要错误，后端和 App 仍可能返回更具体错误。
 
-```python
-from agentic_runtime.errors import AgenticRuntimeError
-
-
-try:
-    await ctx.robot.navigate_to("厨房")
-except AgenticRuntimeError as exc:
-    return {"success": False, "error_code": exc.code, "reason": exc.message}
-```
+出现运动相关失败时，检查 details 的 stage 和 command_may_have_been_sent。后者为 true 或状态未知时不能直接断言机器人完全没动；先核对实际状态。系统不会自动重试硬件。

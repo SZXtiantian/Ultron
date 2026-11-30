@@ -1,25 +1,14 @@
 # Agentic OS 文档
 
-Agentic OS 向 Agent Apps 暴露高层、带权限、安全、可审计的机器人能力。当前 GitBook 暂时只展示中文文档；英文文档文件仍保留在仓库中，后续需要双语展示时再恢复导航入口。
-
-进入文档：
+面向机器人的 Agent 客户端与调用级调度内核。客户端通过 LLM 理解任务、生成完整 Python 脚本；脚本组合类型化 SDK 和可执行 App，所有 SDK 操作经过 Kernel 调度及后端适配器。
 
 - [中文文档](zh/README.md)
+- [English documentation](en/README.md)
 
-API 文档围绕 `AgentContext` namespace 组织：
+## 阅读顺序
 
-- `ctx.robot`
-- `ctx.world`
-- `ctx.memory`
-- `ctx.human`
-- `ctx.report`
-- `ctx.llm`
-- `ctx.perception`
-- `ctx.arm`
-- `ctx.gripper`
-- `ctx.storage`
-- `ctx.kernel`
+[安装](zh/getting-started/installation.md) → [快速开始](zh/getting-started/quickstart.md) → [整体架构](zh/agentic-runtime/architecture.md) → [SDK](zh/sdk/overview.md) / [App 开发](zh/agentic-app/develop-agent-apps.md)
 
-Kernel 内部也会按照 `agentic_runtime_src/agentic_os/kernel` 源码目录说明，方便开发者把 App 可用 API 对应回 Runtime 实现边界。
+当前文档对应 `0.2.0.dev1`，SDK 契约版本 `4`。公共领域为 `sdk.robot`、`sdk.system`、`sdk.llm`。原型的 `AgentContext/ctx.*` 与旧模块说明已更新为现有实现，不提供旧版本兼容层。
 
-Agent App 不允许导入 ROS2 库，不允许发布机器人 topic，不允许直接调用 Nav2 或 MoveIt，也不允许执行实时闭环控制。所有机器人动作都必须经过 Agentic Runtime 的权限检查、access/intervention、资源锁、安全守卫和审计日志。
+默认 mock 后端无需 ROS；真实设备接入需要显式环境及硬件配置。当前版本仍在开发，详见[权限与执行边界](zh/agentic-runtime/permissions-safety-audit.md)。

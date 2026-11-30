@@ -2,3 +2,47 @@ id = "pick_block"
 description = "One initial RGB/depth localization, then open/approach/descend/close and stop without lift or final photo; App-owned color segmentation, geometry and state using generic SDK. No collision planning or verified physical grasp."
 parameters = ["color"]
 optional_parameters = ["mode", "plan_id", "step", "downward_m"]
+
+[config]
+pitch_deg = 76.0
+grasp_depth_m = 0.01
+clearance_m = 0.04
+minimum_points = 200
+observation_ttl_s = 120.0
+arm_duration_s = 3.0
+gripper_duration_s = 0.8
+
+[config_schema.pitch_deg]
+type = "number"
+minimum = -90
+maximum = 90
+
+[config_schema.grasp_depth_m]
+type = "number"
+minimum = 0
+maximum = 0.04
+
+[config_schema.clearance_m]
+type = "number"
+minimum = 0.01
+maximum = 0.05
+
+[config_schema.minimum_points]
+type = "integer"
+minimum = 50
+maximum = 5000
+
+[config_schema.observation_ttl_s]
+type = "number"
+minimum = 10
+maximum = 120
+
+[config_schema.arm_duration_s]
+type = "number"
+minimum = 1
+maximum = 10
+
+[config_schema.gripper_duration_s]
+type = "number"
+minimum = 0.2
+maximum = 10

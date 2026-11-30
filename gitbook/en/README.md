@@ -1,37 +1,75 @@
-# Agentic OS Docs
+# Welcome to Agentic OS
 
-Agentic OS is an Agentic Runtime above ROS2. It is not a ROS2 app, not an LLM wrapper, and not a ROS2 fork. It exposes high-level, permissioned, safe, auditable robot capabilities to Agent Apps.
+Agentic OS connects a natural-language client, a composable robot SDK and a kernel that schedules individual SDK calls. Users can discuss a task or have the client generate a complete Python policy that uses SDK methods and executable Apps.
 
-Agent Apps call the Runtime-injected `AgentContext`:
+This documentation describes `0.2.0.dev1`, SDK contract version `4`. The prototype's `AgentContext`, `ctx.*` interfaces and separate bridge workspace are no longer the current architecture.
 
-```python
-from agentic_runtime.sdk import AgentContext
+## Start here
 
+| Goal | Documentation |
+| --- | --- |
+| Install with a simulated robot | [Installation](getting-started/installation.md), [Quickstart](getting-started/quickstart.md) |
+| Use the terminal client | [Conversation and context](client/overview.md), [Commands](client/commands.md) |
+| Understand execution | [Architecture](agentic-runtime/architecture.md), [Task pipeline](agentic-runtime/overview.md) |
+| Build an App | [Development](agentic-app/develop-agent-apps.md), [Manifest](agentic-app/app-manifest.md) |
+| Read the interface reference | [SDK overview](sdk/overview.md) |
+| Connect real hardware | [ROS integration](getting-started/ros.md) |
 
-async def run(ctx: AgentContext, **kwargs) -> dict:
-    state = await ctx.robot.get_state()
-    return {"success": True, "state": state.to_dict()}
-```
+## Current scope
 
-## Core Boundaries
+The public domains are `sdk.robot`, `sdk.system` and `sdk.llm`. Robot methods expose images, point clouds, transforms, feedback, kinematics, arm plans, joint targets and gripper control. Object selection and grasp workflows belong to Apps.
 
-- Agent Apps must not `import rclpy`.
-- Agent Apps must not publish `/cmd_vel`.
-- Agent Apps must not subscribe to `/scan`, `/odom`, or `/tf` directly.
-- Agent Apps must not call Nav2 or MoveIt actions directly.
-- Robot motion must pass through Runtime permissions, resource locks, safety guards, and audit logs.
+`inspect_station` reads status and captures a frame at the current location; it does not navigate. `pick_block` localizes by color and performs open, approach, descend and close; it does not lift, place or independently verify a successful grasp.
 
-## API Groups
+The default backend is simulated and motion is disabled. Real ROS operation requires explicit environment configuration, compatible vendor interfaces and calibration. Simulation, planning and command completion provide different kinds of evidence.
 
-- [Robot API](sdk/robot-api/README.md)
-- [World API](sdk/world-api/README.md)
-- [Memory API](sdk/memory-api/README.md)
-- [Human API](sdk/human-api/README.md)
-- [Report API](sdk/report-api/README.md)
-- [LLM API](sdk/llm-api/README.md)
-- [Perception API](sdk/perception-api/README.md)
-- [Arm API](sdk/arm-api/README.md)
-- [Gripper API](sdk/gripper-api/README.md)
-- [Storage API](sdk/storage-api/README.md)
-- [Agentic System Calls](sdk/kernel-api/README.md)
-- [Kernel Modules](kernel-modules/README.md)
+## Documentation index
+
+### Getting Started
+
+- [Installation](getting-started/installation.md)
+- [Quickstart](getting-started/quickstart.md)
+- [Configuration](getting-started/environment-variables.md)
+- [ROS integration](getting-started/ros.md)
+
+### Client
+
+- [Conversation and context](client/overview.md)
+- [Commands](client/commands.md)
+
+### Agentic Runtime
+
+- [Task pipeline](agentic-runtime/overview.md)
+- [Architecture](agentic-runtime/architecture.md)
+- [Permissions and audit](agentic-runtime/permissions-safety-audit.md)
+
+### Agent App
+
+- [Using Apps](agentic-app/overview.md)
+- [Developing Apps](agentic-app/develop-agent-apps.md)
+- [App manifest and configuration](agentic-app/app-manifest.md)
+- [Color block picking](agentic-app/pick-block.md)
+- [Testing Apps](agentic-app/testing.md)
+
+### SDK
+
+- [SDK overview](sdk/overview.md)
+- [Robot SDK](sdk/robot-api/README.md)
+- [System SDK](sdk/system-api/README.md)
+- [Llm SDK](sdk/llm-api/README.md)
+
+### Kernel Modules
+
+- [Kernel modules](kernel-modules/README.md)
+- [Scheduling and resources](kernel-modules/scheduler.md)
+
+### Reference
+
+- [SDK and App Skills](reference/skills.md)
+- [Execution records](reference/records.md)
+- [Error model](reference/errors.md)
+- [Layouts](reference/layout.md)
+
+### Community
+
+- [Contributing](community/contribute.md)

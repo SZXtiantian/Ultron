@@ -1,22 +1,40 @@
-# Architecture Boundaries
+# Architecture and boundaries
 
-Agentic OS is not a ROS2 fork and does not place business nodes inside ROS2.
-
-## Forbidden
-
-- Do not modify `/opt/ros/*`, ROS2 upstream, Nav2 upstream, MoveIt upstream, or robot vendor driver source.
-- Agentic Runtime must not import `rclpy`.
-- Agent Apps must not import `rclpy`.
-- Agent Apps must not publish `/cmd_vel`.
-- Agent Apps must not subscribe to `/scan`, `/odom`, or `/tf` directly.
-- Agent Apps must not call Nav2 or MoveIt actions directly.
-
-## Allowed location
-
-Only ROS2 bridge packages may import `rclpy`, and they must live under:
-
-```text
-/home/ubuntu/agentic_ws/ros2_bridge_src/*
+```mermaid
+flowchart TD
+    User --> Client[Client: conversation, context, LLM planning]
+    Skills[SDK / App Skills] --> Client
+    Client --> Policy[Complete Python policy]
+    Policy --> Apps[Executable Apps]
+    Policy --> SDK[Typed SDK]
+    Apps --> SDK
+    SDK --> Gateway[Authenticated local protocol]
+    Gateway --> Kernel[Tasks, scheduling, resources, permissions, records]
+    Kernel --> Services[Domain services]
+    Services --> Adapters[ROS / mock / model adapters]
+    Adapters --> Hardware[ROS stack and devices]
 ```
 
-These bridges are Agentic OS-owned HAL/adapters, not Agent App workspaces.
+## Responsibilities
+
+| Layer | Responsibility | Source |
+| --- | --- | --- |
+| Client | Conversation, context, modes, model planning and summaries, progress UI | `client/src/` |
+| Execution | Policy validation, child workers, App loading, private client pipe | `agentic/execution/` |
+| SDK | Typed methods, requests/results, operation handles and contracts | `agentic/sdk/` |
+| Protocol | Internal JSON codec and authenticated loopback RPC | `agentic/protocol/` |
+| Kernel | Registration, one active task, operation scheduling, permissions and events | `agentic/kernel/` |
+| Services | Dispatch scheduled operations to adapters without SDK recursion | `agentic/kernel/services/` |
+| Adapters | ROS, synthetic robot and model-provider integration | `agentic/adapters/` |
+| Apps | Executable business workflows using the SDK; no nested Apps | `apps/` |
+| Skills | Model-facing knowledge; no executable or nested Skills | `skills/sdk/`, `skills/app/` |
+
+## Model responsibility
+
+The client model interprets requests, chooses Apps or composes Apps and SDK calls, and writes a complete policy. It later explains execution records. It does not provide real-time control, physical feedback or its own motion approval. `sdk.llm.chat` is a separate text-processing facility available to tasks and Apps.
+
+## Hardware boundary
+
+Apps access hardware through the SDK and Kernel. ROS imports and vendor messages stay in ROS adapters. Package-local adapters replace the prototype's separate `ros2_bridge_src` workspace. Agentic does not own vendor ROS startup and does not implement complete real-time or collision-aware motion planning.
+
+Generated policies use a restricted Python subset; installed Apps are trusted code. Child-process isolation is not a production security sandbox for untrusted Apps.

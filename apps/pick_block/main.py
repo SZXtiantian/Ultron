@@ -8,18 +8,6 @@ from agentic.sdk.errors import AgenticError
 from .perception import COLORS,select
 
 
-def settings(context):
-    c=context.config()
-    rules={'pitch_deg':(-90,90),'grasp_depth_m':(0,.04),'clearance_m':(.01,.05),
-           'arm_duration_s':(1,10),'gripper_duration_s':(.2,10),'minimum_points':(50,5000),'observation_ttl_s':(10,120)}
-    if set(c)!=set(rules):raise AgenticError('app_configuration','Incomplete or unknown pick_block settings')
-    for k,(lo,hi) in rules.items():
-        if type(c[k]) not in (int,float) or not math.isfinite(c[k]) or not lo<=c[k]<=hi:
-            raise AgenticError('app_configuration','Invalid pick_block setting: '+k)
-    if type(c['minimum_points']) is not int:raise AgenticError('app_configuration','minimum_points must be integral')
-    return c
-
-
 async def observe(sdk,context,color,model,config):
     cloud=to_data(await sdk.robot.point_cloud(frame='base'))
     return select(cloud,context,color,model,config['minimum_points'])
@@ -107,7 +95,7 @@ async def run(sdk,color,mode='execute',plan_id=None,step=None,downward_m=None,co
     if not required<={c['name'] for c in await sdk.catalog()}:raise AgenticError('capability_unavailable','Generic robot capabilities missing')
     if mode in ('plan','execute'):
         if plan_id is not None or step is not None or downward_m is not None:raise AgenticError('arguments','New App task does not accept an old plan or step')
-        plan=await prepare(sdk,context,color,settings(context))
+        plan=await prepare(sdk,context,color,context.config())
     else:plan=load(context,plan_id,color)
     if mode=='status':return deepcopy(plan)
     if mode=='recover':

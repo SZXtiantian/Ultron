@@ -1,37 +1,24 @@
-# Agentic OS 文档
+# 欢迎使用 Agentic OS
 
-Agentic OS 是运行在 ROS2 之上的 Agentic Runtime。它不是 ROS2 应用、不是 LLM wrapper，也不是 ROS2 fork；它的目标是向 Agent App 暴露高层、带权限、安全、可审计的机器人能力。
+Agentic OS 将自然语言客户端、可组合的机器人 SDK 和调用级调度内核连接起来。用户可以讨论任务，也可以让客户端生成完整 Python 脚本，通过 SDK 与 App 执行任务。
 
-开发者只应该通过 `AgentContext` 调用 SDK：
+当前版本为 `0.2.0.dev1`，SDK 契约版本为 `4`。文档对应本仓库实现，原型版本的 `AgentContext`、`ctx.*` 和独立 bridge 工作空间已不再使用。
 
-```python
-from agentic_runtime.sdk import AgentContext
+## 从哪里开始
 
+| 目标 | 文档 |
+| --- | --- |
+| 安装并使用模拟后端 | [安装](getting-started/installation.md)、[快速开始](getting-started/quickstart.md) |
+| 使用终端客户端 | [对话、任务与上下文](client/overview.md)、[命令行](client/commands.md) |
+| 了解系统如何执行任务 | [整体架构](agentic-runtime/architecture.md)、[任务执行流程](agentic-runtime/overview.md) |
+| 开发应用 | [App 开发](agentic-app/develop-agent-apps.md)、[App Manifest](agentic-app/app-manifest.md) |
+| 查阅接口 | [SDK 概览](sdk/overview.md) |
+| 接入真实机器人 | [ROS 接入](getting-started/ros.md) |
 
-async def run(ctx: AgentContext, **kwargs) -> dict:
-    state = await ctx.robot.get_state()
-    return {"success": True, "state": state.to_dict()}
-```
+## 当前能力
 
-## 核心边界
+公共 SDK 分为 `sdk.robot`、`sdk.system` 和 `sdk.llm`。Robot SDK 提供图像、点云、坐标变换、反馈、运动学、机械臂计划、关节及夹爪控制；业务识别和抓取流程由 App 实现。
 
-- Agent App 不允许 `import rclpy`。
-- Agent App 不允许发布 `/cmd_vel`。
-- Agent App 不允许直接订阅 `/scan`、`/odom`、`/tf`。
-- Agent App 不允许直接调用 Nav2 或 MoveIt action。
-- 所有机器人运动必须经过 Runtime 的权限检查、资源锁、安全守卫和审计日志。
+内置 `inspect_station` 读取当前位置状态并采集图像，不导航；`pick_block` 按颜色定位并执行开爪、接近、下降、闭合，不自动抬升或放置，也没有独立的抓取成功检测。
 
-## API 分组
-
-- [Robot API](sdk/robot-api/README.md)
-- [World API](sdk/world-api/README.md)
-- [Memory API](sdk/memory-api/README.md)
-- [Human API](sdk/human-api/README.md)
-- [Report API](sdk/report-api/README.md)
-- [LLM API](sdk/llm-api/README.md)
-- [Perception API](sdk/perception-api/README.md)
-- [Arm API](sdk/arm-api/README.md)
-- [Gripper API](sdk/gripper-api/README.md)
-- [Storage API](sdk/storage-api/README.md)
-- [Agentic System Calls](sdk/kernel-api/README.md)
-- [Kernel Modules](kernel-modules/README.md)
+默认使用模拟后端并禁止运动。真实 ROS 后端依赖明确配置的 ROS 环境、厂商接口和标定；并非对任意机器人零配置适用。模拟成功、规划成功和命令完成分别代表不同事实。

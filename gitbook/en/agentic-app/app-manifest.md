@@ -1,34 +1,54 @@
-# App Manifest
+# App manifest and configuration
 
-Each Agent App uses `app.yaml` to declare identity, entrypoint, permissions, capabilities, safety policy, and runtime limits.
+## Manifest
 
-```yaml
-name: room_inspection_app
-version: 0.1.0
-description: Inspect a named room using robot navigation and perception.
-entrypoint: main:run
-permissions:
-  - robot.state.read
-  - robot.move
-  - robot.stop
-  - world.read
-  - perception.inspect
-  - memory.write
-  - report.say
-required_capabilities:
-  - robot.get_state
-  - robot.navigate_to
-  - robot.inspect_area
-  - robot.stop
-  - world.resolve_place
-  - memory.remember
-  - report.say
-safety_policy:
-  allow_autonomous_navigation: true
-  allow_manipulation: false
-runtime_limits:
-  max_concurrent_tasks: 1
-  max_retries_per_skill: 1
+`apps/<app_id>/app.toml` combines identity, task arguments, persistent defaults and validation:
+
+```toml
+id = "example_app"
+description = "Describe the executable behavior and limits."
+parameters = ["target"]
+optional_parameters = ["mode"]
+
+[config]
+arm_duration_s = 3.0
+
+[config_schema.arm_duration_s]
+type = "number"
+minimum = 1.0
+maximum = 10.0
 ```
 
-The manifest never grants direct ROS2 access. Capabilities still execute through Runtime.
+| Field | Required | Meaning |
+| --- | --- | --- |
+| `id` | Yes | Matches the flat App directory name |
+| `description` | Yes | Executable behavior and limits |
+| `parameters` | Yes | Required task parameter names; may be empty |
+| `optional_parameters` | No | Optional task parameter names |
+| `config` | No | Persistent default values |
+| `config_schema` | With config | Matching keys declaring each setting's type and bounds |
+
+Supported settings are scalar `number`, `integer`, `string` and `boolean`, with applicable `minimum/maximum`, `minLength/maxLength`, `enum` and `description`. Nested configuration and array settings are unsupported. Booleans are not numbers, and NaN/Infinity are rejected.
+
+## User overrides
+
+Optional `config/apps/<app_id>.toml` contains only changed fields:
+
+```toml
+arm_duration_s = 4.0
+```
+
+Loading applies App defaults, then top-level user overrides, then validates the result. Invalid defaults raise `app_manifest`. Unknown user fields, invalid types, bounds or TOML raise `app_configuration` before App import or SDK calls. Apps retain business and cross-field checks.
+
+No user file is needed when defaults are sufficient. The old `defaults.toml` has been removed. Task arguments and per-field environment variables do not participate in this merge.
+
+## Inspection and model visibility
+
+```bash
+agentic app-config pick_block
+agentic app-config pick_block --json
+```
+
+The result includes effective `values`, per-field `sources` (app/user), default/override paths and override-file presence. The query starts no Kernel and imports no App.
+
+The model's App catalog contains only identity, description and task argument lists. Persistent configuration and its Schema stay outside that catalog so settings are not confused with task arguments.

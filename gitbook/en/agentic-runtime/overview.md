@@ -29,3 +29,7 @@ Imports, loops, extra functions, try, private attributes, attribute assignment, 
 ## Records and identities
 
 A draft ID may differ from the executed task ID. Drafts, tasks, App plans and SDK arm plans have different identities. See [execution records](../reference/records.md).
+
+## Variable checks
+
+Before any SDK effect, validation checks definite assignment across reachable branches. Python literals are True, False and None; lowercase JSON literals are rejected as undefined names with source locations. Runtime policy errors also report exception type and policy line, while completed SDK operations remain recorded.

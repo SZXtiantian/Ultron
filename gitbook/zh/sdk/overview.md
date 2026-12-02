@@ -41,4 +41,4 @@ async def main(sdk, apps):
 
 每个 Call 只能提交一次。需要先后顺序时传 `after=[previous]`；前序失败则依赖调用 blocked。资源冲突仍串行，无冲突的已提交调用才可能并行。不能使用字符串式 `sdk.call` 或 `sdk.submit("robot.snapshot")`。
 
-当前单用户任务不等于所有 SDK 调用只能串行。Kernel 的调度单位是每次 SDK 提交，见[调度](../kernel-modules/scheduler.md)。
+多个 ACB 共用调用级调度器。Kernel 的调度单位是每次 SDK 提交，见[调度](../kernel-modules/scheduler.md)。

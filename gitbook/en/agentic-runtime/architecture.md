@@ -23,7 +23,7 @@ flowchart TD
 | Execution | Policy validation, child workers, App loading, private client pipe | `agentic/execution/` |
 | SDK | Typed methods, requests/results, operation handles and contracts | `agentic/sdk/` |
 | Protocol | Internal JSON codec and authenticated loopback RPC | `agentic/protocol/` |
-| Kernel | Registration, one active task, operation scheduling, permissions and events | `agentic/kernel/` |
+| Kernel | Registration, multiple ACBs, operation scheduling, permissions and events | `agentic/kernel/` |
 | Services | Dispatch scheduled operations to adapters without SDK recursion | `agentic/kernel/services/` |
 | Adapters | ROS, synthetic robot and model-provider integration | `agentic/adapters/` |
 | Apps | Executable business workflows using the SDK; no nested Apps | `apps/` |

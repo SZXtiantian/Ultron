@@ -52,3 +52,7 @@ agentic app-config pick_block --json
 返回有效 `values`、逐字段 `sources`（app/user）、默认和覆盖路径、覆盖文件是否存在。查询不启动 Kernel、不导入 App。
 
 模型 App 清单只包含 `id`、`description`、`parameters` 和可选参数列表，不包含默认配置或配置 Schema。配置由用户和开发者管理，不让模型把持久设置误当成本轮任务参数。
+
+## 阶段资源租约
+
+受信任 App 可声明 [resource_scopes]，字段值为 robot.* 或 mock.* 资源列表。App 使用 async with context.scope(sdk, "execution") 包住需要状态一致性的阶段；租约按 FIFO/fair 准入，取消由 Kernel 清理。当前不支持嵌套 scope，scope 内不能在尚有活动 SDK 操作时自行释放。pick_block 声明 arm/gripper/camera/base 阶段租约，防止其他任务插入其动作阶段。

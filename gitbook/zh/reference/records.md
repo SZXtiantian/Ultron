@@ -4,7 +4,7 @@
 
 | 路径（相对部署根目录） | 内容 |
 | --- | --- |
-| `var/context/current.json` | 当前对话摘要及用户/助手消息 |
+| `var/conversations/<id>/context.json` | 当前对话摘要及用户/助手消息 |
 | `var/tasks/<draft_id>/model.txt` | TUI/客户端规划模型返回的原始文本 |
 | `var/tasks/<draft_id>/model.json` | 模型名、停止原因、usage、字符数及 JSON mode 元数据 |
 | `var/tasks/<draft_id>/policy.py` | 保存的候选脚本 |
@@ -28,3 +28,7 @@
 模型据此说明成功、失败、未执行、模拟及未验证部分。应只解释与当前任务有关的字段，不能把抓取验收要求套到普通移动/拍照上。模型总结不是新的设备检测。
 
 `/clear` 清空上下文，不删除执行记录或产物。记录可能包含用户请求及设备数据，分享时自行检查内容；真实密钥不应写入这些文件。
+
+## ACB 与事件
+
+var/tasks/<acb_id>/acb.json 保存状态、进程 ID、静态图和运行时操作图；configurations.json 保存提交时的 App 设置快照。var/log/tasks.jsonl 是带全局序号的生命周期事件。var/data/resource_faults.json 持久保存资源隔离；重启不自动清除。每个对话还有独立的 meta.json、mode.txt 和 context.json。

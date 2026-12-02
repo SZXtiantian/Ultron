@@ -3,6 +3,7 @@ from agentic.protocol.codec import to_data
 from copy import deepcopy
 from agentic.execution.app_config import ID,checked_path,read_manifest,effective_config
 from contextvars import ContextVar
+from contextlib import asynccontextmanager
 import importlib.util
 from pathlib import Path
 import re
@@ -17,13 +18,26 @@ _active_app = ContextVar("active_app", default=None)
 
 class AppContext:
     """Trusted App configuration, artifacts and private state; not an LLM tool."""
-    def __init__(self,root,app_id):self.root,self.app_id=Path(root).resolve(),app_id
+    def __init__(self,root,app_id,settings=None):self.root,self.app_id,self.settings=Path(root).resolve(),app_id,settings
 
     def checked(self,path):
         return checked_path(self.root,path)
 
     def config(self):
-        return effective_config(self.root,self.app_id)['values']
+        return deepcopy(self.settings) if self.settings is not None else effective_config(self.root,self.app_id)['values']
+
+    @asynccontextmanager
+    async def scope(self,sdk,name):
+        channel=sdk._channel
+        result=await channel._transport.request('begin_scope',app_id=self.app_id,scope_name=name)
+        import asyncio
+        while (await channel._transport.request('scope_status',scope_id=result['id']))['state']!='acquired':await asyncio.sleep(.05)
+        channel.scope=result['id']
+        try:yield
+        finally:
+            channel.scope=None
+            try:await channel._transport.request('end_scope',scope_id=result['id'])
+            except AgenticError:pass  # Kernel cancellation owns cleanup once credentials are revoked.
 
     def state_path(self,key):
         if not re.fullmatch('[0-9a-f]{32}',key):raise AgenticError('app_state','Invalid App state ID')
@@ -59,7 +73,8 @@ def direct_directories(path):
 
 
 class Apps:
-    def __init__(self, root, sdk):
+    def __init__(self, root, sdk, configurations=None):
+        self.configurations=configurations or {}
         self.root, self.sdk = Path(root), sdk
         self.entries = {}
         for folder in direct_directories(self.root / "apps"):
@@ -84,12 +99,14 @@ class Apps:
         manifest, path = self.entries[app_id]
         if set(manifest['parameters'])-set(params) or set(params)-(set(manifest['parameters'])|set(manifest.get('optional_parameters',[]))):
             raise AgenticError("arguments", "App parameters do not match its manifest")
-        context=AppContext(self.root,app_id)
+        context=AppContext(self.root,app_id,self.configurations.get(app_id))
         context.config()
         name='agentic_installed_app_'+app_id
         spec = importlib.util.spec_from_file_location(name,path,submodule_search_locations=[str(path.parent)])
         module = importlib.util.module_from_spec(spec)
         token = _active_app.set(app_id)
+        channel=getattr(self.sdk,"_channel",None)
+        if channel is not None:channel.app_call=app_id
         try:
             sys.modules[name]=module
             spec.loader.exec_module(module)
@@ -100,6 +117,7 @@ class Apps:
             for key in list(sys.modules):
                 if key==name or key.startswith(name+'.'):sys.modules.pop(key,None)
             _active_app.reset(token)
+            if channel is not None:channel.app_call=None
 
 
 def skills(root):

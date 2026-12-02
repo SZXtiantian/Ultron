@@ -1,25 +1,46 @@
-# Scheduling, resources and operation states
+# Scheduling, ACBs and resources
 
-## Scheduling unit
+## Tasks and operations
 
-Each SDK call is one Operation. An App or entire policy is not the smallest unit. One user task can contain multiple operations even though only one user task is active.
+Each accepted script has an ACB containing conversation/request identity, source hash, graph, process, deadlines, state and results. Multiple conversations can own active ACBs. The Kernel owns workers; exiting the client detaches by default.
 
-A direct await waits before continuing. `sdk.submit` allows several Calls to be submitted before `sdk.wait`; dependencies and declared resources determine concurrency.
+AST validation builds a source-mapped structured IR/DAG with guards, order and data dependencies. The Kernel checks node activation and branch decisions. SDK operations inside Apps expand the runtime operation graph. Ordinary await order is preserved; explicit submit/after/wait enables operation concurrency.
 
-## Resource policy
+## Policies
 
-Locks are explicitly declared by services, not inferred by an optimizing scheduler. Most real sensing, feedback, planning and motion calls conservatively share arm/gripper/camera/base resources. Separate arm and gripper interfaces therefore do not imply simultaneous motion. status/model avoid these device locks, system.sleep uses no device resource, and model calls use the llm resource.
+| Setting | Behavior |
+| --- | --- |
+| scheduling="fifo" | Conflicting requests retain arrival order; independent operations may run concurrently |
+| scheduling="fair" | Equal-weight conversation rotation among feasible requests, with aging |
 
-## States
+Worker admission and SDK resource waiting use these policies. Physical operations are not time-sliced. Defaults allow 4 workers, 64 active ACBs and 512 SDK operations per ACB. Resource ownership also has an in-flight lease limit.
+
+## Resources
+
+Services declare resource needs; complete sets are granted atomically. Capacity supports compute/model slots. Physical robot/mock resources remain capacity one. Real robot operations conservatively share arm/gripper/camera/base conflicts. VLA is not yet integrated and must eventually declare separate acquisition, inference and actuation demands.
+
+Trusted Apps may declare resource_scopes and acquire phase leases through AppContext.scope. pick_block uses a phase lease to prevent interleaved tasks from changing its observation/action state. Individual SDK operations remain scheduled and feedback is rechecked.
+
+## Lifecycle and stopping
 
 ```text
-queued → [awaiting_approval] → running → succeeded
-                                  ├── failed
-                                  ├── timed_out
-                                  └── cancelled
-unsuccessful predecessor → blocked
+queued → running → finalizing → succeeded / failed
+queued / running → cancelling → finalizing → cancelled / cleanup_failed
+unfinished at Kernel restart → interrupted; never automatically resumed
 ```
 
-Dependency/resource waiting counts toward operation execution timeout. Approval has a separate 120-second limit and is also bounded by the task deadline. Operations do not automatically retry. Task closure cancels unfinished operations and persists records.
+queue_timeout bounds dependency/worker waiting; task_timeout bounds script execution. Operations have separate deadlines. Stop revokes submissions, terminates workers and Linux process groups, cancels backend work and waits for cleanup. Client model requests use owned transport processes sharing the llm resource with SDK calls. Closing local I/O cannot guarantee upstream billing cancellation.
 
-One failure does not retract independent operations already running. Design dependencies around shared physical state. Priority preemption, real-time guarantees, concurrent users and hardware emergency stop are not implemented.
+Unknown physical completion persistently quarantines resources instead of declaring hardware stopped. General emergency stop, automatic homing and release are not implemented. After physical verification, an operator may run `agentic reset-resource NAME --verified-stopped`; a still-held resource cannot be reset.
+
+## Inspection
+
+```bash
+agentic tasks --json
+agentic task-status ACB_ID --json
+agentic resources --json
+agentic cancel ACB_ID
+agentic stop-conversation CONVERSATION_ID
+```
+
+Sequenced events identify conversations, ACBs and operations. Resume by cursor, or recover from snapshots after an event-window gap. Terminal facts remain on disk after active processes and credentials are reclaimed.

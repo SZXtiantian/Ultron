@@ -1,6 +1,7 @@
 import {parseArgs} from 'node:util';
 import {createInterface} from 'node:readline';
 import {Connection} from './connection/index.js';
+import {Workspace} from './conversation/workspace.js';
 import {Conversation} from './conversation/index.js';
 import {startUI,approvalText,operationLabel} from './ui/index.js';
 
@@ -10,6 +11,7 @@ if(!values.root||!values.python)throw new Error('客户端需要明确的部署�
 const connection=new Connection(values.python,values.root);const conversation=new Conversation(connection);
 try{
  const info=await conversation.initialize();
+ const workspace=new Workspace(connection,conversation);
  if(values.mode){if(!['chat','task'].includes(values.mode))throw new Error('模式必须是 chat 或 task');await conversation.setMode(values.mode as 'chat'|'task');}
  if(values.once!==undefined){
   connection.on('approval',event=>{void connection.request('approve',{operation_id:event.operation.id,allow:false});});
@@ -20,29 +22,37 @@ try{
   if(!result.ok)process.exitCode=1;
   connection.close();
  }else if(!values.plain&&process.stdin.isTTY&&process.stdout.isTTY){
-  await startUI(conversation,connection,info.model);
+  workspace.observe();
+  await startUI(conversation,connection,info.model,undefined,workspace);workspace.close();
  }else{
-  // Plain terminal mode is also the deterministic pipe interface for integration tests.
   const input=createInterface({input:process.stdin,output:process.stdout,terminal:false});
-  let pending:any=null;let chain=Promise.resolve();let closing=false;let inputEnded=false;
-  console.log('Agentic OS：/chat 对话，/task 任务，/clear 清空，/exit 退出。');
-  connection.on('approval',event=>{
-   if(inputEnded){void connection.request('approve',{operation_id:event.operation.id,allow:false});return;}
-   pending=event.operation;console.log(approvalText(pending));
-  });
-  connection.on('operation',event=>{if(pending?.id===event.operation.id&&event.operation.state!=='awaiting_approval')pending=null;
-    if(!values.json)console.log(`[${event.operation.state}] ${operationLabel(event.operation)}`);});
-  input.on('line',text=>{
-   if(pending){const op=pending;pending=null;void connection.request('approve',{operation_id:op.id,allow:text.trim()==='YES'});return;}
-   chain=chain.then(async()=>{
-    if(closing)return;
-    if(text==='/exit'){closing=true;input.close();return;}
-    if(text==='/clear'){await conversation.clear();console.log('上下文已清空。');return;}
-    if(text==='/chat'||text==='/task'){await conversation.setMode(text.slice(1) as 'chat'|'task');console.log(`已切换${text==='/chat'?'对话':'任务'}模式。`);return;}
-    if(text.trim()){const result=await conversation.turn(text);console.log(values.json?JSON.stringify(result):result.reply);}
-   }).catch(e=>{console.error(String(e));process.exitCode=1;});
-  });
-  await new Promise<void>(resolve=>input.on('close',()=>{inputEnded=true;resolve();}));await chain;connection.close();
+  const jobs=new Set<Promise<any>>();let commands=Promise.resolve();let pending:any=null;let detached=false;let ended=false;
+  console.log('Agentic OS：/chat /task /new /sessions /switch ID /stop /tasks /exit');
+  connection.on('approval',event=>{if(ended){void connection.request('approve',{conversation_id:event.conversation_id,acb_id:event.acb_id,operation_id:event.operation.id,allow:false});return;}
+   pending=event;console.log('['+event.conversation_id+'] '+approvalText(event.operation));});
+  connection.on('operation',event=>{if(!values.json)console.log(`[${event.conversation_id??'default'} ${event.operation.state}] ${operationLabel(event.operation)}`);});
+  async function line(text:string){
+   if(detached)return;
+   const c=workspace.current;const command=text.trim();
+   if(pending&&(command==='YES'||command==='NO')){const event=pending;pending=null;await connection.request('approve',{conversation_id:event.conversation_id,acb_id:event.acb_id,operation_id:event.operation.id,allow:command==='YES'});return;}
+   if(command==='/exit'){detached=true;input.close();return;}
+   if(command==='/stop'){await c.stop();return;}
+   if(command==='/clear'){await c.clear();return;}
+   if(command==='/chat'||command==='/task'){await c.setMode(command.slice(1) as 'chat'|'task');return;}
+   if(command==='/new'||command.startsWith('/new ')){await workspace.create(command.slice(5)||'新对话');return;}
+   if(command==='/sessions'){console.log(await workspace.list());return;}
+   if(command.startsWith('/switch ')){await workspace.select(command.slice(8));return;}
+   if(command==='/tasks'){console.log(await c.request('tasks'));return;}
+   if(command.startsWith('/cancel ')){await c.stopTask(command.slice(8));return;}
+   const insertion=command.match(/^\/(parallel|after|replace|interrupt)\s+([\s\S]+)$/);
+   if(!command)return;
+   const job=(insertion?c.insert(insertion[2]!,insertion[1] as any):c.turn(text)).then(result=>console.log(values.json?JSON.stringify(result):'['+c.id+'] '+result.reply));
+   jobs.add(job);void job.catch(e=>{console.error(String(e));process.exitCode=1;}).finally(()=>jobs.delete(job));
+  }
+  input.on('line',text=>{commands=commands.then(()=>line(text)).catch(e=>{console.error(String(e));process.exitCode=1;});});
+  await new Promise<void>(resolve=>input.on('close',()=>{ended=true;resolve();}));
+  await commands;if(!detached)await Promise.allSettled([...jobs]);connection.close();
+
  }
 }catch(error){
  if(values.json)console.log(JSON.stringify({ok:false,error:{code:'client_error',message:String(error)}}));

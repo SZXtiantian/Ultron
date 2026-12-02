@@ -10,56 +10,85 @@ from agentic.protocol.codec import MAX_MESSAGE,encode
 class Gateway:
     def __init__(self,kernel):self.kernel=kernel
 
-    def authenticate(self, payload):
-        supplied = payload.get("token", "")
-        if isinstance(supplied, str) and hmac.compare_digest(supplied, self.kernel.token):
-            return True
-        if (self.kernel.tasks.current and isinstance(supplied, str) and payload.get("task_id") == self.kernel.tasks.current["id"]
-                and hmac.compare_digest(supplied, self.kernel.tasks.current["secret"])):
-            return False
-        raise AgenticError("unauthorized", "Invalid kernel credential")
+    def authenticate(self,payload):
+        supplied=payload.get('token','')
+        if isinstance(supplied,str) and hmac.compare_digest(supplied,self.kernel.token):return True
+        row=self.kernel.tasks.records.get(payload.get('task_id'),{})
+        if (isinstance(supplied,str) and row.get('secret') and
+            hmac.compare_digest(supplied,row['secret']) and
+            hmac.compare_digest(str(payload.get('task_secret','')),row['secret'])):return False
+        raise AgenticError('unauthorized','Invalid or revoked task credential')
 
-    async def dispatch(self, payload):
-        admin = self.authenticate(payload)
-        method = payload.get("method")
-        if method == "health":
-            return {"ready": True, "backend": self.kernel.config.robot.get("backend", "mock"), "pid": os.getpid()}
-        if method == "catalog":
-            return self.kernel.catalog.describe()
-        if method == "shutdown":
-            if not admin:
-                raise AgenticError("unauthorized", "Only the client can stop the kernel")
-            self.kernel.stop_requested.set()
-            return {"stopping": True}
-        if method == "open_task":
-            if not admin:
-                raise AgenticError("unauthorized", "Only the client can open a task")
-            return self.kernel.tasks.open()
-        task_id, task_secret = payload.get("task_id"), payload.get("task_secret", "")
-        if not self.kernel.tasks.current or task_id != self.kernel.tasks.current["id"] or not isinstance(task_secret, str) or not hmac.compare_digest(task_secret, self.kernel.tasks.current["secret"]):
-            raise AgenticError("task_expired", "Task is not active or its credential is invalid")
-        if self.kernel.tasks.closing:
-            raise AgenticError("task_expired", "Task is closing")
-        if time.monotonic() >= self.kernel.tasks.current["deadline"]:
-            await self.kernel.tasks.finish()
-            raise AgenticError("task_expired", "Task deadline exceeded")
-        if method == "close_task":
-            operations = await self.kernel.tasks.finish()
-            return {"closed": True, "operations": operations}
-        if method == "submit":
-            return {"id": self.kernel.scheduler.submit(task_id, payload.get("capability"), payload.get("params", {}),
-                                                 after=payload.get("after", []), timeout=payload.get("timeout"))}
-        if method == "approve":
-            if not admin:
-                raise AgenticError("unauthorized", "Only the operator client can approve movement")
-            self.kernel.scheduler.approve(task_id, payload.get("id"), payload.get("allow"))
-            return {"recorded": True}
-        if method == "operation":
-            return self.kernel.scheduler.get(task_id, payload.get("id"))
-        if method == "operations":
-            return [op.to_dict() for op in self.kernel.scheduler.operations.values() if op.task_id == task_id]
-        raise AgenticError("method", "Unknown RPC method")
-
+    async def dispatch(self,payload):
+        admin=self.authenticate(payload);method=payload.get('method');tasks=self.kernel.tasks
+        if method=='health':return {'ready':True,'protocol_version':2,'backend':self.kernel.config.robot.get('backend','mock'),
+                                    'pid':os.getpid(),'active_tasks':len(tasks.active()),'active_models':sum(r['state'] in ('queued','running') for r in self.kernel.models.requests.values())}
+        if method=='catalog':return self.kernel.catalog.describe()
+        if method in {'shutdown','open_task','submit_task','tasks','task_status','cancel_task','stop_conversation','events','resources','approve_operation','model_start','model_status','model_cancel','reset_resource','conversation_epoch'}:
+            if not admin:raise AgenticError('unauthorized','Administrative client operation required')
+            if method=='conversation_epoch':return {'epoch':tasks.epoch_for(payload.get('conversation_id'))}
+            if method=='model_start' and payload.get('conversation_epoch') is not None and payload['conversation_epoch']!=tasks.epoch_for(payload.get('conversation_id')):raise AgenticError('cancelled','Stale conversation generation')
+            if method=='model_start':return self.kernel.models.start(payload.get('messages'),payload.get('conversation_id','cli'),payload.get('stream',False),payload.get('json_mode',False))
+            if method=='model_status':return self.kernel.models.get(payload.get('model_id'),payload.get('after',0))
+            if method=='model_cancel':return self.kernel.models.cancel(payload.get('model_id'))
+            if method=='shutdown':
+                if tasks.active() or self.kernel.scheduler.resources.held or any(r['state'] in ('queued','running') for r in self.kernel.models.requests.values()):raise AgenticError('busy','Stop active tasks and wait for cleanup before shutting down')
+                self.kernel.stop_requested.set();return {'stopping':True}
+            if method=='approve_operation':
+                row=tasks.load(payload.get('acb_id'))
+                if row['state']!='running':raise AgenticError('task_expired','Task stopped')
+                self.kernel.scheduler.approve(row['id'],payload.get('id'),payload.get('allow'));return {'recorded':True}
+            if method=='open_task':
+                if self.kernel.scheduler.resources.held or any(not r['job'].done() for r in self.kernel.models.requests.values()):raise AgenticError('busy','Backends or models are still active')
+                return tasks.open()
+            if method=='submit_task':
+                return tasks.submit(payload.get('source'),conversation_id=payload.get('conversation_id','cli'),
+                    request_id=payload.get('request_id'),request=payload.get('request'),plan_only=payload.get('plan_only',False),
+                    after=payload.get('after'),replace=payload.get('replace'),conversation_epoch=payload.get('conversation_epoch'))
+            if method=='tasks':return [{k:v for k,v in tasks.view(r).items() if k not in ('graph','operation_graph')} for r in tasks.records.values() if payload.get('conversation_id') in (None,r['conversation_id'])]
+            if method=='task_status':return tasks.report(payload.get('acb_id'))
+            if method=='cancel_task':return tasks.cancel(payload.get('acb_id'))
+            if method=='stop_conversation':
+                result=tasks.stop_conversation(payload.get('conversation_id'))
+                result['model_cleanup_complete']=await self.kernel.models.stop_conversation(payload.get('conversation_id'))
+                return result
+            if method=='events' and payload.get('latest'):return {'events':[],'cursor':tasks.sequence,'reset_required':False}
+            if method=='events':return tasks.read_events(payload.get('after',0),payload.get('conversation_id'))
+            if method=='reset_resource':
+                name=payload.get('name');resource=self.kernel.scheduler.resources
+                if payload.get('acknowledgement')!='VERIFIED_STOPPED':raise AgenticError('verification_required','Explicit operator verification is required')
+                if resource.held.get(name):raise AgenticError('busy','Backend still holds this resource')
+                if name not in resource.quarantined:raise AgenticError('not_found','Resource is not quarantined')
+                del resource.quarantined[name]
+                if resource.on_change:resource.on_change()
+                return {'released':name,'operator_verified':True}
+            if method=='resources':return self.kernel.scheduler.resources.snapshot()
+        if method=='close_task' and admin and tasks.maintenance:
+            return {'closed':True,'operations':await tasks.finish_maintenance()}
+        task_id=payload.get('task_id');row=tasks.records.get(task_id)
+        if not row or (admin and not hmac.compare_digest(str(payload.get('task_secret','')),row.get('secret','!'))):
+            raise AgenticError('task_expired','Task is unavailable or credential is invalid')
+        if row['state']!='running':raise AgenticError('task_expired','Task is not running; new submissions are revoked')
+        if method=='begin_scope':return await tasks.begin_scope(task_id,payload.get('app_id'),payload.get('scope_name'))
+        if method=='scope_status':return tasks.scope_status(task_id,payload.get('scope_id'))
+        if method=='end_scope':await tasks.end_scope(task_id,payload.get('scope_id'));return {'released':True}
+        if method=='trace':tasks.trace(task_id,payload.get('node_id'),payload.get('state'),payload.get('value'));return {'recorded':True}
+        if method=='submit':
+            node=payload.get('source_node')
+            if node is not None and not any(n['id']==node and n['state']=='running' for n in row['graph']['nodes']):raise AgenticError('graph_state','SDK call does not belong to an active source node')
+            scope=payload.get('scope')
+            if scope is not None and tasks.scopes.get(scope,{}).get('task_id')!=task_id:raise AgenticError('resources','Invalid resource scope')
+            if scope is not None:
+                required={name for name in self.kernel.catalog.get(payload.get('capability')).resources if name.startswith(('robot.','mock.'))}
+                if not required.issubset(self.kernel.scheduler.resources.scopes.get(scope,frozenset())):raise AgenticError('resource_scope','Phase must reserve every device needed by its SDK calls')
+            return {'id':self.kernel.scheduler.submit(task_id,payload.get('capability'),payload.get('params',{}),
+                after=payload.get('after',[]),timeout=payload.get('timeout'),source_node=node,app_call=payload.get('app_call'),scope=scope)}
+        if method=='approve':
+            if not admin:raise AgenticError('unauthorized','Only the client may approve motion')
+            self.kernel.scheduler.approve(task_id,payload.get('id'),payload.get('allow'));return {'recorded':True}
+        if method=='operation':return self.kernel.scheduler.get(task_id,payload.get('id'))
+        if method=='operations':return [op.to_dict() for op in self.kernel.scheduler.operations.values() if op.task_id==task_id]
+        raise AgenticError('method','Unknown RPC method')
 
     async def handle(self, reader, writer):
         try:

@@ -1,11 +1,19 @@
 [client]
 default_mode = "chat"
-context_chars = 24000 # Character budget for conversation history, not an exact model token limit.
+context_chars = 96000 # Character budget for conversation history, not an exact model token limit.
+
+context_tokens = 64000 # Set to the actual provider context window; estimates are conservative.
+output_tokens = 8192
 
 [kernel]
 port = 0
 call_timeout = 30
-task_timeout = 120
+task_timeout = 300
+scheduling = "fifo" # fifo or fair; physical operations are not time-sliced.
+max_workers = 4
+max_tasks = 64
+queue_timeout = 300
+cleanup_timeout = 8
 
 [robot]
 backend = "mock"

@@ -15,11 +15,11 @@ export const markdownTheme:MarkdownTheme={heading:s=>paint.bold(paint.text(s)),l
 const safe=(s:string)=>stripTerminalSequences(s);
 
 export class Header implements Component {
- mode='chat';model='';busy=false;frame=0;
+ mode='chat';model='';busy=false;frame=0;conversation='默认对话';
  invalidate(){}
  render(width:number){
   const mode=this.mode==='task'?paint.amber(' 任务模式 '):paint.cyan(' 对话模式 ');
-  const left=paint.bold(paint.text('  Agentic OS'))+paint.line('  /  ')+mode;
+  const left=paint.bold(paint.text('  Agentic OS'))+paint.line('  /  ')+mode+(width>=100?paint.muted(' · '+safe(this.conversation)):'');
   const indicator=this.busy?paint.amber(['◐','◓','◑','◒'][this.frame%4]+' 处理中'):paint.green('● 就绪');
   const right=(width>=68?paint.muted(safe(this.model||'未配置模型'))+'  '+paint.line('·')+'  ':'')+indicator+'  ';
   const gap=Math.max(1,width-visibleWidth(left)-visibleWidth(right));
@@ -31,7 +31,7 @@ export class Footer implements Component {
  pending=false;busy=false;history=0;
  invalidate(){}
  render(width:number){
-  const help=this.pending?paint.amber('  输入 YES 批准本次动作，其他输入拒绝'):
+  const help=this.pending?paint.amber('  输入 YES 批准，NO 拒绝；/stop 停止对话'):
    paint.muted(width>=82?'  Enter 发送   Shift+Enter 换行   Ctrl+T 切换模式   Ctrl+O 步骤   /help':width>=60?'  Enter 发送 · Shift+Enter 换行 · /help 帮助':'  Enter 发送 · /help 帮助');
   const right=width>=100?paint.muted(`历史 ${this.history}%  `):'';
   return [truncateToWidth(help+' '.repeat(Math.max(0,width-visibleWidth(help)-visibleWidth(right)))+right,width)];

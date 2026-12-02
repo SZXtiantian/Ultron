@@ -14,12 +14,13 @@ class Capability:
     validate: Callable[[dict], dict]
     motion: bool = False
     simulated: bool = False
+    cancellation: str = "drain"
     approval_summary: Callable[[dict], dict] | None = None
 
     def describe(self):
         contract=CONTRACTS.get(self.name)
         return {"name": self.name, "description": contract.description if contract else self.description,
-                "resources": self.resources, "motion": self.motion, "simulated": self.simulated,
+                "resources": self.resources, "motion": self.motion, "simulated": self.simulated, "cancellation": self.cancellation,
                 **(contract.describe() if contract else {})}
 
     def validate_result(self,value):
@@ -34,7 +35,8 @@ class Capability:
 def builtin(name, resources, handler, *, simulated=False, approval_summary=None):
     contract=CONTRACTS[name]
     return Capability(name,contract.description,resources,handler,contract.inputs,
-                      motion=contract.effect=='motion' and not simulated,simulated=simulated,approval_summary=approval_summary)
+                      motion=contract.effect=='motion' and not simulated,simulated=simulated,approval_summary=approval_summary,
+                      cancellation='unknown_after_dispatch' if contract.effect=='motion' and not simulated else 'cooperative' if name in ('system.sleep','system.info') or simulated else 'drain')
 
 
 class Catalog:

@@ -9,7 +9,7 @@ The Kernel receives, schedules and records SDK operations. Natural-language conv
 | `server.py` | Process entry, exclusive root ownership and endpoint file |
 | `gateway.py` | Loopback RPC, authentication and task/operation routing |
 | `catalog.py` | Register contracts, resource requirements and handlers |
-| `tasks.py` | One active task, total deadline, closure and persistence |
+| `tasks.py` | ACBs, multi-task admission, deadlines, cancellation and persistence |
 | `scheduler.py` | Dependencies, confirmation, resources, timeouts and results |
 | `resources.py` | Named resource mutexes |
 | `permissions.py` | Motion admission and operator decisions |

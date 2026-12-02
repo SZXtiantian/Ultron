@@ -31,7 +31,7 @@ class Operation(Generic[T]):
         self._result=None;self._complete=False
 
 class Channel:
-    def __init__(self,transport):self._transport=transport
+    def __init__(self,transport):self._transport=transport;self.source_node=None;self.app_call=None;self.scope=None
     async def submit(self,call:Call[T],*,after=(),timeout=None)->Operation[T]:
         if not isinstance(call,Call) or call._channel is not self:
             raise AgenticError('arguments','submit requires an SDK call from this SDK instance')
@@ -44,7 +44,7 @@ class Channel:
             raise AgenticError('arguments','Invalid operation timeout')
         call._used=True
         value=await self._transport.request('submit',capability=call._method.contract.name,
-            params=call._params,after=[op.id for op in after],timeout=duration)
+            params=call._params,after=[op.id for op in after],timeout=duration,source_node=self.source_node,app_call=self.app_call,scope=self.scope)
         return Operation(self,value['id'],call._method)
     async def wait(self,operation:Operation[T])->T:
         if not isinstance(operation,Operation) or operation._channel is not self:

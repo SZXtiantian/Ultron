@@ -46,3 +46,6 @@ maximum = 10
 type = "number"
 minimum = 0.2
 maximum = 10
+
+[resource_scopes]
+execution = ["robot.arm", "robot.gripper", "robot.camera", "robot.base"]

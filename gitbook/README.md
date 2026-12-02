@@ -9,6 +9,6 @@
 
 [安装](zh/getting-started/installation.md) → [快速开始](zh/getting-started/quickstart.md) → [整体架构](zh/agentic-runtime/architecture.md) → [SDK](zh/sdk/overview.md) / [App 开发](zh/agentic-app/develop-agent-apps.md)
 
-当前文档对应 `0.2.0.dev1`，SDK 契约版本 `4`。公共领域为 `sdk.robot`、`sdk.system`、`sdk.llm`。原型的 `AgentContext/ctx.*` 与旧模块说明已更新为现有实现，不提供旧版本兼容层。
+当前文档对应 `0.3.0.dev1`，SDK 契约版本 `4`。公共领域为 `sdk.robot`、`sdk.system`、`sdk.llm`。原型的 `AgentContext/ctx.*` 与旧模块说明已更新为现有实现，不提供旧版本兼容层。
 
 默认 mock 后端无需 ROS；真实设备接入需要显式环境及硬件配置。当前版本仍在开发，详见[权限与执行边界](zh/agentic-runtime/permissions-safety-audit.md)。

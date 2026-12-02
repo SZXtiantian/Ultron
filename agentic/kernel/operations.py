@@ -12,6 +12,9 @@ class Operation:
     capability: str
     dependencies: list[str]
     state: str = "queued"
+    source_node: str | None = None
+    app_call: str | None = None
+    waiting_reason: str | None = None
     result: Any = None
     error: dict | None = None
     created_at: float = field(default_factory=time.time)

@@ -23,7 +23,7 @@ flowchart TD
 | 执行层 | 脚本语法校验、独立任务进程、App 加载、TUI 私有管道 | `agentic/execution/` |
 | SDK | 类型化领域方法、请求/结果、调用句柄、契约 | `agentic/sdk/` |
 | 协议 | 内部 JSON 编解码、本机认证 RPC | `agentic/protocol/` |
-| Kernel | 能力登记、单任务生命周期、调用级调度、资源、许可、事件 | `agentic/kernel/` |
+| Kernel | 能力登记、多任务生命周期、调用级调度、资源、许可、事件 | `agentic/kernel/` |
 | 领域服务 | 将已调度调用交给后端，不递归调用公共 SDK | `agentic/kernel/services/` |
 | 适配器 | ROS、模拟设备和模型供应商差异 | `agentic/adapters/` |
 | App | 开发者编写的组合业务，可调用 SDK，不嵌套 App | `apps/` |

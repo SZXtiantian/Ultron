@@ -2,6 +2,7 @@ import {Box,Container,Editor,ProcessTerminal,ScrollView,TuiAltScreen,VStack,matc
  type Terminal} from '@earendil-works/pi-tui';
 import {Header,Footer,MessageBlock,TaskProgress,Welcome,editorTheme,paint} from './components.js';
 import type {Conversation} from '../conversation/index.js';
+import type {Workspace} from '../conversation/workspace.js';
 import type {Connection} from '../connection/index.js';
 
 const names:Record<string,string>={
@@ -24,13 +25,13 @@ export function approvalText(op:any){
  if(a.parameters&&Object.keys(a.parameters).length)lines.push('调用参数：'+JSON.stringify(a.parameters));
  if(a.duration_s!==undefined)lines.push(`持续时间：${a.duration_s} 秒`);
  if(a.note)lines.push(a.note);
- lines.push('','输入 YES 仅批准本次动作；其他输入拒绝。');return lines.join('\n');
+ lines.push('','输入 YES 仅批准本次动作，NO 拒绝；/stop 停止本对话。');return lines.join('\n');
 }
 
 class Composer extends Editor {
  mode='chat';pending=false;
  protected renderTopBorder(width:number,hiddenLineCount:number){
-  const label=(this.pending?' 动作确认 · YES 执行 / 其他输入拒绝 ':this.mode==='task'?' 任务输入 ':' 对话输入 ')+(hiddenLineCount?` ↑${hiddenLineCount} `:'');
+  const label=(this.pending?' 动作确认 · YES 执行 / NO 拒绝 ':this.mode==='task'?' 任务输入 ':' 对话输入 ')+(hiddenLineCount?` ↑${hiddenLineCount} `:'');
   const accent=this.pending||this.mode==='task'?paint.amber:paint.cyan;
   const title=truncateToWidth('─'+label,width,'');
   return accent(title)+paint.line('─'.repeat(Math.max(0,width-visibleWidth(title))));
@@ -38,7 +39,7 @@ class Composer extends Editor {
  protected renderBottomBorder(width:number,hiddenLineCount:number){return paint.line('─'.repeat(Math.max(0,width)));}
 }
 
-export async function startUI(conversation:Conversation,connection:Connection,model:string,terminal:Terminal=new ProcessTerminal()){
+export async function startUI(conversation:Conversation,connection:Connection,model:string,terminal:Terminal=new ProcessTerminal(),workspace?:Workspace){
  const tui=new TuiAltScreen(terminal,true);
  const transcript=new Container();const header=new Header();const footer=new Footer();
  header.model=model;
@@ -50,7 +51,7 @@ export async function startUI(conversation:Conversation,connection:Connection,mo
  let pending:any=null;let stream:MessageBlock|undefined;let streamText='';let card:TaskProgress|undefined;let lastCard:TaskProgress|undefined;
  let welcome:Welcome|undefined=new Welcome();transcript.addChild(welcome);
  function status(){
-  header.mode=conversation.mode;header.busy=conversation.busy;editor.mode=conversation.mode;editor.pending=Boolean(pending);
+  header.conversation=conversation.title;header.mode=conversation.mode;header.busy=conversation.busy;editor.mode=conversation.mode;editor.pending=Boolean(pending);
   footer.pending=Boolean(pending);footer.busy=conversation.busy;
   footer.history=Math.min(100,Math.round((conversation.context.summary.length+conversation.context.messages.reduce((n,m)=>n+m.content.length,0))/conversation.context.budget*100));
   tui.requestRender();
@@ -65,30 +66,65 @@ export async function startUI(conversation:Conversation,connection:Connection,mo
   if(!card){card=new TaskProgress();lastCard=card;transcript.addChild(card);}
   card.update(value);tui.requestRender();
  }
- conversation.on('mode',status);
- conversation.on('busy',(busy:boolean)=>{if(!busy&&card)card.finish();status();});
- conversation.on('notice',(s:string)=>message('notice',s));
- conversation.on('step',step);
- conversation.on('record',(report:any)=>{if(card&&!report.ok)card.failed=true;});
- conversation.on('answer',(text:string)=>{
-  if(stream){stream.setText(text);tui.requestRender();}
-  else stream=message('assistant',text);
+ const cards=new Map<string,TaskProgress>();const streams=new Map<string,{block:MessageBlock;text:string}>();
+ const pendingByConversation=new Map<string,any[]>();const attached=new Set<Conversation>();
+ function attach(owner:Conversation){
+  if(attached.has(owner))return;attached.add(owner);
+  owner.on('mode',()=>{if(owner===conversation)status();});
+  owner.on('busy',()=>{if(owner===conversation)status();});
+  owner.on('notice',(text:string)=>{if(owner===conversation)message('notice',text);});
+  owner.on('step',(value:any)=>{
+   if(owner!==conversation)return;
+   const key=value.turn_id??owner.id;
+   let progress=cards.get(key);
+   if(!progress){progress=new TaskProgress();cards.set(key,progress);transcript.addChild(progress);}
+   progress.update(value);card=progress;lastCard=progress;tui.requestRender();
+  });
+  owner.on('record',(report:any,meta:any)=>{if(owner===conversation&&!report.ok){const progress=cards.get(meta?.turn_id);if(progress)progress.failed=true;}});
+  owner.on('turn_finished',(meta:any)=>{if(owner===conversation){cards.get(meta.turn_id)?.finish();status();}});
+  owner.on('answer',(text:string,meta:any)=>{
+   if(owner!==conversation)return;
+   const key=meta?.turn_id??owner.id;const active=streams.get(key);
+   if(active)active.block.setText(text);else streams.set(key,{block:message('assistant',text),text});tui.requestRender();
+  });
+ }
+ attach(conversation);
+ workspace?.on('selected',(selected:Conversation)=>{
+  conversation=selected;attach(selected);transcript.clear();cards.clear();streams.clear();welcome=undefined;
+  for(const item of selected.context.messages)message(item.role==='user'?'user':'assistant',item.content);
+  message('notice','当前对话：'+selected.title+' · '+selected.id+'。其他对话任务继续在 Kernel 运行。');
+  pending=(pendingByConversation.get(selected.id)??[])[0]??null;
+  if(pending)message('approval',approvalText(pending));
+  status();
  });
  connection.on('delta',(event:any)=>{
-  if(!stream)stream=message('assistant','');
-  streamText+=event.text;stream.setText(streamText);tui.requestRender();
+  if(event.conversation_id&&event.conversation_id!==conversation.id)return;
+  if(event.turn_id&&![...conversation.active.values()].some(r=>r.turnId===event.turn_id&&!r.cancelled))return;
+  const key=event.turn_id??conversation.id;let active=streams.get(key);
+  if(!active){active={block:message('assistant',''),text:''};streams.set(key,active);}
+  active.text+=event.text;active.block.setText(active.text);tui.requestRender();
  });
  connection.on('operation',(event:any)=>{
-  const op=event.operation;
-  if(pending?.id===op.id&&op.state!=='awaiting_approval'){pending=null;status();}
-  step({id:op.id,name:operationLabel(op)+(op.error?'：'+op.error.message:''),state:op.state});
+  const owner=event.conversation_id??conversation.id;const op=event.operation;
+  const waiting=(pendingByConversation.get(owner)??[]).filter(p=>p.id!==op.id||op.state==='awaiting_approval');pendingByConversation.set(owner,waiting);
+  if(owner!==conversation.id)return;
+  if(pending?.id===op.id&&op.state!=='awaiting_approval'){pending=waiting[0]??null;status();}
+  const key=event.turn_id??conversation.id;let progress=cards.get(key);
+  if(!progress){progress=new TaskProgress();cards.set(key,progress);transcript.addChild(progress);}
+  progress.update({id:op.id,name:operationLabel(op)+(op.error?'：'+op.error.message:''),state:op.state});lastCard=progress;tui.requestRender();
  });
- connection.on('approval',(event:any)=>{pending=event.operation;message('approval',approvalText(pending));status();});
+ connection.on('approval',(event:any)=>{
+  const owner=event.conversation_id??conversation.id;const op={...event.operation,acb_id:event.acb_id,conversation_id:owner};
+  const waiting=pendingByConversation.get(owner)??[];
+  if(!waiting.some(p=>p.id===op.id))waiting.push(op);pendingByConversation.set(owner,waiting);
+  if(owner!==conversation.id)return;
+  pending=waiting[0];message('approval',approvalText(op));status();
+ });
  connection.on('diagnostic',(s:string)=>message('notice',s));
  let ticker:ReturnType<typeof setInterval>|undefined;
  const done=new Promise<void>(resolve=>{
   function exit(){
-   if(conversation.busy){message('notice','请求仍在处理，请等待结束。关闭客户端不代表硬件停止。');return;}
+   if(conversation.busy)message('notice','已脱离客户端；任务仍由 Kernel 持有，可重新连接查看。');
    if(ticker)clearInterval(ticker);tui.stop();connection.close();resolve();
   }
   function toggleMode(){if(!conversation.busy)void conversation.setMode(conversation.mode==='chat'?'task':'chat').catch(e=>message('error',String(e)));}
@@ -97,18 +133,17 @@ export async function startUI(conversation:Conversation,connection:Connection,mo
    // Consume repeats/releases only for our action shortcuts; text/navigation keep repeat behavior.
    if((isKeyRelease(data)||isKeyRepeat(data))&&
       (matchesKey(data,'ctrl+c')||matchesKey(data,'ctrl+t')||matchesKey(data,'ctrl+o')))return {consume:true};
-   if(matchesKey(data,'ctrl+c')){exit();return {consume:true};}
+   if(matchesKey(data,'ctrl+c')){void conversation.stop().catch(e=>message('error',String(e)));return {consume:true};}
    if(matchesKey(data,'ctrl+t')){toggleMode();return {consume:true};}
    if(matchesKey(data,'ctrl+o')){if(lastCard){lastCard.expanded=!lastCard.expanded;tui.requestRender();}return {consume:true};}
    return undefined;
   });
   editor.onSubmit=text=>{
    const command=text.trim();if(!command)return;
-   if(pending){
-    const op=pending;pending=null;editor.setText('');status();
-    void connection.request('approve',{operation_id:op.id,allow:command==='YES'}).catch(e=>message('error',String(e)));return;
+   if(pending&&(command==='YES'||command==='NO')){
+    const op=pending;const waiting=(pendingByConversation.get(conversation.id)??[]).filter(p=>p.id!==op.id);pendingByConversation.set(conversation.id,waiting);pending=waiting[0]??null;editor.setText('');status();
+    void connection.request('approve',{conversation_id:conversation.id,acb_id:op.acb_id,operation_id:op.id,allow:command==='YES'}).catch(e=>message('error',String(e)));return;
    }
-   if(conversation.busy){message('notice','当前请求尚未完成，输入内容已保留。');return;}
    editor.addToHistory(text);editor.setText('');
    if(command==='/exit'){exit();return;}
    if(command==='/chat'||command==='/task'){
@@ -120,9 +155,23 @@ export async function startUI(conversation:Conversation,connection:Connection,mo
      welcome=new Welcome();transcript.addChild(welcome);status();
     }).catch(e=>message('error',String(e)));return;
    }
-   if(command==='/help'){
-    message('notice','**模式**  /chat 对话，/task 任务，Ctrl+T 快速切换\n\n**输入**  Enter 发送，Shift+Enter 换行，支持多行粘贴\n\n**查看**  鼠标滚轮翻阅，Ctrl+O 展开或收起最近任务步骤\n\n**清空**  /clear 同时清空显示和上下文，任务记录与照片保留\n\n**退出**  /exit 或 Ctrl+C（请求结束后）');return;
+   if(command==='/stop'){void conversation.stop().catch(e=>message('error',String(e)));return;}
+   if(command.startsWith('/cancel ')){void conversation.stopTask(command.slice(8).trim()).catch(e=>message('error',String(e)));return;}
+   if(command==='/new'||command.startsWith('/new ')){
+    if(!workspace){message('notice','当前入口不支持工作区切换。');return;}
+    void workspace.create(command.slice(5).trim()||'新对话').catch(e=>message('error',String(e)));return;
    }
+   if(command==='/sessions'){void workspace?.list().then(rows=>message('notice',rows.map((r:any)=>r.id+' · '+r.title).join('\n')));return;}
+   if(command.startsWith('/switch ')){void workspace?.select(command.slice(8).trim()).catch(e=>message('error',String(e)));return;}
+   if(command.startsWith('/status ')){void conversation.request('task_status',{acb_id:command.slice(8).trim()}).then(row=>message('notice',JSON.stringify(row.report??row.acb,null,2).slice(0,12000))).catch(e=>message('error',String(e)));return;}
+   if(command==='/tasks'){
+    void conversation.request('tasks').then(rows=>message('notice',rows.map((r:any)=>r.id+' · '+r.state+' · '+(r.waiting_reason??'')).join('\n')||'暂无任务。'));return;
+   }
+   if(command==='/help'){
+    message('notice','/chat 对话 · /task 任务 · /new 名称 新对话 · /sessions 列表 · /switch ID 切换\n\n/stop 或 Ctrl+C 停止当前对话 · /cancel ACB_ID 停止任务 · /tasks 查看任务 · /exit 脱离客户端\n\n运行中输入默认补充规划或追加任务；/parallel 内容 独立任务 · /after 内容 后续任务 · /replace 内容 替换排队任务 · /interrupt 内容 停止后执行\n\n/clear 清空当前上下文 · Ctrl+O 步骤 · Ctrl+T 模式');return;
+   }
+   const insertion=command.match(/^\/(parallel|after|replace|interrupt)\s+([\s\S]+)$/);
+   if(insertion){message('user',insertion[2]!);void conversation.insert(insertion[2]!,insertion[1] as any).catch(e=>message('error',String(e)));return;}
    if(command.startsWith('/')){message('notice','未识别该命令，输入 /help 查看操作方式。');return;}
    card=undefined;stream=undefined;streamText='';message('user',text);scroll.scrollToEnd();
    void conversation.turn(text).catch(e=>message('error',String(e)));

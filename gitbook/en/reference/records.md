@@ -4,7 +4,7 @@
 
 | Path relative to deployment | Content |
 | --- | --- |
-| `var/context/current.json` | Current summary and user/assistant messages |
+| `var/conversations/<id>/context.json` | Current summary and user/assistant messages |
 | `var/tasks/<draft_id>/model.txt` | Raw planning text from the conversational client |
 | `var/tasks/<draft_id>/model.json` | Model, finish reason, usage, character counts and JSON-mode metadata |
 | `var/tasks/<draft_id>/policy.py` | Candidate policy |
@@ -28,3 +28,7 @@ The client sends the current request and a compact report containing `ok`, `mode
 The model explains completion, failure, skipped work, simulation and uncertainty relevant to the current goal. Grasp-specific verification does not belong in an ordinary move/photo summary. A model summary is not a fresh device measurement.
 
 `/clear` removes conversation context, not task records or artifacts. Records may contain requests and device data; review them before sharing. Credentials should never be written into these records.
+
+## ACBs and events
+
+var/tasks/<acb_id>/acb.json stores state, process ID, the static graph and runtime operation graph; configurations.json snapshots App settings at submission. var/log/tasks.jsonl is the sequenced event journal. var/data/resource_faults.json persists quarantine across restarts. Each conversation has meta.json, mode.txt and context.json.

@@ -69,8 +69,11 @@ def read_manifest(root,app_id):
     path=checked_path(root,root/'apps'/app_id/'app.toml')
     value=read_toml(path,'app_manifest')
     required={'id','description','parameters'}
-    if not required<=value.keys() or set(value)-required-{'optional_parameters','config','config_schema'} or value['id']!=app_id:
+    if not required<=value.keys() or set(value)-required-{'optional_parameters','config','config_schema','resource_scopes'} or value['id']!=app_id:
         raise AgenticError('app_manifest','Invalid App identity or unsupported manifest field')
+    scopes=value.get('resource_scopes',{})
+    if not isinstance(scopes,dict) or any(not isinstance(v,list) or not v or any(not isinstance(n,str) or not n.startswith(('robot.','mock.')) for n in v) for v in scopes.values()):
+        raise AgenticError('app_manifest','Invalid App resource scopes')
     parameters=value['parameters'];optional=value.get('optional_parameters',[])
     if (not isinstance(value['description'],str) or not isinstance(parameters,list) or not isinstance(optional,list) or
             any(not isinstance(v,str) or not v.isidentifier() or v.startswith('_') for v in parameters+optional) or

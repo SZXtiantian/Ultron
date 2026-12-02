@@ -52,3 +52,7 @@ agentic app-config pick_block --json
 The result includes effective `values`, per-field `sources` (app/user), default/override paths and override-file presence. The query starts no Kernel and imports no App.
 
 The model's App catalog contains only identity, description and task argument lists. Persistent configuration and its Schema stay outside that catalog so settings are not confused with task arguments.
+
+## Phase resource leases
+
+Trusted Apps can declare [resource_scopes] with lists of robot.* or mock.* resources, and use async with context.scope(sdk, "execution") around a consistency-sensitive phase. Kernel policies admit and reclaim leases. Nested scopes are rejected; Apps cannot release while SDK operations remain active. pick_block reserves arm/gripper/camera/base for its actuation phase.

@@ -69,9 +69,24 @@ agentic
 - `/chat`：自然语言交流，读取接口资料但不执行任务。
 - `/task`：模型规划并执行任务，展示步骤，根据执行记录回复。
 - `/clear`：清空当前上下文和显示；任务记录与产物保留。
-- `/exit`：退出；上下文保存在 `var/context/current.json`，下次可载入。
+- `/exit`：退出；上下文保存在 `var/conversations/<id>/context.json`，下次可载入。
 
-Enter 发送，Shift+Enter 换行，Ctrl+T 切换模式，Ctrl+O 展开步骤。上下文超出字符预算后压缩较早历史；压缩不会恢复或继续机器人动作。更多见[客户端说明](gitbook/zh/client/overview.md)。
+Enter 发送，Shift+Enter 换行，Ctrl+T 切换模式，Ctrl+O 展开步骤。Ctrl+C 或 `/stop` 停止当前对话，`/exit` 脱离但保留 Kernel 后台任务。上下文超出字符预算后压缩较早历史；压缩不会恢复或继续机器人动作。更多见[客户端说明](gitbook/zh/client/overview.md)。
+
+## 多对话与任务调度
+
+`/new 名称` 创建对话，`/sessions` 列表，`/switch ID` 切换。规划中补充输入会撤销旧草稿；执行中新输入默认追加，前序成功后重新规划。`/parallel 内容` 提交独立任务，`/replace 内容` 原子替换排队任务，`/interrupt 内容` 停止后再执行。
+
+每份脚本对应 Kernel 管理的 ACB 和 worker，AST 编译为带条件与依赖的图，App 的 SDK 操作运行时扩展。默认 FIFO，也可配置 fair 按对话公平轮转；独立资源可以并行，冲突资源成组互斥。未知物理停止状态会持久隔离资源，不会因取消 Python 调用便宣称硬件已停止。
+
+```bash
+agentic tasks --json
+agentic task-status ACB_ID --json
+agentic resources --json
+agentic cancel ACB_ID
+```
+
+[调度与停止](gitbook/zh/kernel-modules/scheduler.md) · [多对话客户端](gitbook/zh/client/overview.md)
 
 ## 从一句话到脚本
 

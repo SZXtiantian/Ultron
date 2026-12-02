@@ -3,7 +3,7 @@ import asyncio
 import json
 import sys
 from agentic.execution.apps import Apps
-from agentic.execution.policy import execute
+from agentic.execution.compiler import execute
 from agentic.sdk.errors import AgenticError
 from agentic.protocol.codec import encode
 from agentic.sdk.client import SDK
@@ -12,7 +12,7 @@ from agentic.protocol.transport import Transport
 
 async def run(payload):
     sdk = SDK(Transport(payload["endpoint"], payload["task"]))
-    return await execute(payload["script"], sdk, Apps(payload["root"], sdk))
+    return await execute(payload["script"], sdk, Apps(payload["root"], sdk, configurations=payload.get("configurations")))
 
 
 def main():
@@ -29,8 +29,13 @@ def main():
             raise AgenticError("result_size", "Task result is too large")
     except AgenticError as error:
         output = encode({"ok": False, "error": error.to_dict()})
-    except Exception:
-        output = encode({"ok": False, "error": {"code": "policy_execution", "message": "Task script failed"}})
+    except Exception as error:
+        import traceback
+        frames=traceback.extract_tb(error.__traceback__)
+        line=next((frame.lineno for frame in reversed(frames) if frame.filename=='<task-policy>'),None)
+        output=encode({'ok':False,'error':{'code':'policy_execution',
+            'message':'Task script failed'+(' at line '+str(line) if line else '')+' ('+type(error).__name__+')',
+            'details':{'stage':'policy_execution','exception_type':type(error).__name__,'source_line':line}}})
     sys.stdout.buffer.write(output)
 
 

@@ -37,6 +37,12 @@ def parser():
     kernel = commands.add_parser("kernel")
     kernel.add_argument("action", choices=("start", "stop"))
     commands.add_parser("catalog")
+    commands.add_parser('tasks',help='List ACBs')
+    commands.add_parser('resources',help='Inspect resource leases and quarantine')
+    inspect_task=commands.add_parser('task-status');inspect_task.add_argument('acb_id')
+    cancel_task=commands.add_parser('cancel');cancel_task.add_argument('acb_id')
+    stop_session=commands.add_parser('stop-conversation');stop_session.add_argument('conversation_id')
+    reset_resource=commands.add_parser('reset-resource');reset_resource.add_argument('name');reset_resource.add_argument('--verified-stopped',action='store_true')
     call = commands.add_parser("call", help="Call a kernel SDK capability directly, without an LLM or App")
     call.add_argument("capability")
     call.add_argument("--args", default="{}", help="JSON object of capability arguments")
@@ -77,6 +83,13 @@ async def execute(args):
     if args.command=='app-config':
         from agentic.execution.apps import Apps
         return Apps(config.root,None).configuration(args.app_id)
+    if args.command in {'tasks','resources','task-status','cancel','stop-conversation','reset-resource'}:
+        admin=Transport(await connect(config,start=True))
+        if args.command in {'tasks','resources'}:return await admin.request(args.command)
+        if args.command=='task-status':return await admin.request('task_status',acb_id=args.acb_id)
+        if args.command=='cancel':return await admin.request('cancel_task',acb_id=args.acb_id)
+        if args.command=='stop-conversation':return await admin.request('stop_conversation',conversation_id=args.conversation_id)
+        return await admin.request('reset_resource',name=args.name,acknowledgement='VERIFIED_STOPPED' if args.verified_stopped else '')
     if args.command in {"status", "catalog", "kernel"}:
         endpoint = await connect(config, start=args.command == "catalog" or (args.command == "kernel" and args.action == "start"))
         method = "catalog" if args.command == "catalog" else "shutdown" if args.command == "kernel" and args.action == "stop" else "health"

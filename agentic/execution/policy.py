@@ -38,6 +38,38 @@ def dotted(node):
     return "<expression>"
 
 
+
+def validate_bindings(function):
+    """Definite assignment across branches, checked before any SDK effect."""
+    def reads(expression,bound):
+        for node in ast.walk(expression):
+            if isinstance(node,ast.Name) and isinstance(node.ctx,ast.Load) and node.id not in bound:
+                suggestion={'true':'True','false':'False','null':'None'}.get(node.id)
+                message='Undefined or possibly unassigned variable: '+node.id
+                if suggestion:message+='; use Python '+suggestion
+                raise AgenticError('policy',message,{'line':node.lineno,'column':node.col_offset,'name':node.id,'stage':'static_bindings'})
+    def block(statements,bound):
+        bound=set(bound)
+        for statement in statements:
+            if isinstance(statement,ast.Assign):
+                reads(statement.value,bound)
+                for target in statement.targets:
+                    reads(target,bound)
+                    bound.update(n.id for n in ast.walk(target) if isinstance(n,ast.Name) and isinstance(n.ctx,ast.Store))
+            elif isinstance(statement,ast.If):
+                reads(statement.test,bound)
+                left,left_live=block(statement.body,bound);right,right_live=block(statement.orelse,bound)
+                if left_live and right_live:bound=left&right
+                elif left_live:bound=left
+                elif right_live:bound=right
+                else:return bound,False
+            else:
+                reads(statement,bound)
+                if isinstance(statement,ast.Return):return bound,False
+        return bound,True
+    block(function.body,{'sdk','apps','len'})
+
+
 def validate(source):
     if not isinstance(source, str) or len(source.encode()) > 64 * 1024:
         raise AgenticError("policy", "Policy must be Python source no larger than 64 KiB")
@@ -92,6 +124,7 @@ def validate(source):
     for node in nodes:
         if isinstance(node, ast.Call) and dotted(node.func) != "len" and id(node) not in awaited and id(node) not in deferred:
             raise AgenticError("policy", "SDK and App calls must be awaited")
+    validate_bindings(function)
     return tree
 
 

@@ -57,80 +57,49 @@ async def connect(config, *, start=False):
     raise AgenticError("kernel_start", "Kernel failed to start; see var/log/kernel.log")
 
 
-async def run_worker(config, endpoint, task, source):
-    validate(source)
-    clean = {name: value for name, value in os.environ.items()
-             if name.upper() in {"SYSTEMROOT", "WINDIR", "PATH", "TEMP", "TMP", "LANG", "LC_ALL", "HOME", "USERPROFILE"}}
-    clean["PYTHONDONTWRITEBYTECODE"] = "1"
-    process = await asyncio.create_subprocess_exec(*python_command("agentic.execution.worker"),
-               stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
-               cwd=config.root, env=clean)
-    task_endpoint = {**endpoint, "token": task["secret"]}
-    payload = encode({"root": str(config.root), "endpoint": task_endpoint, "task": task, "script": source})
-    try:
-        output, stderr = await asyncio.wait_for(process.communicate(payload), config.task_timeout)
-    except (asyncio.TimeoutError, asyncio.CancelledError):
-        process.kill()
-        await process.wait()
-        raise AgenticError("task_timeout", "Task process exceeded its deadline or was cancelled") from None
-    try:
-        if process.returncode or len(output) > 512 * 1024:
-            raise ValueError("worker failed")
-        return json.loads(output)
-    except (ValueError, UnicodeError):
-        raise AgenticError("task_process", "Task process failed or returned invalid output") from None
-
-
-async def task(config, *, request=None, script=None, plan_only=False, approve=None, progress=None):
-    endpoint = await connect(config, start=True)
-    admin = Transport(endpoint)
-    identity = await admin.request("open_task")
-    transport = Transport(endpoint, identity)
-    sdk = SDK(transport)
-    directory = config.root / "var/tasks" / identity["id"]
-    directory.mkdir(mode=0o700)
-    report = {"task_id": identity["id"], "mode": "plan" if plan_only else "execute"}
-    seen = {}
-    try:
-        source = script if script is not None else await plan(sdk, request, Apps(config.root, sdk).catalog(), skills(config.root))
-        validate(source)
-        private_write(directory / "policy.py", source)
-        if request is not None:
-            private_write(directory / "request.txt", request)
-        if plan_only:
-            report.update(ok=True, script=source, executed=False)
-        else:
-            worker = asyncio.create_task(run_worker(config, endpoint, identity, source))
-            try:
-                while not worker.done():
-                    operations = await transport.request("operations")
-                    for operation in operations:
-                        if progress and seen.get(operation['id']) != operation['state']:
-                            seen[operation['id']] = operation['state']
-                            await progress(operation)
-                        if operation["state"] == "awaiting_approval":
-                            decision = bool(await approve(operation)) if approve else False
-                            await transport.request("approve", id=operation["id"], allow=decision)
-                    await asyncio.wait({worker}, timeout=0.1)
-                report.update(await worker, executed=True)
-            finally:
-                if not worker.done():
-                    worker.cancel()
-                    await asyncio.gather(worker, return_exceptions=True)
-    except AgenticError as error:
-        report.update(ok=False, error=error.to_dict())
-    finally:
+async def task(config, *, request=None, script=None, plan_only=False, approve=None, progress=None,
+               conversation_id='cli',request_id=None,after=None,replace=None,on_submitted=None):
+    endpoint=await connect(config,start=True);admin=Transport(endpoint)
+    # Interactive clients plan before submission. Retain a scoped planning task for Python callers.
+    if script is None:
+        from agentic.execution.apps import skills
+        from agentic.execution.planner import INSTRUCTIONS
+        import json
+        model=await admin.request('model_start',messages=[{'role':'system','content':INSTRUCTIONS+'\nCapabilities:'+json.dumps(await admin.request('catalog'))+
+            '\nApps:'+json.dumps(Apps(config.root,None).catalog())+'\nSkills:'+json.dumps(skills(config.root))},{'role':'user','content':request}],conversation_id=conversation_id)
         try:
-            # Close first so failed workers cannot leave pending SDK operations running.
-            closed = await transport.request("close_task")
-            report["operations"] = closed["operations"]
-            if progress:
-                for operation in closed['operations']:
-                    if seen.get(operation['id']) != operation['state']:
-                        await progress(operation)
-            if report.get("ok") and any(op["state"] != "succeeded" for op in closed["operations"]):
-                report.update(ok=False, error={"code": "task_incomplete", "message": "Task left failed or unfinished SDK operations"})
-        except AgenticError as error:
-            report.update(ok=False, error=error.to_dict())
-        private_write(directory / "result.json", json.dumps(report, ensure_ascii=False, indent=2))
-    return report
+            while True:
+                reply=await admin.request('model_status',model_id=model['id'])
+                if reply['state'] not in ('queued','running'):
+                    if reply['state']!='succeeded':raise AgenticError(**reply['error'])
+                    response=reply['result'];break
+                await asyncio.sleep(.05)
+        finally:await admin.request('model_cancel',model_id=model['id'])
+        script=response['content'].strip()
+    identity=await admin.request('submit_task',source=script,request=request,plan_only=plan_only,
+                                 conversation_id=conversation_id,request_id=request_id,after=after,replace=replace)
+    if on_submitted:await on_submitted(identity)
+    return await follow(admin,identity['id'],approve=approve,progress=progress)
+
+
+async def follow(admin,key,*,approve=None,progress=None):
+    seen={};asked=set();approvals={}
+    async def decide(op):
+        allow=bool(await approve(op)) if approve else False
+        # Approval is scoped by the ACB's current credential, never a model argument.
+        await admin.request('approve_operation',acb_id=key,id=op['id'],allow=allow)
+    try:
+        while True:
+            snapshot=await admin.request('task_status',acb_id=key)
+            operations=snapshot.get('operations',snapshot.get('report',{}).get('operations',[]))
+            for operation in operations:
+                if progress and seen.get(operation['id'])!=operation['state']:
+                    seen[operation['id']]=operation['state'];await progress(operation)
+                if not snapshot['done'] and operation['state']=='awaiting_approval' and operation['id'] not in asked:
+                    asked.add(operation['id']);approvals[operation['id']]=asyncio.create_task(decide(operation))
+            if snapshot['done']:return snapshot['report']
+            await asyncio.sleep(.1)
+    finally:
+        for pending in approvals.values():
+            if not pending.done():pending.cancel()
+        if approvals:await asyncio.gather(*approvals.values(),return_exceptions=True)

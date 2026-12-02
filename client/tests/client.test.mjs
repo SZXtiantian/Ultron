@@ -113,7 +113,7 @@ test('real TUI renderer displays Chinese input, mode and execution steps in a te
  assert.ok(read().includes('动作确认'));assert.ok(read().includes('285'));assert.ok(read().includes('0.0500'));
  terminal.input('NO');terminal.input('\r');await pause();
  assert.equal(f.calls.find(x=>x.method==='approve').params.allow,false);
- terminal.input('\x03');await ui;screen.dispose();
+ terminal.input('\x1b[200~/exit\x1b[201~');terminal.input('\r');await ui;screen.dispose();
 });
 
 test('layout fits narrow terminals and uses explicit message roles',()=>{
@@ -143,7 +143,7 @@ test('Ctrl+T toggles only on press, not Kitty repeat or release events',async()=
   terminal.input('\x14');await pause();assert.equal(c.mode,'task');
   terminal.input('\x14');await pause();assert.equal(c.mode,'chat');
  }finally{
-  terminal.input('\x03');await ui;screen.dispose();
+  terminal.input('\x1b[200~/exit\x1b[201~');terminal.input('\r');await ui;screen.dispose();
  }
 });
 test('finished tasks collapse but failures and clarification remain explicit',()=>{
@@ -155,4 +155,108 @@ test('finished tasks collapse but failures and clarification remain explicit',()
  assert.equal(failed.expanded,true);assert.ok(failed.render(80).some(line=>line.includes('任务未完成')));
  const clarification=new TaskProgress();clarification.update({id:'plan',name:'需要补充信息，未执行任务',state:'succeeded'});clarification.finish();
  assert.ok(clarification.render(80).some(line=>line.includes('未执行')));
+});
+import {Workspace} from '../dist/conversation/workspace.js';
+import {Model} from '../dist/model/index.js';
+const deferred=()=>{let resolve,reject;const promise=new Promise((a,b)=>{resolve=a;reject=b;});return {promise,resolve,reject};};
+const tick=()=>new Promise(r=>setTimeout(r,5));
+const waitFor=async(check)=>{for(let i=0;i<300&&!check();i++)await tick();assert.ok(check(),'condition did not become true');};
+
+test('insertion during planning revokes old generation and never submits its source',async()=>{
+ const f=new Fake();const old=deferred();let models=0;let turns=0;
+ const original=f.request.bind(f);
+ f.request=async(method,params={})=>{
+  if(method==='begin_turn'){f.calls.push({method,params});return {turn_id:'turn'+(++turns)};}
+  if(method==='model'&&params.purpose==='planning'){
+   f.calls.push({method,params});models++;
+   return models===1?old.promise:{content:JSON.stringify({kind:'policy',source:'async def main(sdk, apps):\n    return await sdk.system.info()'})};
+  }return original(method,params);
+ };
+ const c=new Conversation(f);await c.initialize();await c.setMode('task');
+ const first=c.turn('原任务');await waitFor(()=>models===1);
+ const second=c.turn('新增要求');
+ await waitFor(()=>f.calls.some(x=>x.method==='task'));
+ old.resolve({content:JSON.stringify({kind:'policy',source:'async def main(sdk, apps):\n    return await sdk.robot.snapshot()'})});
+ const result=await first;await second;
+ assert.equal(result.cancelled,true);assert.equal(f.calls.filter(x=>x.method==='task').length,1);
+ assert.ok(f.calls.some(x=>x.method==='cancel_planning'&&x.params.turn_id==='turn1'));
+ assert.ok(f.calls.find(x=>x.method==='task').params.request.includes('新增要求'));
+});
+
+test('executing insertion creates a second ACB and waits for fresh predecessor facts',async()=>{
+ const f=new Fake();const running=deferred();let turns=0;let tasks=0;let predecessorDone=false;
+ const original=f.request.bind(f);
+ f.request=async(method,params={})=>{
+  if(method==='begin_turn'){f.calls.push({method,params});return {turn_id:'turn'+(++turns)};}
+  if(method==='model'&&params.purpose==='planning'){f.calls.push({method,params});return {content:JSON.stringify({kind:'policy',source:'async def main(sdk, apps):\n    return await sdk.system.info()'})};}
+  if(method==='task'){
+   f.calls.push({method,params});tasks++;
+   f.emit('submitted',{conversation_id:'default',turn_id:params.turn_id,acb:{id:'acb'+tasks}});
+   if(tasks===1)return running.promise;
+   return {ok:true,task_id:'acb2',operations:[]};
+  }
+  if(method==='task_status')return {done:predecessorDone,report:{ok:true,task_id:'acb1',result:{fresh:true},operations:[]}};
+  return original(method,params);
+ };
+ const c=new Conversation(f);await c.initialize();await c.setMode('task');
+ const first=c.turn('第一个任务');await waitFor(()=>tasks===1);
+ const second=c.turn('后续任务');await tick();assert.equal(tasks,1);assert.equal(turns,1);
+ predecessorDone=true;running.resolve({ok:true,task_id:'acb1',operations:[]});await Promise.all([first,second]);
+ assert.equal(tasks,2);assert.deepEqual(f.calls.filter(x=>x.method==='task')[1].params.after,['acb1']);
+});
+
+test('explicit parallel insertion submits without waiting for active task completion',async()=>{
+ const f=new Fake();const firstResult=deferred();const original=f.request.bind(f);let tasks=0;let turns=0;
+ f.request=async(method,params={})=>{
+  if(method==='begin_turn')return {turn_id:'t'+(++turns)};
+  if(method==='model'&&params.purpose==='planning')return {content:JSON.stringify({kind:'policy',source:'async def main(sdk, apps):\n    return await sdk.system.info()'})};
+  if(method==='task'){tasks++;f.calls.push({method,params});f.emit('submitted',{conversation_id:'default',turn_id:params.turn_id,acb:{id:'a'+tasks}});return tasks===1?firstResult.promise:{ok:true,task_id:'a2',operations:[]};}
+  return original(method,params);
+ };
+ const c=new Conversation(f);await c.initialize();await c.setMode('task');const first=c.turn('任务一');await waitFor(()=>tasks===1);
+ await c.insert('独立任务','parallel');assert.equal(tasks,2);assert.deepEqual(f.calls.filter(x=>x.method==='task')[1].params.after,[]);
+ firstResult.resolve({ok:true,task_id:'a1',operations:[]});await first;
+});
+
+test('workspace switches contexts without stopping another conversation',async()=>{
+ const f=new Fake();const original=f.request.bind(f);let sessions=[{id:'default',title:'默认对话'}];let n=0;
+ f.request=async(method,params={})=>{
+  if(method==='sessions')return sessions;
+  if(method==='create_session'){const row={id:'s'+(++n),title:params.title};sessions.push(row);return row;}
+  return original(method,params);
+ };
+ const first=new Conversation(f);await first.initialize();first.context.messages.push({role:'user',content:'只在第一个对话'});
+ const workspace=new Workspace(f,first);await workspace.create('第二个');const second=workspace.current;
+ assert.notEqual(second,first);assert.equal(second.context.messages.length,0);
+ await workspace.select('default');assert.equal(workspace.current,first);assert.equal(first.context.messages[0].content,'只在第一个对话');
+ assert.equal(f.calls.filter(x=>x.method==='stop_conversation').length,0);
+});
+
+test('stop waits for Kernel task cleanup rather than merely clearing client busy state',async()=>{
+ const f=new Fake();const original=f.request.bind(f);let polls=0;
+ f.request=async(method,params={})=>{
+  if(method==='stop_conversation'){f.calls.push({method,params});return {cancelling:['task']};}
+  if(method==='task_status'){polls++;return {done:polls>1,report:{state:'cancelled'}};}
+  return original(method,params);
+ };
+ const c=new Conversation(f,'session-a');await c.initialize();await c.stop();assert.equal(polls,2);
+ assert.equal(f.calls.find(x=>x.method==='stop_conversation').params.conversation_id,'session-a');
+});
+
+test('model budget trims old messages and rejects oversized mandatory knowledge',async()=>{
+ const f=new Fake();const model=new Model(f);model.contextTokens=10000;model.outputTokens=2000;
+ await model.complete([{role:'system',content:'规则'},...Array.from({length:80},()=>({role:'user',content:'历史'.repeat(100)})),{role:'user',content:'本轮'}]);
+ const request=f.calls.at(-1);assert.ok(request.params.messages.length<=64);assert.equal(request.params.messages.at(-1).content,'本轮');
+ await assert.rejects(model.complete([{role:'system',content:'知识'.repeat(10000)},{role:'user',content:'问题'}]));
+});
+
+
+test('Ctrl+C stops the conversation while the TUI remains open until /exit',async()=>{
+ const screen=new xterm.Terminal({cols:80,rows:24,allowProposedApi:true});
+ const terminal={columns:80,rows:24,kittyProtocolActive:false,
+  start(input){this.input=input;},stop(){this.stopped=true;},write(data){screen.write(data);},async drainInput(){},
+  moveBy(){},hideCursor(){},showCursor(){},clearLine(){},clearFromCursor(){},clearScreen(){},setTitle(){},setProgress(){},setProgramStatus(){}};
+ const f=new Fake();const c=new Conversation(f);await c.initialize();const ui=startUI(c,f,'test',terminal);
+ terminal.input('\x03');await waitFor(()=>f.calls.some(x=>x.method==='stop_conversation'));assert.notEqual(terminal.stopped,true);
+ terminal.input('\x1b[200~/exit\x1b[201~');terminal.input('\r');await ui;assert.equal(terminal.stopped,true);screen.dispose();
 });

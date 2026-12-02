@@ -81,7 +81,7 @@ async def execute_step(sdk,context,plan,step):
     return result
 
 
-async def run(sdk,color,mode='execute',plan_id=None,step=None,downward_m=None,context=None):
+async def workflow(sdk,color,mode='execute',plan_id=None,step=None,downward_m=None,context=None):
     if context is None:raise AgenticError('app_context','pick_block needs its runtime App context')
     if not isinstance(color,str) or color not in COLORS:raise AgenticError('color','Choose red, green, blue or yellow')
     modes={'plan','execute','step','status','recover','refine_height'}
@@ -123,3 +123,11 @@ async def run(sdk,color,mode='execute',plan_id=None,step=None,downward_m=None,co
     return {'status':'grip_sequence_completed','color':color,'plan_id':plan['id'],'observation':plan['observation'],
             'steps':plan['results'],'before':plan['before'],'lifted':False,'placed':False,'grasp_verified':False,
             'requires_operator_verification':True,'simulated':plan['simulated']}
+
+
+async def run(sdk,color,mode='execute',plan_id=None,step=None,downward_m=None,context=None):
+    if context is None:raise AgenticError('app_context','pick_block needs its runtime App context')
+    if mode in ('execute','step','recover'):
+        async with context.scope(sdk,'execution'):
+            return await workflow(sdk,color,mode,plan_id,step,downward_m,context)
+    return await workflow(sdk,color,mode,plan_id,step,downward_m,context)

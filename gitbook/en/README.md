@@ -2,7 +2,7 @@
 
 Agentic OS connects a natural-language client, a composable robot SDK and a kernel that schedules individual SDK calls. Users can discuss a task or have the client generate a complete Python policy that uses SDK methods and executable Apps.
 
-This documentation describes `0.2.0.dev1`, SDK contract version `4`. The prototype's `AgentContext`, `ctx.*` interfaces and separate bridge workspace are no longer the current architecture.
+This documentation describes `0.3.0.dev1`, SDK contract version `4`. The prototype's `AgentContext`, `ctx.*` interfaces and separate bridge workspace are no longer the current architecture.
 
 ## Start here
 

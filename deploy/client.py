@@ -80,4 +80,4 @@ def install_client(root, source, *, node_archive=None):
     (target/'tsconfig.json').unlink()
     if not node_archive:archive.unlink()
     extraction.rmdir();cache.rmdir()
-    return {'node':NODE_VERSION,'client':'0.2.0-dev.1'}
+    return {'node':NODE_VERSION,'client':'0.3.0-dev.1'}

@@ -29,3 +29,7 @@
 ## 记录与身份
 
 规划草稿与实际执行任务可能使用不同 ID，不要把草稿 ID、任务 ID、App plan_id 和 SDK arm plan_id 混用。各类文件及模型收到的记录见[执行记录](../reference/records.md)。
+
+## 变量检查
+
+校验器在任何 SDK 调用前检查变量是否在所有可到达路径上已赋值。Python 使用 True、False、None；小写 true、false、null 会作为未定义名称拒绝，并报告源码行列。运行时脚本异常也记录异常类型与脚本行号，不把已完成的 SDK 调用误当成未执行。

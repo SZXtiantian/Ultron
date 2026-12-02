@@ -29,3 +29,16 @@ agentic run policy.py --plan-only
 ```
 
 The user-facing CLI command `call robot.snapshot` is distinct from the public policy method `sdk.robot.snapshot()`. There is no public string-based `sdk.call`.
+
+## Task management
+
+```bash
+agentic tasks --json
+agentic task-status ACB_ID --json
+agentic cancel ACB_ID
+agentic stop-conversation CONVERSATION_ID
+agentic resources --json
+agentic reset-resource NAME --verified-stopped
+```
+
+Reset requires independent operator verification that the device stopped; held resources cannot be reset. TUI Ctrl+C stops the conversation; /exit detaches without stopping ACBs.

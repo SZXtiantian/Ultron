@@ -41,4 +41,4 @@ async def main(sdk, apps):
 
 A Call may be submitted once. Use `after=[previous]` for dependencies; a failed predecessor blocks dependent execution. Resource conflicts still serialize; independent submitted calls may run concurrently. There is no public string-based `sdk.call` or `sdk.submit("robot.snapshot")`.
 
-One active user task does not mean all SDK operations are serial. See [scheduling](../kernel-modules/scheduler.md).
+Multiple ACBs share the same operation scheduler. See [scheduling](../kernel-modules/scheduler.md).

@@ -29,3 +29,16 @@ agentic run policy.py --plan-only
 ```
 
 CLI 的 `call robot.snapshot` 是面向用户的命令形式；脚本中的公共接口是 `sdk.robot.snapshot()`，没有 `sdk.call("robot.snapshot")`。
+
+## 多任务管理
+
+```bash
+agentic tasks --json
+agentic task-status ACB_ID --json
+agentic cancel ACB_ID
+agentic stop-conversation CONVERSATION_ID
+agentic resources --json
+agentic reset-resource NAME --verified-stopped
+```
+
+最后一条仅用于操作者已独立核实设备停止之后；仍被后端持有的资源拒绝释放。TUI 中 Ctrl+C 停止当前对话，/exit 脱离但不停止后台任务。

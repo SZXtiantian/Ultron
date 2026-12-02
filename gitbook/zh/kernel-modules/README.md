@@ -9,7 +9,7 @@ Kernel 不负责自然语言对话或生成业务代码，负责接收 SDK 操�
 | `server.py` | Kernel 进程入口、根目录独占与 endpoint 文件 |
 | `gateway.py` | loopback RPC、身份认证、任务与调用路由 |
 | `catalog.py` | 登记能力，关联契约、资源、后端处理函数 |
-| `tasks.py` | 同时只允许一个任务、总期限、关闭及持久化 |
+| `tasks.py` | ACB 注册表、多任务准入、期限、取消与持久化 |
 | `scheduler.py` | 操作依赖、确认、资源锁、超时和结果状态 |
 | `resources.py` | 按资源名取得互斥锁 |
 | `permissions.py` | 运动许可和操作者确认 |

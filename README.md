@@ -1,4 +1,4 @@
-<h1 align="center">Ultron · An Operating System for Embodied AI</h1>
+<h1 align="center">🤖 Ultron · An Operating System for Embodied AI</h1>
 
 <p align="center"><a href="README.zh-CN.md" lang="zh-CN">简体中文</a> · <strong lang="en">English</strong></p>
 
@@ -18,7 +18,9 @@
 
 Ultron is an operating system for embodied AI. Its guiding idea is that developers can build applications around human intent, with robots of different forms carrying out the same task in ways that suit how they sense and act. Our aim is to turn goals expressed in natural language into action in the physical world, across devices and environments.
 
-## System architecture
+<a name="system-architecture"></a>
+
+## 🧩 System architecture
 
 [![Ultron architecture showing how the embodied compiler generates a policy and how the SDK routes requests to the Ultron kernel and the host operating system](gitbook/.gitbook/assets/ultron-architecture.png)](gitbook/.gitbook/assets/ultron-architecture.png)
 
@@ -34,7 +36,9 @@ The diagram shows the overall design. The table traces a station inspection thro
 
 The kernel implements queues for model inference, memory, perception, and manipulation. It reserves queues for navigation, storage, and external tools. The delivery app and the range of robots in the diagram illustrate the intended scope of the architecture. Run `agentic sdk list` to see which capabilities your backend provides. [Queue and resource design (in Chinese)](gitbook/zh/agentic-runtime/capability-design.md)
 
-## Quick start
+<a name="quick-start"></a>
+
+## 🚀 Quick start
 
 ### Run a mock inspection
 
@@ -69,11 +73,15 @@ async def main(sdk, apps):
 
 To execute tasks interactively, start `agentic` and enter `/mode task`. Use `agentic task list` to inspect tasks and `agentic resource list` to check which resources are in use. [Client guide](gitbook/en/client/overview.md)
 
-## Develop apps and connect hardware
+<a name="develop-apps-and-connect-hardware"></a>
+
+## 🛠️ Develop apps and connect hardware
 
 - **Write an app.** Put task logic in a Python function that calls the SDK, declare parameters and configuration in `app.toml`, and write a Skill that helps the planner use the app. The `pick_block` example combines RGB images, point clouds, and arm motion planning to locate a block of a specified color and plan a grasp. [App development guide](gitbook/en/agentic-app/develop-agent-apps.md) · [Block grasping example](gitbook/en/agentic-app/pick-block.md)
 - **Connect a robot.** On Linux, configure the ROS environment, camera topic, and robot parameters, then check image capture and status readings. Physical motion is disabled by default. When motion is enabled, the default configuration requires operator confirmation for each action. [Example configuration](config/agentic.example.toml) · [Permissions and execution records](gitbook/en/agentic-runtime/permissions-safety-audit.md)
 
-## License
+<a name="license"></a>
+
+## 📄 License
 
 [Apache License 2.0](LICENSE)

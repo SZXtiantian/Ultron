@@ -1,4 +1,4 @@
-<h1 align="center">Ultron · 具身智能操作系统</h1>
+<h1 align="center">🤖 Ultron · 具身智能操作系统</h1>
 
 <p align="center"><strong lang="zh-CN">简体中文</strong> · <a href="README.md" lang="en">English</a></p>
 
@@ -19,7 +19,9 @@
 
 Ultron 是一个面向具身智能的操作系统。它的出发点是让开发者围绕人的意图构建应用，让不同形态的机器人用各自的感知与行动能力完成同一个任务。我们希望，用自然语言表达的目标，能跨越设备与场景，成为物理世界中可执行的行动。
 
-## 系统架构
+<a name="系统架构"></a>
+
+## 🧩 系统架构
 
 [![Ultron 总体架构：用户指令与环境信息进入具身编译器，生成的策略通过 SDK 和内核访问底层操作系统与机器人硬件](gitbook/.gitbook/assets/ultron-architecture.png)](gitbook/.gitbook/assets/ultron-architecture.png)
 
@@ -35,7 +37,9 @@ Ultron 是一个面向具身智能的操作系统。它的出发点是让开发�
 
 当前内核已接入模型、记忆、感知和操作队列，导航、存储和离身工具队列仍为预留接口。图中的配送应用和多种机器人形态体现了架构的扩展方向。部署后可用 `agentic sdk list` 查看当前后端提供的能力。[队列与资源设计](gitbook/zh/agentic-runtime/capability-design.md)
 
-## 快速开始
+<a name="快速开始"></a>
+
+## 🚀 快速开始
 
 ### 运行第一次模拟巡检
 
@@ -70,11 +74,15 @@ async def main(sdk, apps):
 
 运行 `agentic` 可进入交互客户端，用 `/mode task` 切换到任务执行模式。通过 `agentic task list` 查看任务，通过 `agentic resource list` 查看设备资源的占用情况。[客户端指南](gitbook/zh/client/overview.md)
 
-## 开发应用与接入硬件
+<a name="开发应用与接入硬件"></a>
+
+## 🛠️ 开发应用与接入硬件
 
 - **编写 App**　将业务逻辑封装为调用 SDK 的 Python 函数，用 `app.toml` 声明参数和配置，并编写 Skill 供模型选择和使用。仓库里的 `pick_block` 展示了如何组合 RGB 图像、点云和机械臂规划，定位指定颜色的木块。[App 开发指南](gitbook/zh/agentic-app/develop-agent-apps.md) · [色块抓取示例](gitbook/zh/agentic-app/pick-block.md)
 - **连接真实设备**　在 Linux 上配置 ROS 环境、相机话题和机器人参数后，可先验证图像和状态读取。真实运动默认关闭，启用后默认逐次请求操作者确认。[配置示例](config/agentic.example.toml) · [权限与执行记录](gitbook/zh/agentic-runtime/permissions-safety-audit.md)
 
-## 许可证
+<a name="许可证"></a>
+
+## 📄 许可证
 
 [Apache License 2.0](LICENSE)

@@ -1,4 +1,4 @@
-<p align="center"><img src="gitbook/.gitbook/assets/ultron-robot.png" alt="Ultron robot" width="96" height="96"></p>
+<p align="center"><a href="gitbook/.gitbook/assets/ultron-transparent-hd.png"><img src="gitbook/.gitbook/assets/ultron-robot.png" alt="Ultron robot" width="128" height="128"></a></p>
 
 <h1 align="center">Ultron · An Operating System for Embodied AI</h1>
 

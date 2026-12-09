@@ -1,147 +1,65 @@
-# Agentic OS
+# Ultron · 具身智能操作系统
 
-**用自然语言组合机器人能力，以单次 SDK 调用为单位执行与调度。**
+Ultron 让开发者用自然语言组合机器人的感知与操作能力。以“记录当前工位的状态并拍一张照”为例，客户端可以选择已有的巡检应用，生成一段 Python 任务脚本。执行时，应用通过 SDK 读取机器人状态、请求相机采集，内核负责调度这两次调用，并记录各自的结果。
 
-Agentic OS 由终端 Agent 客户端和调度内核组成。客户端负责对话、上下文和 LLM 规划；任务以完整 Python 脚本执行，调用类型化 SDK 或开发者编写的 App。Kernel 统一处理调用契约、依赖、七类逻辑队列、资源互斥、运动许可、确认、超时和记录。
+[快速开始](#快速开始) · [中文文档](gitbook/zh/README.md) · [English Docs](gitbook/en/README.md) · [SDK 参考](gitbook/zh/sdk/overview.md) · [开发 App](gitbook/zh/agentic-app/develop-agent-apps.md)
 
-[中文文档](gitbook/zh/README.md) · [English Docs](gitbook/en/README.md) · [快速开始](gitbook/zh/getting-started/quickstart.md) · [SDK 参考](gitbook/zh/sdk/overview.md) · [开发 App](gitbook/zh/agentic-app/develop-agent-apps.md)
+## 系统架构
 
-## 工作方式
+[![Ultron 总体架构：用户指令与环境信息进入具身编译器，生成的策略通过 SDK 和内核访问底层操作系统与机器人硬件](gitbook/.gitbook/assets/ultron-architecture.png)](gitbook/.gitbook/assets/ultron-architecture.png)
 
-```mermaid
-flowchart LR
-    User[用户] --> Client[客户端 / LLM]
-    Skills[SDK Skill + App Skill] --> Client
-    Client --> Policy[完整 Python 脚本]
-    Policy --> App[可执行 App]
-    Policy --> SDK[类型化 SDK]
-    App --> SDK
-    SDK --> Kernel[Kernel 调度]
-    Kernel --> Adapters[ROS / mock / 模型适配器]
-```
+图中从上到下展示了 Ultron 的总体设计。以下是当前仓库中，一条巡检指令实际经过的路径。
 
-| 组成 | 责任 |
-| --- | --- |
-| 客户端 | 中文 TUI、连续对话、上下文压缩、对话/任务模式、步骤显示与结果回复 |
-| SDK | `sdk.robot`、`sdk.system`、`sdk.llm`、`sdk.memory` 的类型化方法、输入和结果 |
-| App | 可复用的业务代码，通过 SDK 组合功能，不嵌套调用 App |
-| Skill | 向模型说明 SDK 和 App 的知识文档，不执行代码、不嵌套 Skill |
-| Kernel | 以单次 SDK 提交为单位，处理依赖、资源、许可、确认和生命周期 |
-| 适配器 | 接入 ROS、模拟设备和兼容 Chat Completions 的模型服务 |
+| 层次 | 巡检任务如何经过这一层 | 实现入口 |
+| --- | --- | --- |
+| 应用与技能库 | `inspect_station` 封装当前工位的巡检逻辑。App 是可执行代码，同名 Skill 向规划器说明它需要的参数和能返回的结果。 | [巡检 App](apps/inspect_station/main.py) · [巡检 Skill](skills/app/inspect_station/SKILL.md) |
+| 具身编译器 | 客户端结合用户指令、上下文和可用能力选择 App 或组合 SDK 调用，生成并校验 Python 策略。 | [客户端](client/src) · [策略校验](agentic/execution/policy.py) |
+| Ultron SDK | 巡检 App 依次调用 `sdk.robot.status()` 和 `sdk.robot.snapshot()`。其他任务也可调用系统服务、语言模型和会话记忆。 | [类型化接口](agentic/sdk) |
+| Ultron Kernel | 内核以单次 SDK 调用为调度单位，检查依赖、权限和资源占用。例如，来自不同会话的请求竞争同一独占设备时，需要排队。 | [内核实现](agentic/kernel) · [调度机制](gitbook/zh/kernel-modules/scheduler.md) |
+| 操作系统与硬件 | 适配器将调用交给配置的后端。默认 mock 返回模拟结果，Linux 上的 ROS 后端可从配置的相机话题采集图像。 | [适配器](agentic/adapters) · [ROS 接入](gitbook/zh/getting-started/ros.md) |
 
-已有 App 能完成请求时可直接复用；需要组合时，由外层脚本调用 App 与 SDK。目标识别、抓取几何与步骤属于 App，通用感知和硬件控制属于 SDK。
+当前内核已接入模型、记忆、感知和操作队列，导航、存储和离身工具队列仍为预留接口。图中的配送应用和多种机器人形态体现了架构的扩展方向。部署后可用 `agentic sdk list` 查看当前后端提供的能力。[队列与资源设计](gitbook/zh/agentic-runtime/capability-design.md)
 
-## 安装与开始
+## 快速开始
 
-要求 Python 3.10+。从仓库根目录安装到一个**空目录**：
+### 运行第一次模拟巡检
+
+准备 Python 3.10 或更新版本，并选择一个空目录作为安装位置。下面是 Bash 命令。安装器会创建虚拟环境、下载 Node.js 并构建客户端，需要能访问 Python 和 npm 软件源以及 nodejs.org。
 
 ```bash
-python deploy/install.py --root "$HOME/agentic_os"
-export PATH="$HOME/agentic_os/bin:$PATH"
+git clone https://github.com/SZXtiantian/Ultron.git
+cd Ultron
+python deploy/install.py --root "$HOME/ultron"
+export PATH="$HOME/ultron/bin:$PATH"
+
 agentic sdk call system.info
+agentic app run inspect_station --args '{"station":"demo"}' --json
 ```
 
-安装器创建 Python 虚拟环境，下载并校验 Node 24.16.0，构建客户端；需要访问 Python/npm 软件源和 nodejs.org。代码、运行时、配置和数据都放在指定根目录，不修改系统服务或 shell 配置。无需手动激活虚拟环境。Windows 入口为 `bin/agentic.cmd`；真实 ROS 后端要求 Linux。
+第一条 `agentic` 命令查询主机信息。第二条在默认 mock 后端运行巡检，无需机器人或模型密钥。返回结果中的 `station_label` 为 `demo`，`navigated` 为 `false`，表示在当前位置采集；`frame` 包含模拟帧信息。Windows 用户可从安装目录的 `bin\agentic.cmd` 启动。[安装说明](gitbook/zh/getting-started/installation.md)
 
-在部署目录 `config/agentic.toml` 配置模型：
+### 用自然语言生成策略
 
-```toml
-[llm]
-base_url = "https://api.example.com/v1"
-model = "your-model-id"
-api_key_env = "AGENTIC_LLM_API_KEY"
-json_mode = true
-timeout = 60
-```
-
-通过同名环境变量或部署目录 `config/secrets.env` 提供密钥：
-
-```text
-AGENTIC_LLM_API_KEY=your-private-key
-```
-
-随后打开客户端：
+在安装目录的 `config/agentic.toml` 中填写 `[llm]` 的 `base_url` 和 `model`，并通过环境变量 `AGENTIC_LLM_API_KEY` 提供密钥。[模型配置](gitbook/zh/getting-started/environment-variables.md)
 
 ```bash
-agentic
+agentic plan "记录当前工位 demo 的状态并拍一张照"
 ```
 
-- `/mode chat`：自然语言交流，读取接口资料但不执行任务。
-- `/mode task`：模型规划并执行任务，展示步骤，根据执行记录回复。
-- `/clear`：清空当前上下文和显示；任务记录与产物保留。
-- `/exit`：退出；上下文保存在 `var/conversations/<id>/context.json`，下次可载入。
-
-Enter 发送，Shift+Enter 换行，Ctrl+T 切换模式，Ctrl+O 展开步骤。Ctrl+C 或 `/stop` 停止当前对话，`/exit` 脱离但保留 Kernel 后台任务。上下文超出字符预算后压缩较早历史；压缩不会恢复或继续机器人动作。更多见[客户端说明](gitbook/zh/client/overview.md)。
-
-## 多对话与任务调度
-
-`/new 名称` 创建对话，`/sessions` 列表，`/switch 名称或ID` 切换，找不到时不会创建；`/delete [名称或ID]` 停止后删除会话，default 受保护。规划中补充输入会撤销旧草稿；执行中新输入默认追加，前序成功后重新规划。`/send parallel 内容` 提交独立任务，`/send replace 内容` 原子替换排队任务，`/send interrupt 内容` 停止后再执行。
-
-每份脚本对应 Kernel 管理的 ACB 和 worker，AST 编译为带条件与依赖的图，App 的 SDK 操作运行时扩展。默认 FIFO，也可配置 fair 按对话公平轮转；独立资源可以并行，冲突资源成组互斥。未知物理停止状态会持久隔离资源，不会因取消 Python 调用便宣称硬件已停止。
-
-```bash
-agentic task list --json
-agentic task show ACB_ID --json
-agentic resource list --json
-agentic task stop ACB_ID
-```
-
-[调度与停止](gitbook/zh/kernel-modules/scheduler.md) · [多对话客户端](gitbook/zh/client/overview.md)
-
-## 从一句话到脚本
-
-只生成、校验并保存脚本，不运行其中的 SDK 或 App：
-
-```bash
-agentic plan "拍一张照片，等待5秒，再拍一张"
-```
-
-任务脚本可以这样组合接口：
+`agentic plan` 会生成、校验并保存脚本，供执行前查看。复用巡检 App 的策略可以写成这样：
 
 ```python
 async def main(sdk, apps):
-    first = await sdk.robot.snapshot()
-    delay = await sdk.system.sleep(5)
-    second = await sdk.robot.snapshot()
-    return {"first": first, "delay": delay, "second": second}
+    return await apps.run("inspect_station", station="demo")
 ```
 
-结果是类型化对象，用 `photo.image_path`、`plan.id` 等属性读取。也可用 `sdk.submit(领域调用)`、`sdk.wait(handle)` 和 `after=[handle]` 表达独立调用与依赖，是否并发由资源策略决定。没有公开的字符串式 `sdk.call` 接口。详见[SDK](gitbook/zh/sdk/overview.md)。
+运行 `agentic` 可进入交互客户端，用 `/mode task` 切换到任务执行模式。通过 `agentic task list` 查看任务，通过 `agentic resource list` 查看设备资源的占用情况。[客户端指南](gitbook/zh/client/overview.md)
 
-## 当前实现
+## 开发应用与接入硬件
 
-| 能力 | 范围 |
-| --- | --- |
-| Robot SDK | 图像、点云、TF 变换、模型与反馈、FK/IK、绝对/相对机械臂计划、关节脉冲和夹爪控制 |
-| System SDK | 主机信息、单调时钟等待 |
-| LLM SDK | 对显式消息进行文字生成，不隐式读取图片或文件 |
-
-### App 配置
-
-App 的 `app.toml` 集中定义清单、`[config]` 默认值和 `[config_schema]` 校验规则。可选的部署文件 `config/apps/<app_id>.toml` 只填写差异，例如：
-
-```toml
-arm_duration_s = 4.0
-```
-
-未知字段、错误类型和超范围值会在 App 导入前拒绝。查看最终值与来源：
-
-```bash
-agentic app config pick_block
-```
-
-默认设置和配置规则不进入模型的 App 能力目录。详见[App Manifest](gitbook/zh/agentic-app/app-manifest.md)。
-
-## ROS 与执行边界
-
-ROS 通过显式 `ros.setup`、`ros.python` 和通信参数加载，不 source 用户交互式 shell 配置，不管理厂商 bringup。先保持运动关闭验证目录与只读能力，再单独验收动作。配置见[示例](config/agentic.example.toml)和 [ROS 接入](gitbook/zh/getting-started/ros.md)。
-
-真实运动由 `robot.allow_motion` 与 `robot.require_motion_confirmation` 控制，默认禁止运动，开启后默认逐次确认。模型和脚本不能自行批准。规划/反馈/命令完成与业务成功分别记录，失败不自动重试或恢复。
-
-生成脚本运行在独立进程中，并经受限 Python AST 校验；安装的 App 是受信任代码。此隔离不等于生产级安全沙箱，取消或超时也不保证撤回已发送的硬件命令。详见[执行边界](gitbook/zh/agentic-runtime/permissions-safety-audit.md)。
+- **编写 App**　将业务逻辑封装为调用 SDK 的 Python 函数，用 `app.toml` 声明参数和配置，并编写 Skill 供模型选择和使用。仓库里的 `pick_block` 展示了如何组合 RGB 图像、点云和机械臂规划，定位指定颜色的木块。[App 开发指南](gitbook/zh/agentic-app/develop-agent-apps.md) · [色块抓取示例](gitbook/zh/agentic-app/pick-block.md)
+- **连接真实设备**　在 Linux 上配置 ROS 环境、相机话题和机器人参数后，可先验证图像和状态读取。真实运动默认关闭，启用后默认逐次请求操作者确认。[配置示例](config/agentic.example.toml) · [权限与执行记录](gitbook/zh/agentic-runtime/permissions-safety-audit.md)
 
 ## 许可证
 
-本项目采用 [Apache License 2.0](LICENSE)。
-
-SDK、逻辑队列、请求类型与资源访问模式的关系见[统一设计](gitbook/zh/agentic-runtime/capability-design.md)。
+[Apache License 2.0](LICENSE)

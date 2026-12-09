@@ -2,9 +2,22 @@
 
 <p align="center"><a href="README.zh-CN.md" lang="zh-CN">简体中文</a> · <strong lang="en">English</strong></p>
 
-Ultron lets developers use natural language to combine robot perception and control. For a request such as “check the robot’s status at the current station and take a photo,” the client can generate a Python task script that calls the built-in inspection app. The app reads the robot’s status and requests a camera frame through the SDK. The kernel schedules each call and records its result.
+<p align="center">
+  <a href="#quick-start">Quick start</a> ·
+  <a href="gitbook/en/README.md">English documentation</a> ·
+  <a href="gitbook/en/sdk/overview.md">SDK reference</a> ·
+  <a href="gitbook/en/agentic-app/develop-agent-apps.md">App development guide</a>
+</p>
 
-[Quick start](#quick-start) · [English documentation](gitbook/en/README.md) · [SDK reference](gitbook/en/sdk/overview.md) · [App development guide](gitbook/en/agentic-app/develop-agent-apps.md)
+<p align="center">
+  <a href="gitbook/en/getting-started/installation.md"><img alt="Python 3.10+" src="https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&amp;logoColor=white"></a>
+  <a href="gitbook/en/getting-started/ros.md"><img alt="ROS 2" src="https://img.shields.io/badge/ROS-2-22314E?logo=ros&amp;logoColor=white"></a>
+  <a href="LICENSE"><img alt="Apache License 2.0" src="https://img.shields.io/badge/License-Apache%202.0-4E7D32"></a>
+  <a href="https://github.com/SZXtiantian/Ultron/stargazers"><img alt="GitHub stars" src="https://img.shields.io/github/stars/SZXtiantian/Ultron?style=flat&amp;logo=github"></a>
+  <a href="https://github.com/SZXtiantian/Ultron/forks"><img alt="GitHub forks" src="https://img.shields.io/github/forks/SZXtiantian/Ultron?style=flat&amp;logo=github"></a>
+</p>
+
+Ultron lets developers use natural language to combine robot perception and control. For a request such as “check the robot’s status at the current station and take a photo,” the client can generate a Python task script that calls the built-in inspection app. The app reads the robot’s status and requests a camera frame through the SDK. The kernel schedules each call and records its result.
 
 ## System architecture
 

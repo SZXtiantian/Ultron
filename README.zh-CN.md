@@ -2,9 +2,23 @@
 
 <p align="center"><strong lang="zh-CN">简体中文</strong> · <a href="README.md" lang="en">English</a></p>
 
-Ultron 让开发者用自然语言组合机器人的感知与操作能力。以“记录当前工位的状态并拍一张照”为例，客户端可以选择已有的巡检应用，生成一段 Python 任务脚本。执行时，应用通过 SDK 读取机器人状态、请求相机采集，内核负责调度这两次调用，并记录各自的结果。
+<p align="center">
+  <a href="#快速开始">快速开始</a> ·
+  <a href="gitbook/zh/README.md">中文文档</a> ·
+  <a href="gitbook/en/README.md">English Docs</a> ·
+  <a href="gitbook/zh/sdk/overview.md">SDK 参考</a> ·
+  <a href="gitbook/zh/agentic-app/develop-agent-apps.md">开发 App</a>
+</p>
 
-[快速开始](#快速开始) · [中文文档](gitbook/zh/README.md) · [English Docs](gitbook/en/README.md) · [SDK 参考](gitbook/zh/sdk/overview.md) · [开发 App](gitbook/zh/agentic-app/develop-agent-apps.md)
+<p align="center">
+  <a href="gitbook/zh/getting-started/installation.md"><img alt="Python 3.10+" src="https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&amp;logoColor=white"></a>
+  <a href="gitbook/zh/getting-started/ros.md"><img alt="ROS 2" src="https://img.shields.io/badge/ROS-2-22314E?logo=ros&amp;logoColor=white"></a>
+  <a href="LICENSE"><img alt="Apache License 2.0" src="https://img.shields.io/badge/License-Apache%202.0-4E7D32"></a>
+  <a href="https://github.com/SZXtiantian/Ultron/stargazers"><img alt="GitHub stars" src="https://img.shields.io/github/stars/SZXtiantian/Ultron?style=flat&amp;logo=github"></a>
+  <a href="https://github.com/SZXtiantian/Ultron/forks"><img alt="GitHub forks" src="https://img.shields.io/github/forks/SZXtiantian/Ultron?style=flat&amp;logo=github"></a>
+</p>
+
+Ultron 让开发者用自然语言组合机器人的感知与操作能力。以“记录当前工位的状态并拍一张照”为例，客户端可以选择已有的巡检应用，生成一段 Python 任务脚本。执行时，应用通过 SDK 读取机器人状态、请求相机采集，内核负责调度这两次调用，并记录各自的结果。
 
 ## 系统架构
 

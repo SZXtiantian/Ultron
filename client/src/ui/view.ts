@@ -2,6 +2,7 @@ import {Box,Container,Editor,ProcessTerminal,ScrollView,TuiAltScreen,VStack,matc
  type Terminal} from '@earendil-works/pi-tui';
 import {Header,Footer,MessageBlock,TaskProgress,Welcome,editorTheme,paint} from './components.js';
 import type {Conversation} from '../conversation/index.js';
+import {routeCommand} from '../commands/index.js';
 import type {Workspace} from '../conversation/workspace.js';
 import type {Connection} from '../connection/index.js';
 
@@ -12,7 +13,11 @@ const names:Record<string,string>={
  'robot.plan_arm_move':'规划机械臂运动','robot.plan_relative_move':'规划末端相对移动','robot.execute_arm_plan':'执行机械臂计划',
  'robot.set_joint_pulses':'设置关节脉冲','robot.offset_joint_pulses':'调整关节脉冲','robot.set_gripper':'设置夹爪开口',
  'robot.gripper_state':'读取夹爪状态','system.info':'读取系统信息','system.sleep':'等待指定时长','llm.chat':'模型请求'};
-export function operationLabel(op:any){return names[op.capability]??op.capability;}
+export function operationLabel(op:any){
+ const label=names[op.capability]??op.capability;
+ const reasons:Record<string,string>={resources:'等待资源',queue_capacity:'等待队列空位',session_capacity:'等待本会话配额',kind_capacity:'等待同类请求配额',queue_policy:'等待调度',dependencies:'等待前序调用'};
+ return op.state==='queued'&&reasons[op.waiting_reason]?label+' · '+reasons[op.waiting_reason]:label;
+}
 export function approvalText(op:any){
  const a=op.approval??{};const lines=[a.summary??'真实硬件动作'];
  if(a.frame_id)lines.push('坐标系：'+a.frame_id);
@@ -121,9 +126,16 @@ export async function startUI(conversation:Conversation,connection:Connection,mo
   pending=waiting[0];message('approval',approvalText(op));status();
  });
  connection.on('diagnostic',(s:string)=>message('notice',s));
+ workspace?.on('deleted',(id:string)=>{pendingByConversation.delete(id);for(const owner of attached)if(owner.id===id)attached.delete(owner);});
+ let closed=false;let commandQueue=Promise.resolve();
+ function send(text:string,relation:any='auto'){
+  const owner=conversation;card=undefined;stream=undefined;streamText='';message('user',text);scroll.scrollToEnd();
+  void (relation==='auto'?owner.turn(text):owner.insert(text,relation)).catch(e=>{if(owner===conversation)message('error',String(e));});
+ }
  let ticker:ReturnType<typeof setInterval>|undefined;
  const done=new Promise<void>(resolve=>{
   function exit(){
+   if(closed)return;closed=true;
    if(conversation.busy)message('notice','已脱离客户端；任务仍由 Kernel 持有，可重新连接查看。');
    if(ticker)clearInterval(ticker);tui.stop();connection.close();resolve();
   }
@@ -145,36 +157,16 @@ export async function startUI(conversation:Conversation,connection:Connection,mo
     void connection.request('approve',{conversation_id:conversation.id,acb_id:op.acb_id,operation_id:op.id,allow:command==='YES'}).catch(e=>message('error',String(e)));return;
    }
    editor.addToHistory(text);editor.setText('');
-   if(command==='/exit'){exit();return;}
-   if(command==='/chat'||command==='/task'){
-    void conversation.setMode(command.slice(1) as 'chat'|'task').catch(e=>message('error',String(e)));return;
-   }
-   if(command==='/clear'){
-    void conversation.clear().then(()=>{
-     transcript.clear();stream=undefined;streamText='';card=undefined;lastCard=undefined;
-     welcome=new Welcome();transcript.addChild(welcome);status();
-    }).catch(e=>message('error',String(e)));return;
-   }
-   if(command==='/stop'){void conversation.stop().catch(e=>message('error',String(e)));return;}
-   if(command.startsWith('/cancel ')){void conversation.stopTask(command.slice(8).trim()).catch(e=>message('error',String(e)));return;}
-   if(command==='/new'||command.startsWith('/new ')){
-    if(!workspace){message('notice','当前入口不支持工作区切换。');return;}
-    void workspace.create(command.slice(5).trim()||'新对话').catch(e=>message('error',String(e)));return;
-   }
-   if(command==='/sessions'){void workspace?.list().then(rows=>message('notice',rows.map((r:any)=>r.id+' · '+r.title).join('\n')));return;}
-   if(command.startsWith('/switch ')){void workspace?.select(command.slice(8).trim()).catch(e=>message('error',String(e)));return;}
-   if(command.startsWith('/status ')){void conversation.request('task_status',{acb_id:command.slice(8).trim()}).then(row=>message('notice',JSON.stringify(row.report??row.acb,null,2).slice(0,12000))).catch(e=>message('error',String(e)));return;}
-   if(command==='/tasks'){
-    void conversation.request('tasks').then(rows=>message('notice',rows.map((r:any)=>r.id+' · '+r.state+' · '+(r.waiting_reason??'')).join('\n')||'暂无任务。'));return;
-   }
-   if(command==='/help'){
-    message('notice','/chat 对话 · /task 任务 · /new 名称 新对话 · /sessions 列表 · /switch ID 切换\n\n/stop 或 Ctrl+C 停止当前对话 · /cancel ACB_ID 停止任务 · /tasks 查看任务 · /exit 脱离客户端\n\n运行中输入默认补充规划或追加任务；/parallel 内容 独立任务 · /after 内容 后续任务 · /replace 内容 替换排队任务 · /interrupt 内容 停止后执行\n\n/clear 清空当前上下文 · Ctrl+O 步骤 · Ctrl+T 模式');return;
-   }
-   const insertion=command.match(/^\/(parallel|after|replace|interrupt)\s+([\s\S]+)$/);
-   if(insertion){message('user',insertion[2]!);void conversation.insert(insertion[2]!,insertion[1] as any).catch(e=>message('error',String(e)));return;}
-   if(command.startsWith('/')){message('notice','未识别该命令，输入 /help 查看操作方式。');return;}
-   card=undefined;stream=undefined;streamText='';message('user',text);scroll.scrollToEnd();
-   void conversation.turn(text).catch(e=>message('error',String(e)));
+   commandQueue=commandQueue.then(async()=>{
+    if(closed)return;
+    const handled=await routeCommand(text,{current:()=>conversation,workspace:workspace!,print:s=>message('notice',s),
+      exit,send,clear:()=>{
+       transcript.clear();cards.clear();streams.clear();stream=undefined;streamText='';card=undefined;lastCard=undefined;
+       welcome=new Welcome();transcript.addChild(welcome);status();
+      }});
+    if(!handled)send(text);
+   }).catch(e=>{message('error',String(e));});
+
   };
  });
  ticker=setInterval(()=>{if(conversation.busy){header.frame++;tui.requestRender();}},180);

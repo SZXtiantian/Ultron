@@ -33,4 +33,4 @@ enabled = false
 
 用户或系统 bringup 负责启动驱动、相机、雷达、运动学等底层 ROS 服务。Agentic 不自动管理厂商 bringup 的生命周期，SDK 调用也不应反复启动整套 ROS。
 
-先保持 `allow_motion=false`，依次检查 `agentic catalog`、`agentic call robot.status` 和需要的只读传感器接口。节点发现成功不代表所有硬件健康；SDK 方法存在也不表示当前配置已登记。启用真实动作前单独核对范围、反馈和确认策略。
+先保持 `allow_motion=false`，依次检查 `agentic sdk list`、`agentic sdk call robot.status` 和需要的只读传感器接口。节点发现成功不代表所有硬件健康；SDK 方法存在也不表示当前配置已登记。启用真实动作前单独核对范围、反馈和确认策略。

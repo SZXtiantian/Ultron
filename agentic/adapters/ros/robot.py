@@ -125,6 +125,8 @@ class RobotBackend:
         return await self.perception(payload)
 
     async def transform_points(self,points_m,source_frame,target_frame):
+        if source_frame==target_frame:
+            return {'simulated':False,'points_m':deepcopy(points_m),'frame_id':target_frame}
         return await self.perception({**self.settings(require_hand_eye=False),'operation':'transform_points',
                                      'points_m':points_m,'source_frame':source_frame,'target_frame':target_frame})
 

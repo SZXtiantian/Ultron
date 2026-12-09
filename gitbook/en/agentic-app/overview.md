@@ -10,7 +10,7 @@ async def main(sdk, apps):
 To skip model planning:
 
 ```bash
-agentic app inspect_station --args '{"station":"station-a"}'
+agentic app run inspect_station --args '{"station":"station-a"}'
 ```
 
 ## Built-in Apps
@@ -27,7 +27,7 @@ See the [block-picking workflow](pick-block.md) for modes and state.
 `apps.run` receives per-task business arguments such as color, station and explicit step. AppContext loads persistent defaults and optional user overrides; these are not model-selected task parameters.
 
 ```bash
-agentic app-config pick_block
+agentic app config pick_block
 ```
 
 Apps cannot call other Apps. Compose them in an outer policy. Each SDK call inside an App is scheduled independently rather than hiding the entire App inside one opaque operation.

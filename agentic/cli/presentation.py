@@ -65,6 +65,15 @@ def describe(value):
 
 def reply(report, *, root=None):
     if isinstance(report, dict):
+        kind=report.get('kind')
+        if kind=='session_list':
+            return 'ID · 名称\n'+'\n'.join((r['id'] if r['id']=='default' else r['id'][:8])+' · '+r['title'] for r in report['sessions'])
+        if kind in ('session_created','session_deleted','session_stopped'):
+            label={'session_created':'已创建会话','session_deleted':'已删除会话','session_stopped':'已停止会话'}[kind]
+            return label+'：'+report['title']+' ('+report['id']+')'+('；任务记录和照片保留。' if kind=='session_deleted' else '')
+        if kind=='task_list':return '\n'.join(r['id']+' · '+r['state'] for r in report['tasks']) or '暂无任务。'
+        if kind=='app_list':return '\n'.join(r['id']+' · '+r['description'] for r in report['apps'])
+
         if report.get('kind')=='app_config':
             lines=['App '+report['app_id']+' 的有效配置：']
             for key,value in report['values'].items():

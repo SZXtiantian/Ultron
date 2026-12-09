@@ -45,8 +45,8 @@ No user file is needed when defaults are sufficient. The old `defaults.toml` has
 ## Inspection and model visibility
 
 ```bash
-agentic app-config pick_block
-agentic app-config pick_block --json
+agentic app config pick_block
+agentic app config pick_block --json
 ```
 
 The result includes effective `values`, per-field `sources` (app/user), default/override paths and override-file presence. The query starts no Kernel and imports no App.

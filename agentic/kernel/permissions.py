@@ -1,4 +1,5 @@
 """Physical action admission and per-operation operator decisions."""
+from agentic.kernel.deadlines import bounded
 import asyncio
 import time
 from agentic.sdk.errors import AgenticError
@@ -19,7 +20,7 @@ class Permissions:
             op.state='awaiting_approval';self.pending[op.id]=asyncio.get_running_loop().create_future()
     async def wait(self,op):
         if op.id in self.pending:
-            if not await asyncio.wait_for(asyncio.shield(self.pending[op.id]),120):
+            if not await bounded(asyncio.shield(self.pending[op.id]),120):
                 raise AgenticError('approval_denied','Operator declined this physical movement')
             op.state='queued'
     def approve(self,op,allow):

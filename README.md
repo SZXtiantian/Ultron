@@ -2,7 +2,7 @@
 
 **用自然语言组合机器人能力，以单次 SDK 调用为单位执行与调度。**
 
-Agentic OS 由终端 Agent 客户端和调度内核组成。客户端负责对话、上下文和 LLM 规划；任务以完整 Python 脚本执行，调用类型化 SDK 或开发者编写的 App。Kernel 统一处理调用契约、依赖、资源互斥、运动许可、确认、超时和记录。
+Agentic OS 由终端 Agent 客户端和调度内核组成。客户端负责对话、上下文和 LLM 规划；任务以完整 Python 脚本执行，调用类型化 SDK 或开发者编写的 App。Kernel 统一处理调用契约、依赖、七类逻辑队列、资源互斥、运动许可、确认、超时和记录。
 
 [中文文档](gitbook/zh/README.md) · [English Docs](gitbook/en/README.md) · [快速开始](gitbook/zh/getting-started/quickstart.md) · [SDK 参考](gitbook/zh/sdk/overview.md) · [开发 App](gitbook/zh/agentic-app/develop-agent-apps.md)
 
@@ -23,7 +23,7 @@ flowchart LR
 | 组成 | 责任 |
 | --- | --- |
 | 客户端 | 中文 TUI、连续对话、上下文压缩、对话/任务模式、步骤显示与结果回复 |
-| SDK | `sdk.robot`、`sdk.system`、`sdk.llm` 的类型化方法、输入和结果 |
+| SDK | `sdk.robot`、`sdk.system`、`sdk.llm`、`sdk.memory` 的类型化方法、输入和结果 |
 | App | 可复用的业务代码，通过 SDK 组合功能，不嵌套调用 App |
 | Skill | 向模型说明 SDK 和 App 的知识文档，不执行代码、不嵌套 Skill |
 | Kernel | 以单次 SDK 提交为单位，处理依赖、资源、许可、确认和生命周期 |
@@ -38,7 +38,7 @@ flowchart LR
 ```bash
 python deploy/install.py --root "$HOME/agentic_os"
 export PATH="$HOME/agentic_os/bin:$PATH"
-agentic call system.info
+agentic sdk call system.info
 ```
 
 安装器创建 Python 虚拟环境，下载并校验 Node 24.16.0，构建客户端；需要访问 Python/npm 软件源和 nodejs.org。代码、运行时、配置和数据都放在指定根目录，不修改系统服务或 shell 配置。无需手动激活虚拟环境。Windows 入口为 `bin/agentic.cmd`；真实 ROS 后端要求 Linux。
@@ -66,8 +66,8 @@ AGENTIC_LLM_API_KEY=your-private-key
 agentic
 ```
 
-- `/chat`：自然语言交流，读取接口资料但不执行任务。
-- `/task`：模型规划并执行任务，展示步骤，根据执行记录回复。
+- `/mode chat`：自然语言交流，读取接口资料但不执行任务。
+- `/mode task`：模型规划并执行任务，展示步骤，根据执行记录回复。
 - `/clear`：清空当前上下文和显示；任务记录与产物保留。
 - `/exit`：退出；上下文保存在 `var/conversations/<id>/context.json`，下次可载入。
 
@@ -75,15 +75,15 @@ Enter 发送，Shift+Enter 换行，Ctrl+T 切换模式，Ctrl+O 展开步骤。
 
 ## 多对话与任务调度
 
-`/new 名称` 创建对话，`/sessions` 列表，`/switch ID` 切换。规划中补充输入会撤销旧草稿；执行中新输入默认追加，前序成功后重新规划。`/parallel 内容` 提交独立任务，`/replace 内容` 原子替换排队任务，`/interrupt 内容` 停止后再执行。
+`/new 名称` 创建对话，`/sessions` 列表，`/switch 名称或ID` 切换，找不到时不会创建；`/delete [名称或ID]` 停止后删除会话，default 受保护。规划中补充输入会撤销旧草稿；执行中新输入默认追加，前序成功后重新规划。`/send parallel 内容` 提交独立任务，`/send replace 内容` 原子替换排队任务，`/send interrupt 内容` 停止后再执行。
 
 每份脚本对应 Kernel 管理的 ACB 和 worker，AST 编译为带条件与依赖的图，App 的 SDK 操作运行时扩展。默认 FIFO，也可配置 fair 按对话公平轮转；独立资源可以并行，冲突资源成组互斥。未知物理停止状态会持久隔离资源，不会因取消 Python 调用便宣称硬件已停止。
 
 ```bash
-agentic tasks --json
-agentic task-status ACB_ID --json
-agentic resources --json
-agentic cancel ACB_ID
+agentic task list --json
+agentic task show ACB_ID --json
+agentic resource list --json
+agentic task stop ACB_ID
 ```
 
 [调度与停止](gitbook/zh/kernel-modules/scheduler.md) · [多对话客户端](gitbook/zh/client/overview.md)
@@ -93,7 +93,7 @@ agentic cancel ACB_ID
 只生成、校验并保存脚本，不运行其中的 SDK 或 App：
 
 ```bash
-agentic ask "拍一张照片，等待5秒，再拍一张" --mode task --plan-only
+agentic plan "拍一张照片，等待5秒，再拍一张"
 ```
 
 任务脚本可以这样组合接口：
@@ -127,7 +127,7 @@ arm_duration_s = 4.0
 未知字段、错误类型和超范围值会在 App 导入前拒绝。查看最终值与来源：
 
 ```bash
-agentic app-config pick_block
+agentic app config pick_block
 ```
 
 默认设置和配置规则不进入模型的 App 能力目录。详见[App Manifest](gitbook/zh/agentic-app/app-manifest.md)。
@@ -143,3 +143,5 @@ ROS 通过显式 `ros.setup`、`ros.python` 和通信参数加载，不 source �
 ## 许可证
 
 本项目采用 [Apache License 2.0](LICENSE)。
+
+SDK、逻辑队列、请求类型与资源访问模式的关系见[统一设计](gitbook/zh/agentic-runtime/capability-design.md)。

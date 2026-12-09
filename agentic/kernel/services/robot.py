@@ -1,5 +1,6 @@
 """Robot operation service and resource policy, independent of ROS imports."""
 from agentic.kernel.catalog import builtin
+from agentic.kernel.services.robot_resources import RobotResources
 
 class RobotService:
     def __init__(self,control,*,camera=None,discovery=None,simulated=False):
@@ -38,15 +39,16 @@ class RobotService:
     async def transform_points(self, points_m, source_frame, target_frame):
         return await self.control.transform_points(points_m=points_m,source_frame=source_frame,target_frame=target_frame)
     def register(self,registry):
+        policy=RobotResources(self.simulated)
         names=('status','snapshot','move','model','get_joint_state','set_joint_pulses','offset_joint_pulses',
                'gripper_state','set_gripper','arm_pose','forward_kinematics','inverse_kinematics',
                'plan_arm_move','plan_relative_move','execute_arm_plan','point_cloud','transform_points')
         for name in names:
             if name not in ('status','snapshot') and (self.control is None or not hasattr(self.control,name)):continue
-            resources=('mock.base',) if self.simulated and name=='move' else (() if name in ('status','model') else
-                (('mock.arm','mock.gripper','mock.camera') if self.simulated else ('robot.arm','robot.gripper','robot.camera','robot.base')))
+            usage=policy.envelope(name)
             summary=None
             if not self.simulated and name=='execute_arm_plan':summary=self.control.approval
             elif not self.simulated and name in ('set_joint_pulses','offset_joint_pulses','set_gripper'):
                 summary=lambda params,kind=name:self.control.control_approval(kind,params)
-            registry.register(builtin('robot.'+name,resources,getattr(self,name),simulated=self.simulated,approval_summary=summary))
+            registry.register(builtin('robot.'+name,usage.resources,getattr(self,name),simulated=self.simulated,approval_summary=summary,
+                resource_resolver=lambda params,method=name:policy.usage(method,params),uncertain_resources=usage.uncertain))

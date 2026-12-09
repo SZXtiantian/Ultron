@@ -29,10 +29,10 @@ def properties(s):
 
 def generate():
     outputs={}
-    for domain in ('robot','llm','system'):
+    for domain in ('robot','llm','system','memory'):
         head='"""Generated from sdk/contracts.py by deploy/generate_sdk.py; do not edit."""\n'
         types=head+'from dataclasses import dataclass,field\nfrom typing import Any\nfrom agentic.sdk.types import Request,Result\n\n'
-        client=head+'from typing import Any\nfrom agentic.sdk.invocation import Call,Method\nfrom agentic.sdk.contracts import CONTRACTS\nfrom .types import *\n\nclass '+domain.upper().replace('ROBOT','Robot').replace('SYSTEM','System')+'SDK:\n    def __init__(self,channel):self._channel=channel\n'
+        client=head+'from typing import Any\nfrom agentic.sdk.invocation import Call,Method\nfrom agentic.sdk.contracts import CONTRACTS\nfrom .types import *\n\nclass '+domain.upper().replace('ROBOT','Robot').replace('SYSTEM','System').replace('MEMORY','Memory')+'SDK:\n    def __init__(self,channel):self._channel=channel\n'
         seen=set()
         for name,c in CONTRACTS.items():
             if not name.startswith(domain+'.'):continue
@@ -69,7 +69,7 @@ def generate():
         outputs['agentic/sdk/'+domain+'/types.py']=types
         client=client.replace('from .types import *','from .types import (\n'+''.join('    '+name+',\n' for name in sorted(seen))+')')
         outputs['agentic/sdk/'+domain+'/client.py']=client
-        outputs['agentic/sdk/'+domain+'/__init__.py']='"""Public '+domain+' SDK."""\nfrom .client import '+domain.upper().replace('ROBOT','Robot').replace('SYSTEM','System')+'SDK\n'
+        outputs['agentic/sdk/'+domain+'/__init__.py']='"""Public '+domain+' SDK."""\nfrom .client import '+domain.upper().replace('ROBOT','Robot').replace('SYSTEM','System').replace('MEMORY','Memory')+'SDK\n'
     return {path:source.rstrip()+'\n' for path,source in outputs.items()}
 
 if __name__=='__main__':
@@ -78,4 +78,6 @@ if __name__=='__main__':
         stale=[p for p,s in outputs.items() if not (ROOT/p).exists() or (ROOT/p).read_text(encoding='utf-8')!=s]
         if stale:raise SystemExit('Generated SDK is stale: '+', '.join(stale))
     else:
-        for p,s in outputs.items():(ROOT/p).write_text(s,encoding='utf-8')
+        for p,s in outputs.items():
+            (ROOT/p).parent.mkdir(parents=True,exist_ok=True)
+            (ROOT/p).write_text(s,encoding='utf-8',newline='\n')

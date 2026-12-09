@@ -33,4 +33,4 @@ Verify topics, base frame, workspace, joint limits, gripper calibration and the 
 
 The user or system bringup owns drivers, cameras, lidar and kinematics nodes. Agentic does not manage vendor bringup lifecycle or restart the whole ROS stack per task.
 
-Keep `allow_motion=false` while inspecting `agentic catalog`, `agentic call robot.status` and the required read-only sensors. Discovery is not a complete health check. A method in the SDK may be absent from the configured catalog. Validate limits, feedback and confirmation policy separately before enabling motion.
+Keep `allow_motion=false` while inspecting `agentic sdk list`, `agentic sdk call robot.status` and the required read-only sensors. Discovery is not a complete health check. A method in the SDK may be absent from the configured catalog. Validate limits, feedback and confirmation policy separately before enabling motion.

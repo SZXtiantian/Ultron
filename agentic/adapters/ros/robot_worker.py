@@ -143,8 +143,14 @@ class Worker:
         request = GetBusServoState.Request()
         request.cmd = [GetBusServoCmd(id=i, get_position=1) for i in (1, 2, 3, 4, 5, 10)]
         response = self.call(GetBusServoState, self.payload['state_service'], request)
-        if len(response.state) != 6 or any(len(value.position) != 1 for value in response.state):
-            raise Failure("servo_feedback", "Physical servo position feedback is incomplete")
+        if len(response.state) != 6:
+            raise Failure("servo_feedback", "Physical servo position feedback is incomplete",
+                          {'expected_state_count':6,'returned_state_count':len(response.state)})
+        invalid=[i for i,value in zip((1,2,3,4,5,10),response.state) if len(value.position)!=1]
+        if invalid:
+            raise Failure("servo_feedback", "Physical servo position feedback is incomplete",
+                          {'invalid_joint_ids':invalid,'returned_position_counts':{
+                              str(i):len(value.position) for i,value in zip((1,2,3,4,5,10),response.state)}})
         return {str(i): int(value.position[0]) for i, value in zip((1, 2, 3, 4, 5, 10), response.state)}
 
 

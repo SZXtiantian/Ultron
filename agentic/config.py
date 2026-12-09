@@ -29,6 +29,7 @@ default_mode = "chat"
 context_chars = 96000
 context_tokens = 64000
 output_tokens = 8192
+memory_retrieval = true
 
 [robot]
 backend = "mock"
@@ -109,17 +110,17 @@ class Config:
         self.client = self.raw.get("client", {})
         if not all(isinstance(section, dict) for section in (self.kernel, self.robot, self.llm, self.ros, self.client)):
             raise AgenticError("config", "Configuration sections must be TOML tables")
+        if type(self.client.get('memory_retrieval',True)) is not bool:raise AgenticError('config','client.memory_retrieval must be boolean')
         if self.client.get('default_mode','chat') not in {'chat','task'}:
             raise AgenticError('config','client.default_mode must be chat or task')
         if self.kernel.get('scheduling','fifo') not in {'fifo','fair'}:raise AgenticError('config','scheduling must be fifo or fair')
         for name,default,low,high in [('max_workers',4,1,32),('max_tasks',64,1,1024),('queue_timeout',300,1,86400),('cleanup_timeout',8,1,120)]:
             value=self.kernel.get(name,default)
             if type(value)is not int or not low<=value<=high:raise AgenticError('config','Invalid kernel.'+name)
-        capacities=self.kernel.get('resources',{})
-        if not isinstance(capacities,dict) or any(not isinstance(k,str) or type(v)is not int or not 1<=v<=64 for k,v in capacities.items()):
-            raise AgenticError('config','Invalid resource capacities')
-        # Physical robot locks cannot be made concurrent through configuration.
-        if any(k.startswith(('robot.','mock.')) and v!=1 for k,v in capacities.items()):raise AgenticError('config','Device resource capacity must remain one')
+        from agentic.kernel.queues import configuration
+        configuration(self.kernel.get('queues'),self.kernel.get('scheduling','fifo'))
+        from agentic.kernel.requests import capacities
+        capacities(self.kernel.get('resources',{}))
         for name,default,low in [('context_tokens',64000,8192),('output_tokens',8192,1024)]:
             value=self.client.get(name,default)
             if type(value)is not int or not low<=value<=1000000:raise AgenticError('config','Invalid client.'+name)

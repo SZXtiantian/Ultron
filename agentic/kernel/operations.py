@@ -21,6 +21,16 @@ class Operation:
     started_at: float | None = None
     finished_at: float | None = None
     approval: dict | None = None
+    queue: str | None = None
+    kind: str = "internal"
+    owner: dict | None = None
+    resource_claims: list[dict] = field(default_factory=list)
+    uncertain_resources: list[str] = field(default_factory=list)
+    ready_at: float | None = None
+    queue_wait_s: float | None = None
+    running_s: float | None = None
+    cancel_requested_at: float | None = None
+    cancellation_s: float | None = None
 
     def to_dict(self):
         return asdict(self)

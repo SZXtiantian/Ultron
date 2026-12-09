@@ -1,6 +1,6 @@
 # System SDK
 
-Domain methods pass through Kernel contracts, permissions, scheduling and recording. Availability comes from `agentic catalog`; not every SDK method is registered by every backend.
+Domain methods pass through Kernel contracts, permissions, scheduling and recording. Availability comes from `agentic sdk list`; not every SDK method is registered by every backend.
 
 | Method | Purpose | Effect |
 | --- | --- | --- |

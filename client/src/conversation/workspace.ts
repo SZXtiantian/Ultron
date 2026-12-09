@@ -35,16 +35,27 @@ export class Workspace extends EventEmitter {
   }catch{}finally{this.polling=false;}
  }
  async list(){return this.connection.request('sessions');}
- async create(title='新对话'){
+ async create(title?:string){
   const row=await this.connection.request('create_session',{title});return this.select(row.id,title);
  }
- async select(id:string,title?:string){
-  if(!/^[A-Za-z0-9_-]{1,64}$/.test(id))throw new Error('无效对话 ID。');
-  const rows=await this.list();const matches=rows.filter((r:any)=>r.id===id||r.id.startsWith(id));if(matches.length>1)throw new Error('ID 前缀不唯一。');const meta=matches[0];
-  if(meta)id=meta.id;
+ async select(selector:string,title?:string){
+  const meta=await this.connection.request('resolve_session',{selector:selector.trim()});
+  const id=meta.id;
+  if(typeof id!=='string')throw new Error('会话解析失败。');
   let conversation=this.conversations.get(id);
-  if(!conversation){conversation=new Conversation(this.connection,id);await conversation.initialize();conversation.title=title??meta?.title??id;this.conversations.set(id,conversation);}
+  if(!conversation){conversation=new Conversation(this.connection,id);await conversation.initialize();this.conversations.set(id,conversation);}
+  conversation.title=meta.title??title??id;
   this.current=conversation;this.emit('selected',conversation);return conversation;
+ }
+ async remove(selector=this.current.id){
+  const meta=await this.connection.request('resolve_session',{selector});
+  if(meta.id==='default')throw new Error('default 不能删除；用 /clear 清空其上下文。');
+  const cached=this.conversations.get(meta.id);
+  if(cached)for(const run of cached.active.values())run.cancelled=true;
+  const result=await this.connection.request('delete_session',{selector:meta.id});
+  cached?.dispose();this.conversations.delete(meta.id);this.cursor.delete(meta.id);
+  if(this.current.id===meta.id)await this.select('default');
+  this.emit('deleted',meta.id);return result;
  }
  async stopAll(){for(const row of await this.list())await this.connection.request('stop_conversation',{conversation_id:row.id});}
 }

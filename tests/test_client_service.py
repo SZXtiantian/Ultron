@@ -11,6 +11,7 @@ class ClientServiceTests(unittest.IsolatedAsyncioTestCase):
         self.temp=tempfile.TemporaryDirectory();self.root=initialize(Path(self.temp.name));self.config=Config(self.root)
         self.kernel=Kernel(self.config);endpoint=await self.kernel.start();private_write(self.root/'var/run/kernel.json',json.dumps(endpoint))
         self.events=[];self.service=Service(self.config,self.events.append)
+        for key in ('a','b'):private_write(self.root/'var/conversations'/key/'meta.json',json.dumps({'id':key,'title':key}))
     async def asyncTearDown(self):await self.kernel.stop();self.temp.cleanup()
     async def request(self,method,conversation='a',**params):return await self.service.dispatch(method,{'conversation_id':conversation,**params},'request')
     async def test_context_and_modes_are_isolated_and_legacy_context_is_preserved(self):

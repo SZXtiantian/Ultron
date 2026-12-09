@@ -1,44 +1,75 @@
-# 命令行
+# 命令行与交互指令
 
-全局参数：`--root PATH` 指定根目录，`--json` 输出结构化结果。`agentic` 默认进入 `chat`。App/SDK 的 `--args` 是 JSON 对象。
-
-| 命令 | 用途 |
-| --- | --- |
-| `agentic init` | 初始化当前根目录，已有配置不覆盖；不安装完整 Node 客户端 |
-| `agentic status` | 查询已运行 Kernel 的健康响应 |
-| `agentic kernel start` | 启动或连接 Kernel |
-| `agentic kernel stop` | 停止 Kernel；只应在任务空闲时手动使用 |
-| `agentic catalog` | 查看当前登记的 SDK 能力，必要时启动 Kernel |
-| `agentic call <capability> --args '{}'` | 不经 LLM 规划，提交一个 SDK 能力 |
-| `agentic app <app_id> --args '{}'` | 不经 LLM 规划，运行指定 App |
-| `agentic app-config <app_id>` | 查看最终 App 配置和来源，不启动 Kernel |
-| `agentic ask "文字" --mode chat` | 单次自然语言对话 |
-| `agentic ask "文字" --mode task` | 单次模型规划与任务执行 |
-| `agentic run policy.py` | 校验并运行本地任务脚本 |
-| `agentic chat` | 连续交互 TUI |
-| `agentic chat --plain` | 普通行输入模式 |
-
-`call`、`app`、`ask`、`run` 支持 `--plan-only`。对于 `ask`，应与 `--mode task` 配合；对话模式本来就不执行任务。单次 `ask` 没有交互式动作确认，会拒绝要求确认的运动；需要确认时使用连续客户端，不要为了绕过提示而关闭确认策略。
+## 打开客户端
 
 ```bash
+agentic
+agentic chat --session "工作台" --mode task
+agentic chat --plain
+```
+
+agentic 等同于 agentic chat。--root 指定部署目录，--json 输出结构化结果；可放在对应子命令后。--session 接受已存在的名称、完整 ID 或唯一 ID 前缀，不会创建会话。--mode chat/task 指定启动模式。
+
+## 一次性输入
+
+```bash
+agentic ask "介绍当前能力"
+agentic ask "执行明确的任务" --mode task
+agentic plan "拍照，等待5秒，再拍照"
+```
+
+ask 默认对话模式；指定 task 才执行。plan 只生成、校验并保存脚本，不运行脚本中的 SDK/App。需要逐次动作确认时使用交互客户端；一次性 ask 会拒绝交互确认请求。
+
+## 管理与开发命令
+
+| 分组 | 命令 | 作用 |
+| --- | --- | --- |
+| 状态 | status | 查询已运行 Kernel |
+| 内核 | kernel start / stop | 启动或停止空闲 Kernel |
+| 会话 | session list / new [名称] | 列表、创建 |
+| 会话 | session delete / stop 选择项 | 停止后删除，或只停止；default 不可删除 |
+| 任务 | task list [--session 选择项] | 查看任务 |
+| 任务 | task show / stop ID | 查询、请求取消，支持唯一 ID 前缀 |
+| 资源 | resource list | 占用、等待及隔离 |
+| 资源 | resource reset 名称 --verified-stopped | 操作者核实设备停止后清除隔离 |
+| SDK | sdk list / call 能力 --args '{}' | 能力目录、无 LLM 的直接调用 |
+| App | app list / run 名称 --args '{}' | 应用目录、无 LLM 的直接运行 |
+| App | app config 名称 | 有效设置及来源，不导入 App 或启动 Kernel |
+| 脚本 | run 文件.py [--plan-only] | 校验与运行脚本 |
+| 初始化 | init | 初始化根目录，不是完整安装 |
+
+sdk call、app run、run 的 --plan-only 均只准备脚本。App 自己的 mode="plan" 则会运行 App，可能真实读取传感器，两者不同。
+
+```bash
+agentic session new "工作台"
+agentic session list
+agentic sdk call system.info
+agentic app config pick_block
+agentic task list --json
 agentic --help
-agentic app --help
-agentic call system.sleep --args '{"seconds":1}'
-agentic app-config pick_block --json
-agentic run policy.py --plan-only
+agentic session --help
 ```
 
-CLI 的 `call robot.snapshot` 是面向用户的命令形式；脚本中的公共接口是 `sdk.robot.snapshot()`，没有 `sdk.call("robot.snapshot")`。
+## TUI 与普通行输入：同一套指令
 
-## 多任务管理
+| 指令 | 作用 |
+| --- | --- |
+| /help | 指令帮助 |
+| /mode [chat或task] | 查询/切换模式 |
+| /new [名称] | 创建并切换会话；空名称自动生成唯一名称 |
+| /sessions | 显示短 ID、名称、当前会话标记，没有列表序号 |
+| /switch 名称或ID | 切换；不存在或有歧义时报错，不会创建 |
+| /delete [名称或ID] | 停止后删除；省略为当前会话，删除当前后回到 default |
+| /tasks [ID] | 列表或详情，仅当前会话 |
+| /stop [ID] | 省略停止当前会话全部规划和任务；有 ID 时请求取消单个任务 |
+| /send parallel或after或replace或interrupt 内容 | 明确指定插入方式 |
+| /clear | 清空当前上下文，保留任务记录和照片 |
+| /exit | 脱离客户端，后台任务继续 |
 
-```bash
-agentic tasks --json
-agentic task-status ACB_ID --json
-agentic cancel ACB_ID
-agentic stop-conversation CONVERSATION_ID
-agentic resources --json
-agentic reset-resource NAME --verified-stopped
-```
+普通输入在规划时补充原要求，执行时默认追加；/send parallel 为独立任务，after 为后续，replace 仅替换草稿或排队任务，interrupt 为停止后再处理。
 
-最后一条仅用于操作者已独立核实设备停止之后；仍被后端持有的资源拒绝释放。TUI 中 Ctrl+C 停止当前对话，/exit 脱离但不停止后台任务。
+Enter 发送，Shift+Enter 换行；Ctrl+T 切换模式，Ctrl+O 展开步骤，Ctrl+C 停止当前会话。YES/NO 只对当前动作确认有效。停止不是硬件急停，未知完成状态会隔离资源。
+
+## 删除边界
+
+删除只移除该会话元数据、模式和上下文；任务、照片、安装配置保留。default 不可删除，用 /clear 清空。删除后旧客户端再保存该 ID 会报错，不会恢复被删目录。名称优先按完整 ID、唯一名称、唯一 ID 前缀解析；名称重复或前缀有歧义必须提供完整 ID。

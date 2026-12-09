@@ -55,8 +55,8 @@ def install(root, *, wheel=None, node_archive=None):
             launcher.write_text('#!/bin/sh\nROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)\n'
                                 + 'exec "$ROOT/.venv/bin/python" -m ' + module + ' --root "$ROOT" "$@"\n')
             launcher.chmod(0o755)
-    (root / "var/install.json").write_text(json.dumps({"format": 1, "version": "0.3.0.dev1", "sdk_contract_version": 4, **client,
-              "managed_apps": ["inspect_station","pick_block"], "managed_skills": ["sdk/core", "sdk/robot", "sdk/system", "sdk/llm", "app/inspect_station","app/pick_block"]}, indent=2), encoding="utf-8")
+    (root / "var/install.json").write_text(json.dumps({"format": 1, "version": "0.4.1.dev1", "sdk_contract_version": 5, **client,
+              "managed_apps": ["inspect_station","pick_block"], "managed_skills": ["sdk/core", "sdk/robot", "sdk/system", "sdk/llm", "sdk/memory", "app/inspect_station","app/pick_block"]}, indent=2), encoding="utf-8")
     return root
 
 

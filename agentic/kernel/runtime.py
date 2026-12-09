@@ -10,12 +10,13 @@ from agentic.kernel.gateway import Gateway
 class Kernel:
     def __init__(self,config):
         self.config=config
-        components=Components(config);self.catalog=components.catalog;self.robot=components.robot
+        components=Components(config);self.catalog=components.catalog;self.robot=components.robot;self.memory=components.memory
         self.scheduler=Scheduler(self.catalog,allow_motion=config.robot.get('allow_motion',False),
             require_motion_confirmation=config.robot.get('require_motion_confirmation',True),
             timeout=config.call_timeout,audit=config.root/'var/log/operations.jsonl',
             policy=config.kernel.get('scheduling','fifo'),capacities=config.kernel.get('resources',{}),
-            cleanup_timeout=config.kernel.get('cleanup_timeout',8))
+            cleanup_timeout=config.kernel.get('cleanup_timeout',8),queues=config.kernel.get('queues'),
+            queue_timeout=config.kernel.get('queue_timeout',300))
         import json
         from agentic.config import private_write
         fault_path=config.root/'var/data/resource_faults.json'

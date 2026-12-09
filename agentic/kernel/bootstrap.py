@@ -7,9 +7,13 @@ from agentic.kernel.services.system import SystemService
 class Components:
     def __init__(self,config):
         from agentic.adapters.llm.completions import Completions
+        from agentic.kernel.bindings import check_profiles
+        check_profiles()
         self.catalog=Catalog()
         self.llm=LLMService(Completions(config));self.system=SystemService()
         self.llm.register(self.catalog);self.system.register(self.catalog)
+        from agentic.kernel.services.memory import MemoryService
+        self.memory=MemoryService(config.root);self.memory.register(self.catalog)
         if config.robot.get('backend','mock')=='mock':
             from agentic.adapters.robot_mock import MockRobot
             self.robot=MockRobot(config);self.robot_service=RobotService(self.robot,simulated=True)

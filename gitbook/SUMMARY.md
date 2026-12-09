@@ -15,11 +15,13 @@
 
 * [对话、任务与上下文](zh/client/overview.md)
 * [命令行](zh/client/commands.md)
+* [上下文与长期记忆](zh/client/context.md)
 
 ## Agentic Runtime
 
 * [任务执行流程](zh/agentic-runtime/overview.md)
 * [整体架构与边界](zh/agentic-runtime/architecture.md)
+* [SDK、队列与资源统一设计](zh/agentic-runtime/capability-design.md)
 * [权限、执行边界与审计](zh/agentic-runtime/permissions-safety-audit.md)
 
 ## Agent App
@@ -54,6 +56,7 @@
 * [System SDK](zh/sdk/system-api/README.md)
   * [sdk.system.info](zh/sdk/system-api/info.md)
   * [sdk.system.sleep](zh/sdk/system-api/sleep.md)
+* [Memory SDK](zh/sdk/memory-api/README.md)
 * [Llm SDK](zh/sdk/llm-api/README.md)
   * [sdk.llm.chat](zh/sdk/llm-api/chat.md)
 
@@ -61,6 +64,7 @@
 
 * [Kernel 模块](zh/kernel-modules/README.md)
 * [调度、资源与操作状态](zh/kernel-modules/scheduler.md)
+* [Robot SDK 资源策略](zh/kernel-modules/robot-resources.md)
 
 ## Reference
 

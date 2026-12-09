@@ -8,9 +8,10 @@ from agentic.sdk.errors import AgenticError
 
 PROBE = '''import json
 import time
+import uuid
 import rclpy
 rclpy.init()
-node = rclpy.create_node("agentic_readonly_probe")
+node = rclpy.create_node("agentic_probe_"+uuid.uuid4().hex[:12])
 try:
     deadline = time.monotonic() + 2.0
     while time.monotonic() < deadline:

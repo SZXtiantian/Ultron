@@ -1,9 +1,11 @@
 """Loopback RPC and authentication; delegates task and operation ownership."""
+from agentic.kernel.deadlines import bounded
 import asyncio
 import hmac
 import json
 import os
 import time
+import re
 from agentic.sdk.errors import AgenticError
 from agentic.protocol.codec import MAX_MESSAGE,encode
 
@@ -22,17 +24,29 @@ class Gateway:
     async def dispatch(self,payload):
         admin=self.authenticate(payload);method=payload.get('method');tasks=self.kernel.tasks
         if method=='health':return {'ready':True,'protocol_version':2,'backend':self.kernel.config.robot.get('backend','mock'),
-                                    'pid':os.getpid(),'active_tasks':len(tasks.active()),'active_models':sum(r['state'] in ('queued','running') for r in self.kernel.models.requests.values())}
+                                    'pid':os.getpid(),'active_tasks':len(tasks.active()),'active_models':sum(not r['job'].done() for r in self.kernel.models.requests.values())}
         if method=='catalog':return self.kernel.catalog.describe()
-        if method in {'shutdown','open_task','submit_task','tasks','task_status','cancel_task','stop_conversation','events','resources','approve_operation','model_start','model_status','model_cancel','reset_resource','conversation_epoch'}:
+        if method in {'shutdown','open_task','submit_task','tasks','task_status','cancel_task','stop_conversation','events','resources','approve_operation','model_start','model_status','model_cancel','reset_resource','conversation_epoch','memory_search'}:
             if not admin:raise AgenticError('unauthorized','Administrative client operation required')
+            if method=='memory_search':
+                from agentic.kernel.identity import identity
+                params=self.kernel.catalog.get('memory.search').validate({'query':payload.get('query'),'limit':payload.get('limit',3)})
+                owner=payload.get('conversation_id')
+                if not isinstance(owner,str) or not re.fullmatch(r'[A-Za-z0-9_-]{1,64}',owner):raise AgenticError('arguments','Invalid conversation identity')
+                token=identity.set({'session':owner,'source':'client'})
+                try:
+                    async def search():
+                        async with self.kernel.scheduler.admission.acquire(self.kernel.catalog.get('memory.search').resources,queue='memory',owner='memory:'+owner,group=owner,kind='query',source='client_memory'):
+                            return await self.kernel.memory.search(**params)
+                    return await bounded(search(),self.kernel.config.kernel.get('queue_timeout',300))
+                finally:identity.reset(token)
             if method=='conversation_epoch':return {'epoch':tasks.epoch_for(payload.get('conversation_id'))}
             if method=='model_start' and payload.get('conversation_epoch') is not None and payload['conversation_epoch']!=tasks.epoch_for(payload.get('conversation_id')):raise AgenticError('cancelled','Stale conversation generation')
-            if method=='model_start':return self.kernel.models.start(payload.get('messages'),payload.get('conversation_id','cli'),payload.get('stream',False),payload.get('json_mode',False))
+            if method=='model_start':return self.kernel.models.start(payload.get('messages'),payload.get('conversation_id','cli'),payload.get('stream',False),payload.get('json_mode',False),payload.get('purpose','reply'))
             if method=='model_status':return self.kernel.models.get(payload.get('model_id'),payload.get('after',0))
             if method=='model_cancel':return self.kernel.models.cancel(payload.get('model_id'))
             if method=='shutdown':
-                if tasks.active() or self.kernel.scheduler.resources.held or any(r['state'] in ('queued','running') for r in self.kernel.models.requests.values()):raise AgenticError('busy','Stop active tasks and wait for cleanup before shutting down')
+                if tasks.active() or self.kernel.scheduler.resources.held or any(not r['job'].done() for r in self.kernel.models.requests.values()):raise AgenticError('busy','Stop active tasks and wait for cleanup before shutting down')
                 self.kernel.stop_requested.set();return {'stopping':True}
             if method=='approve_operation':
                 row=tasks.load(payload.get('acb_id'))
@@ -45,7 +59,7 @@ class Gateway:
                 return tasks.submit(payload.get('source'),conversation_id=payload.get('conversation_id','cli'),
                     request_id=payload.get('request_id'),request=payload.get('request'),plan_only=payload.get('plan_only',False),
                     after=payload.get('after'),replace=payload.get('replace'),conversation_epoch=payload.get('conversation_epoch'))
-            if method=='tasks':return [{k:v for k,v in tasks.view(r).items() if k not in ('graph','operation_graph')} for r in tasks.records.values() if payload.get('conversation_id') in (None,r['conversation_id'])]
+            if method=='tasks':return tasks.list(payload.get('conversation_id'))
             if method=='task_status':return tasks.report(payload.get('acb_id'))
             if method=='cancel_task':return tasks.cancel(payload.get('acb_id'))
             if method=='stop_conversation':
@@ -62,7 +76,11 @@ class Gateway:
                 del resource.quarantined[name]
                 if resource.on_change:resource.on_change()
                 return {'released':name,'operator_verified':True}
-            if method=='resources':return self.kernel.scheduler.resources.snapshot()
+            if method=='resources':
+                result=self.kernel.scheduler.resources.snapshot()
+                for name,row in result['queues'].items():
+                    row['enabled']=any(c.queue==name for c in self.kernel.catalog.capabilities.values())
+                return result
         if method=='close_task' and admin and tasks.maintenance:
             return {'closed':True,'operations':await tasks.finish_maintenance()}
         task_id=payload.get('task_id');row=tasks.records.get(task_id)
@@ -79,7 +97,9 @@ class Gateway:
             scope=payload.get('scope')
             if scope is not None and tasks.scopes.get(scope,{}).get('task_id')!=task_id:raise AgenticError('resources','Invalid resource scope')
             if scope is not None:
-                required={name for name in self.kernel.catalog.get(payload.get('capability')).resources if name.startswith(('robot.','mock.'))}
+                capability=self.kernel.catalog.get(payload.get('capability'))
+                params=capability.validate(payload.get('params',{}))
+                required={c.name for c in capability.usage(params).resources if c.name.startswith(('robot.','mock.'))}
                 if not required.issubset(self.kernel.scheduler.resources.scopes.get(scope,frozenset())):raise AgenticError('resource_scope','Phase must reserve every device needed by its SDK calls')
             return {'id':self.kernel.scheduler.submit(task_id,payload.get('capability'),payload.get('params',{}),
                 after=payload.get('after',[]),timeout=payload.get('timeout'),source_node=node,app_call=payload.get('app_call'),scope=scope)}
@@ -92,7 +112,7 @@ class Gateway:
 
     async def handle(self, reader, writer):
         try:
-            raw = await asyncio.wait_for(reader.readline(), 10)
+            raw = await bounded(reader.readline(), 10)
             if len(raw) > MAX_MESSAGE or not raw.endswith(b"\n"):
                 raise AgenticError("request", "Invalid request size or framing")
             payload = json.loads(raw)

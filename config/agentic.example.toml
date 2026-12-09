@@ -4,6 +4,7 @@ context_chars = 96000 # Character budget for conversation history, not an exact 
 
 context_tokens = 64000 # Set to the actual provider context window; estimates are conservative.
 output_tokens = 8192
+memory_retrieval = true # Retrieve explicit Session facts; never automatically write chat history.
 
 [kernel]
 port = 0
@@ -44,3 +45,24 @@ workspace = [[0.10, 0.35], [-0.18, 0.18], [0.015, 0.30]]
 joint_pulse_limits = { "1" = [0, 1000], "2" = [0, 1000], "3" = [0, 1000], "4" = [0, 1000], "5" = [0, 1000], "10" = [150, 650] }
 gripper_open_pulse = 150
 gripper_closed_pulse = 650
+
+# Optional lane overrides. Omitted lanes inherit kernel.scheduling and built-in limits.
+[kernel.queues.model]
+max_inflight = 2
+max_pending = 128
+per_session_pending = 32
+policy = "fair"
+
+# Effective concurrency is also bounded by actual provider/device resource capacity.
+[kernel.resources]
+llm = 2
+
+# Lane and request-kind limits do not override resource conflicts or motion permission.
+[kernel.queues.manipulation]
+max_inflight = 4
+per_session_inflight = 2
+
+[kernel.queues.manipulation.kind_limits]
+command = 1
+query = 2
+compute = 2

@@ -1,10 +1,12 @@
 """ACB registry, Kernel-owned workers, bounded admission and durable lifecycle."""
+from agentic.kernel.deadlines import bounded
 import asyncio,hashlib,json,re,time,uuid
 from collections import deque
 from agentic.config import new_token,private_write
 from agentic.sdk.errors import AgenticError
 from agentic.execution.compiler import compile_policy
 from agentic.kernel.resources import Resources
+from agentic.kernel.requests import ResourceClaim
 from agentic.kernel import processes
 
 TERMINAL={'succeeded','failed','cancelled','cleanup_failed','interrupted'}
@@ -43,9 +45,9 @@ class Tasks:
         row=self.records.get(op.task_id)
         if row:
             graph=row.setdefault('operation_graph',{})
-            graph[op.id]={'id':op.id,'capability':op.capability,'dependencies':op.dependencies,'source_node':op.source_node,'app_call':op.app_call,'state':op.state}
+            graph[op.id]={'id':op.id,'capability':op.capability,'dependencies':op.dependencies,'source_node':op.source_node,'app_call':op.app_call,'state':op.state,'queue':op.queue,'kind':op.kind,'owner':op.owner,'resource_claims':op.resource_claims,'uncertain_resources':op.uncertain_resources,'ready_at':op.ready_at,'queue_wait_s':op.queue_wait_s}
             if op.state=='running' and self.scheduler.catalog.get(op.capability).motion:
-                row['last_motion_resources']=list(self.scheduler.catalog.get(op.capability).resources)
+                row['last_motion_resources']=sorted(set(row.get('last_motion_resources',[]))|set(op.uncertain_resources))
             # Keep the last physical uncertainty until finalization confirms all operations.
             current=[entry for entry in self.scheduler.operations.values() if entry.task_id==op.task_id and entry.state not in {'succeeded','failed','timed_out','cancelled','blocked'}]
             row['waiting_reason']=None if any(entry.state=='running' for entry in current) else next((entry.waiting_reason for entry in current if entry.waiting_reason),None)
@@ -59,6 +61,17 @@ class Tasks:
         if key in self.records:return self.records[key]
         try:return json.loads((self.config.root/'var/tasks'/key/'acb.json').read_text())
         except (OSError,ValueError):raise AgenticError('not_found','ACB not found') from None
+    def list(self,conversation_id=None,limit=100):
+        rows={key:self.view(row) for key,row in self.records.items()}
+        for path in (self.config.root/'var/tasks').glob('*/acb.json'):
+            if path.parent.name in rows:continue
+            try:
+                row=json.loads(path.read_text())
+                if row.get('id')==path.parent.name:rows[row['id']]=row
+            except (OSError,ValueError,KeyError):continue
+        selected=[r for r in rows.values() if conversation_id in (None,r.get('conversation_id'))]
+        selected.sort(key=lambda r:(r.get('state') in TERMINAL,-r.get('created_at',0)))
+        return [{k:v for k,v in row.items() if k not in ('graph','operation_graph')} for row in selected[:limit]]
     def active(self):return [r for r in self.records.values() if r['state'] not in TERMINAL]
     def epoch_for(self,conversation_id):return self.boot_id+':'+str(self.epochs.get(conversation_id,0))
     def submit(self,source,*,conversation_id='cli',request_id=None,request=None,plan_only=False,after=None,replace=None,conversation_epoch=None):
@@ -104,7 +117,7 @@ class Tasks:
     def cancel(self,key,reason='operator'):
         row=self.load(key)
         if row['state'] in TERMINAL:return self.view(row)
-        if row['state']=='cancelling':return self.view(row)
+        if row['state'] in ('cancelling','finalizing'):return self.view(row)
         row.update(state='cancelling',cancel_reason=str(reason)[:128],waiting_reason='cleanup')
         self.save(row);self.publish('task',key,state='cancelling')
         self.jobs[key].cancel()
@@ -128,9 +141,9 @@ class Tasks:
         if not names:raise AgenticError('arguments','Scope not declared in App manifest')
         if any(v['task_id']==key for v in self.scopes.values()):raise AgenticError('resources','Nested resource scopes are forbidden')
         row=self.load(key)
-        if self.config.robot.get('backend','mock')=='mock':names=[n.replace('robot.','mock.') for n in names if n!='robot.base']
+        if self.config.robot.get('backend','mock')=='mock':names=[n.replace('robot.','mock.') for n in names]
         scope=uuid.uuid4().hex
-        entry={'task_id':key,'manager':self.scheduler.resources.acquire(names,owner=key+':scope',group=row['conversation_id']),
+        entry={'task_id':key,'manager':self.scheduler.resources.acquire([ResourceClaim(n) for n in names],owner=key+':scope',group=row['conversation_id'],acb_id=key,source='phase'),
                'names':names,'state':'waiting','acquired':False}
         self.scopes[scope]=entry;row['waiting_reason']='phase_resources';self.save(row)
         async def acquire():
@@ -184,7 +197,7 @@ class Tasks:
         row['_entered']=True
         report={'ok':False,'error':{'code':'task_process','message':'Task did not complete'}}
         try:
-            manager=self.workers.acquire(['runtime.worker'],owner=row['id'],group=row['conversation_id'])
+            manager=self.workers.acquire(['runtime.worker'],owner=row['id'],group=row['conversation_id'],acb_id=row['id'],source='worker')
             acquired=False
             async def admit():
                 nonlocal acquired
@@ -196,13 +209,13 @@ class Tasks:
                 row['waiting_reason']='worker_capacity'
                 await manager.__aenter__();acquired=True
             try:
-                await asyncio.wait_for(admit(),self.config.kernel.get('queue_timeout',300))
+                await bounded(admit(),self.config.kernel.get('queue_timeout',300))
                 row.update(state='running',started_at=time.time(),waiting_reason=None);self.save(row);self.publish('task',row['id'],state='running')
                 if row['plan_only']:report={'ok':True,'script':row['_source'],'executed':False}
                 else:
                     def started(process):
                         row['_process']=process;row['pid']=process.pid;self.save(row)
-                    report=await asyncio.wait_for(processes.run(self.config,self.endpoint,{'id':row['id'],'secret':row['secret']},row['_source'],started,row['_configurations']),self.config.task_timeout)
+                    report=await bounded(processes.run(self.config,self.endpoint,{'id':row['id'],'secret':row['secret']},row['_source'],started,row['_configurations']),self.config.task_timeout)
             finally:
                 if acquired:await manager.__aexit__(None,None,None)
         except asyncio.CancelledError:report={'ok':False,'error':{'code':'cancelled','message':'Task stopped; inspect operation records for physical state'}}

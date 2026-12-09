@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "agentic-os"
-version = "0.3.0.dev1"
+version = "0.4.1.dev1"
 description = "Robot agent client and SDK-call scheduling kernel"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -25,6 +25,7 @@ include = ["agentic", "agentic.*"]
 "share/agentic/skills/sdk/robot" = ["skills/sdk/robot/SKILL.md"]
 "share/agentic/skills/sdk/system" = ["skills/sdk/system/SKILL.md"]
 "share/agentic/skills/sdk/llm" = ["skills/sdk/llm/SKILL.md"]
+"share/agentic/skills/sdk/memory" = ["skills/sdk/memory/SKILL.md"]
 "share/agentic/skills/app/inspect_station" = ["skills/app/inspect_station/SKILL.md"]
 "share/agentic/skills/app/pick_block" = ["skills/app/pick_block/SKILL.md"]
 "share/agentic/config" = ["config/agentic.example.toml"]

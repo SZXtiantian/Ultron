@@ -89,7 +89,7 @@ class ConfigurationTests(unittest.TestCase):
         self.override.write_text('arm_duration_s = 4.0\n')
         entry=self.root/'apps/pick_block/main.py'
         entry.write_text('raise RuntimeError("App must not be imported by config query")\n')
-        process=subprocess.run([sys.executable,'-m','agentic','--root',str(self.root),'app-config','pick_block','--json'],
+        process=subprocess.run([sys.executable,'-m','agentic','--root',str(self.root),'app','config','pick_block','--json'],
                                cwd=SOURCE,capture_output=True,text=True,timeout=15)
         self.assertEqual(process.returncode,0,process.stderr)
         result=json.loads(process.stdout)

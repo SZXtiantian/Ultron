@@ -3,6 +3,7 @@ import json
 from pathlib import Path
 import sys
 import time
+import uuid
 
 
 def capture(payload):
@@ -14,7 +15,7 @@ def capture(payload):
 
     timeout = payload["timeout"]
     rclpy.init()
-    node = rclpy.create_node("agentic_camera_capture")
+    node = rclpy.create_node("agentic_camera_"+uuid.uuid4().hex[:12])
     selected = []
     started_at = time.time()
     def receive(message):

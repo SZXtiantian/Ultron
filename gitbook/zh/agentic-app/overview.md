@@ -10,7 +10,7 @@ async def main(sdk, apps):
 也可以绕过模型规划：
 
 ```bash
-agentic app inspect_station --args '{"station":"station-a"}'
+agentic app run inspect_station --args '{"station":"station-a"}'
 ```
 
 ## 内置 App
@@ -27,7 +27,7 @@ agentic app inspect_station --args '{"station":"station-a"}'
 `apps.run` 接收本轮业务参数，如颜色、站点和显式步骤。持久参数由 AppContext 加载 App 默认值和用户覆盖，不作为模型自由填写的任务参数。查看配置：
 
 ```bash
-agentic app-config pick_block
+agentic app config pick_block
 ```
 
 一个 App 不调用另一个 App；跨 App 组合由外层任务脚本完成。App 内部每个 SDK 调用分别经过 Kernel 调度，不把整个 App 锁成一个不可见的大操作。

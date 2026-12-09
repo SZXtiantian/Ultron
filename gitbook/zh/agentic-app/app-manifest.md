@@ -45,8 +45,8 @@ arm_duration_s = 4.0
 ## 查询与模型可见性
 
 ```bash
-agentic app-config pick_block
-agentic app-config pick_block --json
+agentic app config pick_block
+agentic app config pick_block --json
 ```
 
 返回有效 `values`、逐字段 `sources`（app/user）、默认和覆盖路径、覆盖文件是否存在。查询不启动 Kernel、不导入 App。

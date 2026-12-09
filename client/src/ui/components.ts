@@ -95,7 +95,7 @@ export class Welcome implements Component {
  render(width:number){
   return new Text(paint.bold(paint.text('和机器人交流，从这里开始。'))+'\n\n'+
    paint.cyan('对话模式')+paint.muted('  讨论问题、了解能力，不执行动作。')+'\n'+
-   paint.amber('任务模式')+paint.muted('  使用 /task 切换，提交机器人任务。')+'\n\n'+
+   paint.amber('任务模式')+paint.muted('  使用 /mode task 切换，提交机器人任务。')+'\n\n'+
    paint.muted('在下方输入。/help 查看操作方式。'),2,1).render(Math.max(1,width));
  }
 }

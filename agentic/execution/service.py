@@ -24,43 +24,49 @@ def identifier(value):
 class Service:
     def __init__(self,config,emit):
         self.config,self.emit=config,emit
+        from agentic.execution.sessions import Sessions
+        self.sessions=Sessions(config.root)
         self.turns={};self.model_jobs={};self.approvals={}
     def conversation(self,params):
-        import re
         key=params.get('conversation_id','default')
-        if not isinstance(key,str) or not re.fullmatch('[A-Za-z0-9_-]{1,64}',key):raise AgenticError('conversation','Invalid conversation ID')
-        directory=self.config.root/'var/conversations'/key
-        directory.mkdir(parents=True,exist_ok=True)
-        return key,directory
+        return key,self.sessions.path(key)
     async def admin(self):return Transport(await connect(self.config,start=True))
     async def dispatch(self,method,params,request_id):
-        root=self.config.root;conversation,directory=self.conversation(params)
+        root=self.config.root
+        if method=='sessions':return self.sessions.list()
+        if method=='resolve_session':return self.sessions.resolve(params.get('selector'))
+        if method=='create_session':return self.sessions.create(params.get('title'))
+        if method=='delete_session':
+            from agentic.execution.sessions import stop_session
+            row=self.sessions.resolve(params.get('selector'))
+            if row['id']=='default':raise AgenticError('session_protected','default cannot be deleted; use /clear')
+            for turn in self.turns.values():
+                if turn['conversation_id']==row['id']:turn['cancelled']=True
+            for (owner,key),job in list(self.model_jobs.items()):
+                if owner==row['id']:job.cancel()
+            return await stop_session(self.config,self.sessions,row['id'],delete=True)
+        conversation,directory=self.conversation(params)
         if method=='initialize':
-            return {'client':{**self.config.client,'default_mode':(directory/'mode.txt').read_text() if (directory/'mode.txt').exists() else self.config.client.get('default_mode','chat')},'model':self.config.llm.get('model',''),'backend':self.config.robot.get('backend','mock'),'conversation_id':conversation}
-        if method=='sessions':
-            result=[]
-            for path in sorted((root/'var/conversations').glob('*/meta.json')):
-                try:result.append(json.loads(path.read_text()))
-                except (ValueError,OSError):continue
-            return result
-        if method=='create_session':
-            key=uuid.uuid4().hex
-            title=params.get('title','新对话')
-            if not isinstance(title,str) or len(title)>128:raise AgenticError('conversation','Invalid title')
-            private_write(root/'var/conversations'/key/'meta.json',json.dumps({'id':key,'title':title},ensure_ascii=False))
-            return {'id':key,'title':title}
-        meta=directory/'meta.json'
-        if not meta.exists():private_write(meta,json.dumps({'id':conversation,'title':'默认对话' if conversation=='default' else '对话'}))
+            return {'client':{**self.config.client,'default_mode':(directory/'mode.txt').read_text() if (directory/'mode.txt').exists() else self.config.client.get('default_mode','chat')},
+                    'model':self.config.llm.get('model',''),'backend':self.config.robot.get('backend','mock'),'conversation_id':conversation,'session':self.sessions.info(conversation)}
+        if method=='history':
+            role,content=params.get('role'),params.get('content')
+            if role not in {'user','assistant'} or not isinstance(content,str) or len(content.encode())>1024*1024:raise AgenticError('arguments','Invalid history entry')
+            path=directory/'history.jsonl'
+            if path.is_symlink():raise AgenticError('invalid_root','History cannot be a symlink')
+            fd=os.open(path,os.O_WRONLY|os.O_CREAT|os.O_APPEND,0o600)
+            with os.fdopen(fd,'w',encoding='utf-8') as stream:stream.write(json.dumps({'role':role,'content':content,'turn_id':params.get('turn_id')},ensure_ascii=False)+'\n')
+            return {'saved':True}
         if method=='set_mode':
             if params.get('mode') not in {'chat','task'}:raise AgenticError('mode','Invalid mode')
             private_write(directory/'mode.txt',params['mode']);return {'mode':params['mode']}
         if method=='model':
             turn_id=params.get('turn_id')
-            if turn_id and (turn_id not in self.turns or self.turns[turn_id].get('cancelled')):raise AgenticError('cancelled','Planning generation was superseded')
+            if turn_id and (turn_id not in self.turns or self.turns[turn_id].get('cancelled') or self.turns[turn_id]['conversation_id']!=conversation):raise AgenticError('cancelled','Planning generation was superseded')
             admin=await self.admin()
             if turn_id and self.turns[turn_id].get('cancelled'):raise AgenticError('cancelled','Generation superseded')
             created=await admin.request('model_start',messages=params.get('messages'),conversation_id=conversation,
-                conversation_epoch=self.turns.get(turn_id,{}).get('epoch'),stream=bool(params.get('stream')),json_mode=params.get('json_mode') is True and self.config.llm.get('json_mode',True))
+                conversation_epoch=self.turns.get(turn_id,{}).get('epoch'),purpose=params.get('purpose','reply'),stream=bool(params.get('stream')),json_mode=params.get('json_mode') is True and self.config.llm.get('json_mode',True))
             model_id=created['id'];cursor=0;job_key=(conversation,turn_id or str(request_id));self.model_jobs[job_key]=asyncio.current_task()
             try:
                 if turn_id and self.turns[turn_id].get('cancelled'):raise asyncio.CancelledError
@@ -70,7 +76,7 @@ class Service:
                     for text in reply['chunks']:self.emit({'event':'delta','request_id':request_id,'conversation_id':conversation,'turn_id':turn_id,'text':text})
                     if reply['state'] not in ('queued','running'):
                         if reply['state']!='succeeded':raise AgenticError(**(reply['error'] or {'code':'cancelled','message':'Model request stopped'}))
-                        result=reply['result'];break
+                        result=reply['result'];result['scheduling']={k:reply.get(k) for k in ('queue','purpose','created_at','started_at','finished_at','queue_wait_s')};break
                     await asyncio.sleep(.05)
                 if turn_id and self.turns[turn_id].get('cancelled'):raise AgenticError('cancelled','Stale model response discarded')
                 if params.get('purpose')=='planning' and turn_id in self.turns:
@@ -100,6 +106,8 @@ class Service:
                     from agentic.kernel.bootstrap import Components
                     capabilities=Components(self.config).catalog.describe();source='configured_backend'
             return {'capabilities':capabilities,'apps':Apps(root,None).catalog(),'skills':skills(root),'source':source,'backend':self.config.robot.get('backend','mock')}
+        if method=='memory_search':
+            return await (await self.admin()).request('memory_search',conversation_id=conversation,query=params.get('query'),limit=3)
         if method=='begin_turn':
             key=uuid.uuid4().hex
             mode=(directory/'mode.txt').read_text() if (directory/'mode.txt').exists() else self.config.client.get('default_mode','chat')
@@ -149,6 +157,17 @@ class Service:
                 if not pending[0].done():pending[0].set_result(allow)
                 return {'recorded':True}
             return await (await self.admin()).request('approve_operation',acb_id=params.get('acb_id'),id=op,allow=allow)
+        if method=='resolve_task':
+            import re
+            selector=params.get('selector','');admin=await self.admin()
+            if not isinstance(selector,str) or not re.fullmatch('[0-9a-f]{1,32}',selector):raise AgenticError('arguments','Enter a task ID or unique prefix')
+            if len(selector)==32:
+                row=await admin.request('task_status',acb_id=selector)
+                if row['acb']['conversation_id']!=conversation:raise AgenticError('unauthorized','Task belongs to another session')
+                return {'id':selector}
+            rows=await admin.request('tasks',conversation_id=conversation);matches=[r['id'] for r in rows if r['id'].startswith(selector)]
+            if len(matches)!=1:raise AgenticError('task_not_found' if not matches else 'task_ambiguous','Task ID is missing or ambiguous; use the full ID')
+            return {'id':matches[0]}
         if method in ('tasks','task_status','cancel_task','events','resources'):
             admin=await self.admin()
             if method=='tasks':return await admin.request('tasks',conversation_id=conversation if not params.get('all') else None)

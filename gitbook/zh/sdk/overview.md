@@ -1,6 +1,6 @@
 # SDK 概览
 
-SDK 是面向任务脚本和 App 的类型化 Python 接口。统一契约位于 `agentic/sdk/contracts.py`，领域 `client.py` 和 `types.py` 由 `deploy/generate_sdk.py` 生成。文档中的参数/返回表依据契约版本 4；实际后端支持以 `agentic catalog` 为准。
+SDK 是面向任务脚本和 App 的类型化 Python 接口。统一契约位于 `agentic/sdk/contracts.py`，领域 `client.py` 和 `types.py` 由 `deploy/generate_sdk.py` 生成。文档中的参数/返回表依据契约版本 5；实际后端支持以 `agentic sdk list` 为准。
 
 ## 领域
 
@@ -9,8 +9,9 @@ SDK 是面向任务脚本和 App 的类型化 Python 接口。统一契约位于
 | [sdk.robot](robot-api/README.md) | 通用感知、反馈、运动学、机械臂/关节/夹爪控制 |
 | [sdk.system](system-api/README.md) | 主机信息、单调时钟等待 |
 | [sdk.llm](llm-api/README.md) | 显式消息的模型文字生成 |
+| [sdk.memory](memory-api/README.md) | 显式事实的 remember/search/forget；默认 Session 隔离 |
 
-SDK 不包含木块业务检测、抓取步骤、通用文件访问、任意进程执行、长期记忆或真实导航接口。`apps.run` 属于执行层，不是 Kernel SDK。
+SDK 不包含木块业务检测、抓取步骤、通用文件访问、任意进程执行、真实导航接口。`apps.run` 属于执行层，不是 Kernel SDK。
 
 ## 调用与结果
 

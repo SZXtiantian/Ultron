@@ -93,8 +93,9 @@ async def follow(admin,key,*,approve=None,progress=None):
             snapshot=await admin.request('task_status',acb_id=key)
             operations=snapshot.get('operations',snapshot.get('report',{}).get('operations',[]))
             for operation in operations:
-                if progress and seen.get(operation['id'])!=operation['state']:
-                    seen[operation['id']]=operation['state'];await progress(operation)
+                marker=(operation['state'],operation.get('waiting_reason'))
+                if progress and seen.get(operation['id'])!=marker:
+                    seen[operation['id']]=marker;await progress(operation)
                 if not snapshot['done'] and operation['state']=='awaiting_approval' and operation['id'] not in asked:
                     asked.add(operation['id']);approvals[operation['id']]=asyncio.create_task(decide(operation))
             if snapshot['done']:return snapshot['report']

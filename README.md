@@ -16,7 +16,7 @@
   <a href="https://github.com/SZXtiantian/Ultron/stargazers"><img alt="GitHub stars" src="https://img.shields.io/github/stars/SZXtiantian/Ultron?style=flat&amp;logo=github"></a>
 </p>
 
-Ultron lets developers use natural language to combine robot perception and control. For a request such as “check the robot’s status at the current station and take a photo,” the client can generate a Python task script that calls the built-in inspection app. The app reads the robot’s status and requests a camera frame through the SDK. The kernel schedules each call and records its result.
+Ultron is an operating system for embodied AI. Its guiding idea is that developers can build applications around human intent, with robots of different forms carrying out the same task in ways that suit how they sense and act. Our aim is to turn goals expressed in natural language into action in the physical world, across devices and environments.
 
 ## System architecture
 

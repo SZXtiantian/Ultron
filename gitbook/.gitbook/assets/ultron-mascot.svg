@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="144" height="144" viewBox="0 0 144 144" role="img" aria-labelledby="title">
+  <title id="title">Smiling Ultron robot</title>
+  <defs>
+    <linearGradient id="shell" x1=".25" y1="0" x2=".7" y2="1" gradientUnits="objectBoundingBox">
+      <stop stop-color="#f7faff"/>
+      <stop offset=".58" stop-color="#d1ddea"/>
+      <stop offset="1" stop-color="#9aafc6"/>
+    </linearGradient>
+    <linearGradient id="visor" x2="0" y2="1">
+      <stop stop-color="#34475f"/>
+      <stop offset="1" stop-color="#25364c"/>
+    </linearGradient>
+  </defs>
+  <g stroke="#26364b" stroke-width="3.5" stroke-linejoin="round" stroke-linecap="round">
+    <!-- The two rounded antennae lean outward from the helmet. -->
+    <path fill="#bbcddd" d="M27 61C21 51 15 32 17 24Q18 20 22 24L44 47ZM117 61C123 51 129 32 127 24Q126 20 122 24L100 47Z"/>
+    <path fill="url(#shell)" d="M19 75C17 44 33 24 53 18C65 14 79 14 91 18C113 25 127 45 125 75L119 100C113 119 93 131 72 132C51 131 31 119 25 100Z"/>
+    <!-- A central ridge and two broad plates describe the silver helmet. -->
+    <path fill="#e9f1f8" stroke="#8da1b9" stroke-width="2.5" d="M58 19Q53 33 57 44L69 55Q72 58 75 55L87 44Q91 32 86 19"/>
+    <path fill="none" stroke="#fff" stroke-width="4" d="M31 49Q36 35 48 29M66 22Q71 21 76 22"/>
+    <path fill="url(#visor)" d="M26 68C29 55 40 51 53 54L66 58Q72 60 78 58L91 54C104 51 115 55 118 68L115 83C112 97 95 107 72 109C49 107 32 97 29 83Z"/>
+    <g fill="#f5847c" stroke-width="3">
+      <rect x="9" y="66" width="15" height="25" rx="6" fill="#adbed1"/>
+      <rect x="120" y="66" width="15" height="25" rx="6" fill="#adbed1"/>
+      <path d="M18 60C23 56 28 59 28 64L31 88Q32 95 26 98Q20 100 17 94C13 84 13 67 18 60Z" fill="#d9e5f1"/>
+      <path d="M126 60C121 56 116 59 116 64L113 88Q112 95 118 98Q124 100 127 94C131 84 131 67 126 60Z" fill="#d9e5f1"/>
+    </g>
+    <g stroke="none">
+      <ellipse cx="49" cy="76" rx="10" ry="12" fill="#ff847d"/>
+      <ellipse cx="95" cy="76" rx="10" ry="12" fill="#ff847d"/>
+      <g fill="#fff7ef">
+        <circle cx="46.5" cy="72.5" r="3.6"/>
+        <circle cx="92.5" cy="72.5" r="3.6"/>
+      </g>
+    </g>
+    <path fill="none" stroke="#ffccc0" stroke-width="3.7" d="M64 90Q72 98 80 90"/>
+    <path fill="#bccedf" stroke="#768da7" stroke-width="2.6" d="M53 112Q72 122 91 112L85 122Q72 128 59 122Z"/>
+  </g>
+</svg>

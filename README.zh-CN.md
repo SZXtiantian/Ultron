@@ -1,6 +1,4 @@
-<p align="center"><a href="gitbook/.gitbook/assets/ultron-transparent-hd.png"><img src="gitbook/.gitbook/assets/ultron-robot.png" alt="Ultron 机器人" width="128" height="128"></a></p>
-
-<h1 align="center">Ultron · 具身智能操作系统</h1>
+<h1 align="center"><img src="gitbook/.gitbook/assets/ultron-mascot.svg" alt="" width="44" height="44" align="absmiddle">&nbsp;Ultron · 具身智能操作系统</h1>
 
 <p align="center"><strong lang="zh-CN">简体中文</strong> · <a href="README.md" lang="en">English</a></p>
 

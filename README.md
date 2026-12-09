@@ -1,4 +1,6 @@
-<h1 align="center">🤖 Ultron · An Operating System for Embodied AI</h1>
+<p align="center"><img src="gitbook/.gitbook/assets/ultron-robot.png" alt="Ultron robot" width="96" height="96"></p>
+
+<h1 align="center">Ultron · An Operating System for Embodied AI</h1>
 
 <p align="center"><a href="README.zh-CN.md" lang="zh-CN">简体中文</a> · <strong lang="en">English</strong></p>
 

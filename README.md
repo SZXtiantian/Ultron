@@ -14,7 +14,6 @@
   <a href="gitbook/en/getting-started/ros.md"><img alt="ROS 2" src="https://img.shields.io/badge/ROS-2-22314E?logo=ros&amp;logoColor=white"></a>
   <a href="LICENSE"><img alt="Apache License 2.0" src="https://img.shields.io/badge/License-Apache%202.0-4E7D32"></a>
   <a href="https://github.com/SZXtiantian/Ultron/stargazers"><img alt="GitHub stars" src="https://img.shields.io/github/stars/SZXtiantian/Ultron?style=flat&amp;logo=github"></a>
-  <a href="https://github.com/SZXtiantian/Ultron/forks"><img alt="GitHub forks" src="https://img.shields.io/github/forks/SZXtiantian/Ultron?style=flat&amp;logo=github"></a>
 </p>
 
 Ultron lets developers use natural language to combine robot perception and control. For a request such as “check the robot’s status at the current station and take a photo,” the client can generate a Python task script that calls the built-in inspection app. The app reads the robot’s status and requests a camera frame through the SDK. The kernel schedules each call and records its result.

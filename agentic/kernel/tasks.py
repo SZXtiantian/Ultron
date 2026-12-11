@@ -87,7 +87,7 @@ class Tasks:
             if old['sha256']!=digest:raise AgenticError('duplicate','Request already submitted with different source')
             return self.view(self.load(old['id']))
         if len(self.active())>=self.config.kernel.get('max_tasks',64):raise AgenticError('busy','Task admission limit reached')
-        _,graph=compile_policy(source)
+        _,graph=compile_policy(source,self.scheduler.catalog.capabilities)
         if request is not None and (not isinstance(request,str) or len(request)>64000):raise AgenticError('arguments','Invalid request text')
         after=after or []
         if not isinstance(after,list) or len(after)>16:raise AgenticError('arguments','Invalid task dependencies')
@@ -131,7 +131,7 @@ class Tasks:
         keys=[r['id'] for r in self.active() if r['conversation_id']==conversation_id]
         for key in keys:self.cancel(key,'conversation_stopped')
         return {'cancelling':keys}
-    async def begin_scope(self,key,app_id,name):
+    async def begin_scope(self,key,app_id,name,*,native=None):
         from agentic.execution.app_config import read_toml
         from agentic.execution.apps import Apps
         apps=Apps(self.config.root,None)
@@ -140,15 +140,17 @@ class Tasks:
         names=manifest.get('resource_scopes',{}).get(name)
         if not names:raise AgenticError('arguments','Scope not declared in App manifest')
         if any(v['task_id']==key for v in self.scopes.values()):raise AgenticError('resources','Nested resource scopes are forbidden')
-        row=self.load(key)
+        row=self.load(key) if native is None else {'conversation_id':native['session_id'],'state':'running'}
         if self.config.robot.get('backend','mock')=='mock':names=[n.replace('robot.','mock.') for n in names]
         scope=uuid.uuid4().hex
         entry={'task_id':key,'manager':self.scheduler.resources.acquire([ResourceClaim(n) for n in names],owner=key+':scope',group=row['conversation_id'],acb_id=key,source='phase'),
                'names':names,'state':'waiting','acquired':False}
-        self.scopes[scope]=entry;row['waiting_reason']='phase_resources';self.save(row)
+        self.scopes[scope]=entry;row['waiting_reason']='phase_resources'
+        if native is None:self.save(row)
         async def acquire():
             try:
                 await entry['manager'].__aenter__();entry['acquired']=True
+                if native:self.scheduler.check_owner(native)
                 if row['state']!='running':raise AgenticError('task_expired','Task stopped')
                 self.scheduler.resources.scopes[scope]=frozenset(names);entry['state']='acquired';row['waiting_reason']=None
                 self.publish('scope',key,scope_id=scope,resources=names,state='acquired')
@@ -169,7 +171,7 @@ class Tasks:
     async def end_scope(self,key,scope):
         entry=self.scopes.get(scope)
         if not entry or entry['task_id']!=key:raise AgenticError('resources','Scope unavailable')
-        if any(op.task_id==key and op.state not in {'succeeded','failed','timed_out','blocked','cancelled'} for op in self.scheduler.operations.values()):
+        if any(op.task_id==key and op.scope_id==scope and op.state not in {'succeeded','failed','timed_out','blocked','cancelled'} for op in self.scheduler.operations.values()):
             raise AgenticError('resources','Cannot release scope while operations are active')
         await self.release_scope(scope);self.publish('scope',key,scope_id=scope,state='released')
 
@@ -193,6 +195,40 @@ class Tasks:
             if node['state']!='running':raise AgenticError('graph_state','Only an active source node can complete')
             node['state']=state
         row['source_node']=node_id;self.publish('node',key,node_id=node_id,state=state)
+    async def run_graph(self,row):
+        from agentic.execution.native_ir import compile_graph
+        from agentic.kernel.taskgraph import TaskGraph
+        from agentic.execution.apps import Apps
+        from agentic.execution.acb.reconciliation import READ_ONLY
+        key=row['id']
+        apps=self.refresh_extensions()
+        graph=TaskGraph(compile_graph(row['_source'],self.scheduler.catalog.describe(),apps))
+        marker=self.config.root/'var/data/acb/managed'/row['conversation_id']/row['request_id']
+        mode=marker.read_text() if marker.is_file() else None
+        async def dispatch(node,n,params):
+            name=n['capability_id']
+            if mode and (name=='llm.chat' or mode=='observe' and name not in READ_ONLY):
+                raise AgenticError('acb_contract','Capability outside the archived execution contract')
+            owner=dict(session_id=row['conversation_id'],acb_id=key,agent_epoch=None,
+                       origin='dag_node',source='dag_node',graph_revision=1,policy_revision=1,
+                       node_id=node,call_id=node,attempt_id=key,agent_turn_id=None,
+                       causal_operation_ids=[graph.operations[d] for d in n['dependencies'] if d in graph.operations])
+            op_id=self.scheduler.submit(key,name,params,owner=owner,source_node=node,timeout=graph.cache.get(n.get('timeout_binding')))
+            graph.operations[node]=op_id
+            await self.scheduler.events[op_id].wait()
+            op=self.scheduler.get(key,op_id)
+            if op['state']!='succeeded':raise AgenticError(**op['error'])
+            return op['result']
+        def checkpoint(g):
+            row['execution_state']=g.snapshot()
+            self.save(row)
+        result=await graph.run(dispatch,checkpoint)
+        for stmt in row['graph']['nodes']:
+            states=[graph.states[k] for k,n in graph.nodes.items() if n['source_location'][0]==stmt['line']]
+            stmt['state']='succeeded' if 'SUCCEEDED' in states else 'failed' if 'FAILED' in states else 'skipped'
+        return dict(ok=not graph.errors,result=result,error=next(iter(graph.errors.values()),None),
+                    receipts=row.get('_receipts',[]),execution_dag=graph.graph,dag_trace=graph.snapshot())
+
     async def run(self,row):
         row['_entered']=True
         report={'ok':False,'error':{'code':'task_process','message':'Task did not complete'}}
@@ -213,9 +249,7 @@ class Tasks:
                 row.update(state='running',started_at=time.time(),waiting_reason=None);self.save(row);self.publish('task',row['id'],state='running')
                 if row['plan_only']:report={'ok':True,'script':row['_source'],'executed':False}
                 else:
-                    def started(process):
-                        row['_process']=process;row['pid']=process.pid;self.save(row)
-                    report=await bounded(processes.run(self.config,self.endpoint,{'id':row['id'],'secret':row['secret']},row['_source'],started,row['_configurations']),self.config.task_timeout)
+                    report=await bounded(self.run_graph(row),self.config.task_timeout)
             finally:
                 if acquired:await manager.__aexit__(None,None,None)
         except asyncio.CancelledError:report={'ok':False,'error':{'code':'cancelled','message':'Task stopped; inspect operation records for physical state'}}
@@ -233,7 +267,7 @@ class Tasks:
                 await self.release_scope(scope)
         operations=[op.to_dict() for op in self.scheduler.operations.values() if op.task_id==row['id']]
         if report.get('ok') and any(op['state']!='succeeded' for op in operations):report={'ok':False,'error':{'code':'task_incomplete','message':'Task left failed or unfinished operations'}}
-        cancelled=row['cancel_reason'] is not None or report.get('error',{}).get('code')=='cancelled'
+        cancelled=row['cancel_reason'] is not None or (report.get('error') or {}).get('code')=='cancelled'
         row.update(state=('cleanup_failed' if not clean else 'cancelled' if cancelled else 'succeeded' if report.get('ok') else 'failed'),
                    finished_at=time.time(),waiting_reason=None,error=report.get('error'))
         if clean and not any(op.get('error',{}).get('details',{}).get('command_may_have_been_sent') for op in operations if op.get('error')):row['last_motion_resources']=[]

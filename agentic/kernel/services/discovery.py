@@ -1,0 +1,601 @@
+"""Read installed extensions through scheduled capabilities from the live catalog."""
+from functools import partial
+from pathlib import Path
+from agentic.execution.apps import Apps, direct_directories
+from agentic.execution.app_config import ID
+from agentic.kernel.catalog import Capability, arguments
+from agentic.kernel.identity import identity
+from agentic.sdk.client import SDK
+from agentic.sdk.contracts import obj
+from agentic.sdk.errors import AgenticError
+from agentic.sdk.schema import validate
+
+
+_TEXT = {'type': 'string', 'minLength': 1, 'maxLength': 2048}
+_PIXEL = {'type': 'array', 'items': {'type': 'integer', 'minimum': 0}}
+_TARGET = obj({
+    'name': _TEXT,
+    'pixel': {**_PIXEL, 'minItems': 2, 'maxItems': 2, 'description': 'Image pixel [x,y], origin top left.'},
+    'bounds': {**_PIXEL, 'minItems': 4, 'maxItems': 4,
+               'description': 'Measured region [left,top,right,bottom] containing the contact pixel.'},
+}, ('name', 'pixel', 'bounds'), extra=True)
+_BIND_INPUT = obj({
+    'artifact_id': _TEXT,
+    'targets': {'type': 'array', 'minItems': 1, 'maxItems': 16, 'items': _TARGET},
+    'method': {'type':'string','enum':['auto','geometry','vlm']},
+}, ('artifact_id', 'targets'))
+_VERIFY_INPUT = obj({
+    'observation_id': _TEXT, 'artifact_id': _TEXT, 'predicate': _TEXT,
+    'effect': {'type': 'string', 'enum': ['payload_held','supported_by','tip_at']}, 'target': _TEXT,
+    'instance_id':_TEXT,'destination_id':_TEXT,
+    'position_m':{'type':'array','minItems':3,'maxItems':3,'items':{'type':'number'}},
+    'before_artifact_id': _TEXT, 'grip_operation_id': _TEXT, 'pose_operation_id': _TEXT,
+    'binding_operation_id': _TEXT,
+    'methods': {'type':'array','minItems':1,'maxItems':3,
+                'items':{'type':'string','enum':['sensor','geometry','vlm']}},
+})
+
+
+def text_arg(value):
+    return isinstance(value,str) and len(value)<=2048
+
+
+class AppTransport:
+    def __init__(self,kernel,owner,app_id,parent):
+        self.kernel,self.owner,self.app_id,self.parent=kernel,owner,app_id,parent
+
+    async def request(self,method,**payload):
+        key=self.owner['acb_id']
+        scheduler=self.kernel.scheduler
+        tasks=self.kernel.tasks
+        if method=='catalog':
+            owner={**self.owner,'causal_operation_ids':[self.parent]}
+            ident=scheduler.submit(key,'capability.search',{},owner=owner,app_call=self.app_id)
+            await scheduler.events[ident].wait()
+            op=scheduler.get(key,ident)
+            if op['state']!='succeeded':raise AgenticError(**op['error'])
+            return self.kernel.catalog.describe()
+        if method=='submit':
+            cap=scheduler.catalog.get(payload['capability'])
+            direct=tasks.records.get(key)
+            if direct is not None:
+                from agentic.execution.acb.reconciliation import READ_ONLY
+                marker=self.kernel.config.root/'var/data/acb/managed'/direct['conversation_id']/direct['request_id']
+                if marker.is_file() and (cap.name=='llm.chat' or marker.read_text()=='observe' and cap.name not in READ_ONLY):
+                    raise AgenticError('acb_contract','Capability outside the historical execution scope')
+            scope=payload.get('scope')
+            if scope:
+                tasks.scope_status(key,scope)
+                required={c.name for c in cap.usage(cap.validate(payload['params'])).resources
+                          if c.name.startswith(('robot.','mock.'))}
+                if not required<=scheduler.resources.scopes.get(scope,frozenset()):
+                    raise AgenticError('resource_scope','Operation exceeds App scope')
+            owner={**self.owner,'causal_operation_ids':[self.parent,*payload.get('after',[])]}
+            return {'id':scheduler.submit(key,cap.name,payload['params'],owner=owner,
+                        after=payload.get('after',()),timeout=payload.get('timeout'),scope=scope,
+                        source_node=owner.get('node_id'),app_call=self.app_id)}
+        if method=='operation':
+            op=scheduler.get(key,payload['id'])
+            if self.parent not in op['owner'].get('causal_operation_ids',[]):
+                raise AgenticError('unauthorized','Operation belongs to a different App invocation')
+            return op
+        if method=='begin_scope' and payload['app_id']==self.app_id:
+            return await tasks.begin_scope(key,self.app_id,payload['scope_name'],native=self.owner if self.owner.get('agent_epoch') else None)
+        if method=='scope_status':
+            return tasks.scope_status(key,payload['scope_id'])
+        if method=='end_scope':
+            return await tasks.end_scope(key,payload['scope_id'])
+        raise AgenticError('unauthorized','Unsupported App transport method')
+
+
+class Discovery:
+    def __init__(self,kernel):
+        self.kernel=kernel
+        self.delegations={}
+        self.root=kernel.config.root
+        self.catalog=kernel.catalog
+        self.sam3=None
+        self.graspgenx=None
+        python=kernel.config.vision.get('geometry_python')
+        if python:
+            from agentic.kernel.services.physical_evidence import compare,PerceptionWorker
+            if kernel.config.vision.get('graspgenx_root'):
+                model_root=Path(kernel.config.vision['graspgenx_root'])
+                self.graspgenx=PerceptionWorker(str(model_root/'venv/bin/python'),model_root,self.root,'graspgenx')
+            if kernel.config.vision.get('sam3_root'):
+                self.sam3=PerceptionWorker(python,kernel.config.vision['sam3_root'],self.root)
+            async def compare_instance(**params):
+                return await compare(kernel,python,params)
+            positions={'type':'array','minItems':2,'maxItems':2,'items':{
+                       'type':'array','minItems':3,'maxItems':3,'items':{'type':'number'}}}
+            schema=obj({'before':_TEXT,'after':_TEXT,'target':_TARGET,'positions':positions},('before','target'))
+            self.catalog.register(Capability('perception.compare_instance',
+                      'Segment a named observed region; compare paired calibrated RGB-D artifacts with a measured translation.',
+                      (),compare_instance,partial(validate,schema=schema),queue='perception',kind='query',
+                      metadata={'input_schema':schema,'parameters':list(schema['properties'])}))
+            if kernel.config.robot.get('backend')=='ladder':
+                from agentic.sdk.spatial import CONTRACTS
+                for name,contract in CONTRACTS.items():
+                    schema=contract.input_schema
+                    description=contract.description
+                    if name=='grasp.plan' and kernel.config.vision.get('grasp_backend_locked',False):
+                        installed=kernel.config.vision.get('grasp_backend','geometry')
+                        schema={**schema,'properties':{**schema['properties'],'backend':{'type':'string','enum':[installed]}}}
+                        description+=f' This deployment binds grasp.plan to {installed}. The backend parameter is optional.'
+                    async def geometric(_name=name,_output=contract.output,**params):
+                        frame=params['before']
+                        op=kernel.scheduler.operations[identity.get()['operation_id']]
+                        with kernel.acbs.store.connection() as db:
+                            import json
+                            raw=db.execute('SELECT operation FROM native_artifacts WHERE acb=? AND id=?',
+                                           (op.task_id,frame)).fetchone()
+                            if not raw:raise AgenticError('evidence','Expected a camera frame owned by this task')
+                            photo=json.loads(db.execute('SELECT body FROM native_operations WHERE id=?',(raw[0],)).fetchone()[0])
+                            if not (photo.get('result') or {}).get('image_available'):
+                                raise AgenticError('evidence','Expected a camera image')
+                            # The camera binding and the actuator share the same simulated scene in this deployment.
+                            changed=db.execute("SELECT 1 FROM native_operations WHERE json_extract(body,'$.kind')='command' AND json_extract(body,'$.started_at')>=? LIMIT 1",(photo['started_at'],)).fetchone()
+                        if changed:return dict(status='UNKNOWN',reason='scene_changed_since_observation')
+                        tracks=[]
+                        if _name in ('geometry.spatial_relation','perception.locate'):
+                            for previous in reversed(kernel.acbs.agent.history(op.task_id)):
+                                if previous['capability']=='perception.locate' and previous['state']=='succeeded':
+                                    item=previous['result']
+                                    if item.get('status')=='PASS' and item.get('observation_id'):
+                                        tracks.append({k:item.get(k) for k in ('observation_id','instance_id','object_id','name')})
+                        rejected=[]
+                        if _name=='grasp.plan':
+                            from agentic.kernel.services.physical_evidence import unsuccessful_grasps
+                            rejected=unsuccessful_grasps(kernel.acbs.agent.history(op.task_id))
+                        return _output(await compare(kernel,python,dict(operation=_name,_tracks=tracks,_rejected=rejected,_urdf=kernel.config.vision.get('kinematics_urdf'),**params)))
+                    meta={'input_schema':schema,'parameters':list(schema['properties']),'output_schema':contract.output_schema}
+                    self.catalog.register(Capability(name,description,(),geometric,partial(validate,schema=schema),
+                                                     queue='perception',kind='query',metadata=meta))
+        for name,handler,validator in (
+            ('capability.search',self.search,arguments(optional={'query':text_arg})),
+            ('capability.describe',self.describe,arguments({'name':text_arg})),
+            ('evidence.bind_targets',self.bind_targets,partial(validate,schema=_BIND_INPUT)),
+            ('evidence.verify',self.verify,partial(validate,schema=_VERIFY_INPUT)),
+            ('operation.read',self.read_operation,arguments({'id':text_arg})),
+            ('experience.search',self.search_experience,arguments({'query':text_arg})),
+            ('skill.search',self.search_skills,arguments(optional={'query':text_arg})),
+            ('skill.load',self.load_skill,arguments({'id':text_arg}, {'kind':text_arg})),
+        ):
+            import inspect
+            signature=inspect.signature(handler)
+            metadata={'parameters':list(signature.parameters)}
+            if isinstance(validator, partial) and validator.func is validate:
+                metadata['input_schema']=validator.keywords['schema']
+            self.catalog.register(Capability(name,handler.__doc__,(),handler,validator,kind='query',
+                                            metadata=metadata))
+        self.refresh()
+        # Static syscall ABI already bound by this Kernel. Accessing the immutable
+        # bootstrap descriptor performs no device I/O or extension discovery.
+        self.abi={}
+        for c in self.catalog.describe():
+            if 'input_schema' not in c:
+                if 'parameters' in c:
+                    self.abi[c['name']]=dict(arguments=c['parameters'],description=c['description'])
+                continue
+            output=c.get('output_schema',{})
+            variants=output.get('oneOf',[output])
+            backend=kernel.config.robot.get('backend','mock')
+            active=[v for v in variants if v.get('properties',{}).get('backend',{}).get('const')==backend] or variants
+            fields={k:v.get('type','value') for var in active for k,v in var.get('properties',{}).items()}
+            args=c['input_schema'].get('properties',{})
+            self.abi[c['name']]=dict(arguments={k:v if ('items' in v or 'properties' in v or 'enum' in v)
+                                                else v.get('type','value') for k,v in args.items()},
+                                     required=c['input_schema'].get('required',[]),returns=fields,
+                                     description=c['description'],physical_contract=c.get('physical_contract'))
+
+    def refresh(self):
+        apps=Apps(self.root,None)
+        import hashlib
+        current={'app.'+m['id'] for m in apps.catalog()}
+        for name in list(self.catalog.capabilities):
+            if name.startswith('app.') and name not in current:self.catalog.capabilities.pop(name)
+        for meta in apps.catalog():
+            name='app.'+meta['id']
+            directory=self.root/'apps'/meta['id']
+            digest=hashlib.sha256()
+            for p in sorted([*directory.glob('*.py'), directory/'app.toml']):
+                digest.update(p.name.encode())
+                digest.update(p.read_bytes())
+            version=digest.hexdigest()
+            old=self.catalog.capabilities.get(name)
+            if old and old.metadata['implementation_sha256']==version:continue
+            if old:self.catalog.capabilities.pop(name)
+            def bind(app_id):
+                async def run(**params):
+                    caller=identity.get()
+                    op=self.kernel.scheduler.operations[caller['operation_id']]
+                    from agentic.config import new_token
+                    from agentic.kernel.processes import run as isolated
+                    secret=new_token()
+                    transport=AppTransport(self.kernel,op.owner,app_id,op.id)
+                    self.delegations[op.id]=(secret,transport)
+                    try:
+                        direct=self.kernel.tasks.records.get(op.task_id)
+                        def started(process):
+                            if direct is not None:
+                                direct['pid']=process.pid
+                                self.kernel.tasks.save(direct)
+                        report=await isolated(self.kernel.config,self.kernel.tasks.endpoint,
+                             {'id':op.id,'secret':secret},None,started,(direct or {}).get('_configurations'),
+                             app={'id':app_id,'params':params})
+                    finally:
+                        self.delegations.pop(op.id,None)
+                    if not report['ok']:
+                        raise AgenticError(**report['error'])
+                    result=report['result']
+                    if direct is not None:
+                        direct.setdefault('_receipts',[]).extend(report['receipts'])
+                    if op.owner.get('agent_epoch') and report['receipts'] and not result.get('effect_verified'):
+                        raise AgenticError('effect_unconfirmed','App did not verify its effect',{'receipt':report['receipts'][-1]})
+                    return result
+                return run
+            accept=lambda v:True
+            self.catalog.register(Capability(name,meta.get('description',meta['id']),(),bind(meta['id']),
+                    arguments({k:accept for k in meta['parameters']},{k:accept for k in meta.get('optional_parameters',[])}),
+                    metadata={'manifest':meta,'version':meta.get('execution',{}).get('version',version),
+                              'implementation_sha256':version}))
+        return apps.catalog()
+
+    async def search(self,query=''):
+        """Find installed SDK capabilities and Apps by name or description."""
+        self.refresh()
+        import re
+        terms=set(re.findall(r'\w+',query.casefold()))-{'a','an','the','and','or','on','to','of'}
+        results=[]
+        for c in self.catalog.describe():
+            words=set(re.findall(r'[^\W_]+',str((c['name'],c['description'],c['queue'])).casefold()))
+            score=len(terms & words)
+            desc={k:c[k] for k in ('name','description','queue')}
+            schema=c.get('input_schema',{})
+            desc['arguments']={k:{f:v[f] for f in ('type','enum','default','description') if f in v}
+                               for k,v in schema.get('properties',{}).items()}
+            desc['required']=schema.get('required',[])
+            output=c.get('output_schema',{})
+            desc['result_fields']={k:v.get('type',v.get('const','value')) for variant in output.get('oneOf',[output])
+                                   for k,v in variant.get('properties',{}).items()}
+            results.append((score,desc))
+        results.sort(key=lambda r:(-r[0],r[1]['name']))
+        hits=[d for score,d in results if score]
+        return hits or [d for _,d in results]
+
+    async def describe(self,name):
+        """Read the bound capability's input, output, resources and execution contract."""
+        apps=self.refresh()
+        desc=self.catalog.get(name).describe()
+        if name.startswith('app.'):
+            desc['manifest']=next(a for a in apps if 'app.'+a['id']==name)
+        return desc
+
+    async def read_operation(self,id):
+        """Retrieve an owned persisted operation's outcome and structured data."""
+        key=identity.get()['source']
+        import json
+        with self.kernel.acbs.store.connection() as db:
+            record=db.execute('SELECT body FROM native_operations WHERE acb=? AND id=?',(key,id)).fetchone()
+        if not record:raise AgenticError('not_found','No such operation in this ACB')
+        return json.loads(record[0])
+
+    async def search_experience(self,query):
+        """Retrieve experience records in the current task scope."""
+        return await self.kernel.acbs.memory.retrieve_experience(query,'TASK',acb_id=identity.get()['source'])
+
+    def skill_files(self):
+        for kind in ('sdk','app'):
+            for folder in direct_directories(self.root/'skills'/kind):
+                path=folder/'SKILL.md'
+                if not ID.fullmatch(folder.name) or path.is_symlink() or not path.is_file():
+                    raise AgenticError('skill','Invalid installed Skill')
+                yield kind,folder.name,path
+
+    async def search_skills(self,query=''):
+        """List installed Skill identifiers. The content is loaded only on request."""
+        entries=[{'kind':kind,'id':name} for kind,name,_ in self.skill_files()]
+        terms=query.casefold().split()
+        hits=[s for s in entries if any(t in s['id'].casefold() for t in terms)]
+        return hits or entries
+
+    async def load_skill(self,id,kind=None):
+        """Read an installed Skill's instructions."""
+        matches=[(k,p) for k,name,p in self.skill_files() if name==id and (not kind or k==kind)]
+        if len(matches)!=1:raise AgenticError('skill','Missing or ambiguous Skill ID')
+        k,p=matches[0]
+        if p.stat().st_size>65536:raise AgenticError('skill','Skill exceeds 64 KiB')
+        return {'kind':k,'id':id,'content':p.read_text(encoding='utf-8-sig')}
+
+    def retention_reference(self, key, history, photo):
+        """Find a pre-grip reference and measured inspection motion on the same device."""
+        observed_at = photo['started_at']
+        for op in reversed(history):
+            if op['state'] != 'succeeded' or not op.get('finished_at') or op['finished_at'] > observed_at:
+                continue
+            cap = self.catalog.capabilities.get(op['capability'])
+            contract = (cap.metadata or {}).get('physical_contract', {}) if cap else {}
+            if contract.get('role') != 'cartesian':
+                continue
+            grip_id = self.kernel.effects.grip_operation(key, contract['device'])
+            grip = next((g for g in history if g['id'] == grip_id), None)
+            if not grip or grip['state'] != 'succeeded' or grip['finished_at'] > op['started_at']:
+                continue
+            if not op['result'].get('target_reached'):
+                return None
+            if contract.get('visual_retention_requires_inspection'):
+                previous = next((p for p in reversed(history) if p['capability']==op['capability']
+                                 and p['state']=='succeeded' and p['finished_at']<=grip['started_at']
+                                 and 'position_m' in (p.get('result') or {})),None)
+                axis = contract['inspection_axis']
+                if previous is None or op['result']['position_m'][axis] <= (
+                        previous['result']['position_m'][axis] + contract['position_resolution_m']):
+                    return None
+            for frame in reversed(history):
+                if (frame['capability'] == photo['capability'] and frame['state'] == 'succeeded'
+                        and frame['finished_at'] <= grip['started_at']
+                        and frame['result'].get('image_available')
+                        and frame['result'].get('frame_id') == photo['result'].get('frame_id')):
+                    return frame, grip, op
+        return None
+
+    async def verify(self,observation_id=None,artifact_id=None,predicate=None,effect=None,target=None,
+                     before_artifact_id=None,grip_operation_id=None,pose_operation_id=None,
+                     binding_operation_id=None,methods=None,instance_id=None,destination_id=None,position_m=None):
+        """Return status PASS, FAIL or UNKNOWN plus verified, reason, method and evidence IDs. For payload_held, check registered sensor feedback, then calibrated instance tracking, then optionally VLM (one shared model call). Supply a fresh post-action observation or artifact, target and optionally its original binding and receipt IDs."""
+        from agentic.kernel.services.physical_evidence import binding_for, sensor_verdict
+        import json
+        from agentic.execution.acb.planning import message
+        caller=identity.get()
+        parent=self.kernel.scheduler.operations[caller['operation_id']]
+        row=self.kernel.acbs.store.read(parent.task_id)
+        agent=self.kernel.acbs.agent
+        history=agent.history(parent.task_id)
+        photo=next((o for o in history if o['id']==observation_id or (artifact_id and isinstance(o.get('result'),dict) and o['result'].get('artifact_id')==artifact_id and o['result'].get('image_available'))),None)
+        checks=[]
+        active_grip_id=grip_operation_id
+        refs=[photo['id']] if photo else []
+        artifacts=[photo['result']['artifact_id']] if photo and isinstance(photo.get('result'),dict) and photo['result'].get('image_available') else []
+        def answer(status,reason,method):
+            if status=='PASS' and photo and self.kernel.config.robot.get('backend')=='ladder':
+                with self.kernel.acbs.store.connection() as db:
+                    newer=db.execute("SELECT 1 FROM native_operations WHERE json_extract(body,'$.kind')='command' "
+                        "AND json_extract(body,'$.capability') LIKE 'robot.%' AND json_extract(body,'$.started_at')>=? LIMIT 1",
+                        (photo['started_at'],)).fetchone()
+                if newer:status,reason='UNKNOWN','scene_changed_during_verification'
+            if status=='PASS' and effect=='payload_held':
+                import time
+                if not self.kernel.effects.confirm_retention(parent.task_id,photo['id'],photo['started_at'],time.time(),active_grip_id):
+                    status,reason='UNKNOWN','grip_or_scene_changed'
+            if status!='PASS' and effect=='payload_held':
+                self.kernel.effects.invalidate_retention(parent.task_id,active_grip_id)
+            hints = {'referenced_grip_not_observed':'obtain_measured_inspection_and_post_motion_frame',
+                     'inspection_motion_missing':'obtain_measured_inspection_and_post_motion_frame',
+                     'named_binding_unavailable':'bind_target_instance',
+                     'stale_observation':'acquire_current_frame','owned_image_unavailable':'acquire_current_frame',
+                     'budget':'review_available_verification_methods',
+                     'appearance_ambiguous':'change_view_or_segment_again'}
+            missing=[c['reason'] for c in checks if c['status']=='UNKNOWN']
+            actionable=next((hints[r] for r in [reason,*missing] if r in hints),'change_view_or_verification_method')
+            attempt={}
+            if effect=='payload_held' and active_grip_id:
+                from agentic.kernel.services.physical_evidence import measured_attempt
+                record=measured_attempt(history,active_grip_id)
+                if record:attempt['grasp_attempt']=dict(record,after=list(artifacts),verification_operation=parent.id)
+            return dict(**attempt,verified=status=='PASS',status=status,reason=reason,method=method,checks=checks,
+                        acquired_at=photo['started_at'] if photo else None,
+                        missing_evidence=missing or ([reason] if status=='UNKNOWN' else []),
+                        supplement=actionable if status=='UNKNOWN' else None,
+                        verdict={'PASS':'yes','FAIL':'no','UNKNOWN':'unknown'}[status],effect=effect,
+                        goal=predicate or row['current_goal'],target=target,observation=reason,
+                        source_operation_id=photo['id'] if photo else None,source_operation_ids=list(dict.fromkeys(refs)),
+                        artifact_ids=list(dict.fromkeys(artifacts)))
+        if effect=='tip_at':
+            import math
+            if position_m is None:raise AgenticError('arguments','tip_at requires base-frame position_m')
+            cap=self.catalog.capabilities.get('robot.arm_pose')
+            if not cap or self.kernel.config.robot.get('backend')!='ladder':
+                return answer('UNKNOWN','tip_measurement_unavailable','sensor')
+            owner={**parent.owner,'call_id':parent.id,'causal_operation_ids':[parent.id]}
+            measured=await agent.call(row,owner,cap.name,{})
+            source=next(o for o in reversed(agent.history(parent.task_id)) if o['owner']==owner)
+            refs.append(source['id'])
+            predicate='Measured tip at base XYZ '+str(position_m)+' m'
+            if measured.get('frame_id')!='base':
+                return answer('UNKNOWN','unexpected_pose_frame','sensor')
+            error=math.dist(measured['position_m'],position_m)
+            result=answer('PASS' if error<.005 else 'FAIL','measured_tcp_distance','sensor')
+            result.update(source_operation_id=source['id'],acquired_at=source['finished_at'],
+                          translation_error_m=error,position_m=measured['position_m'])
+            return result
+        if not artifacts or photo['state']!='succeeded':
+            return answer('UNKNOWN','owned_image_unavailable','provenance')
+        if (observation_id and photo['id']!=observation_id) or (artifact_id and artifact_id not in artifacts):
+            return answer('UNKNOWN','conflicting_observation_references','provenance')
+        if any(o['kind']=='command' and o['started_at'] and o['started_at']>=photo['started_at'] for o in history):
+            return answer('UNKNOWN','stale_observation','provenance')
+        frames = [photo]
+        causes = [parent.id, photo['id']]
+        context = {}
+        if effect=='supported_by':
+            from agentic.kernel.services.physical_evidence import support_reference
+            source=support_reference(history,instance_id,target,binding_operation_id)
+            destination=support_reference(history,destination_id,None)
+            if source and not instance_id:instance_id=source['result']['instance_id']
+            if not instance_id or not destination_id:
+                return answer('UNKNOWN','missing_current_instance_pair','geometry')
+            owner={**parent.owner,'call_id':parent.id,'causal_operation_ids':causes}
+            actual=await agent.call(row,owner,'geometry.spatial_relation',
+                                    dict(before=artifacts[0],instance_id=instance_id,destination_id=destination_id))
+            refs.extend(o['id'] for o in agent.history(parent.task_id) if o['owner']==owner)
+            checks.append(dict(method='geometry',**actual) if 'method' not in actual else actual)
+            if not actual.get('source_name') and not (source and destination):
+                return answer('UNKNOWN',actual.get('reason','missing_geometry'),'geometry')
+            target=actual.get('source_name') or source['result']['name']
+            destination_name=actual.get('destination_name') or destination['result']['name']
+            predicate=target+' supported by '+destination_name
+            if actual['status']=='FAIL':
+                return answer('FAIL',actual['reason'],'geometry')
+            release=next((o for o in reversed(history) if o['capability']=='robot.set_gripper'
+                          and o.get('started_at') and o['started_at']<=photo['started_at']),None)
+            receipt=(release or {}).get('result') or {}
+            if (actual['status']=='PASS' and receipt.get('target_reached') and receipt.get('target_opening')==1
+                    and (actual.get('measured_tip_clearance_m') or 0)>actual.get('gripper_clearance_bound_m',float('inf'))):
+                refs.append(release['id'])
+                return answer('PASS','observed_support_with_measured_open_and_clear_gripper','geometry')
+            if methods is not None and 'vlm' not in methods:
+                return answer('UNKNOWN',actual.get('reason') if not actual.get('source_name') else 'identity_or_release_requires_independent_observation','geometry')
+            if actual.get('reason')=='ambiguous_object_track':
+                return answer('UNKNOWN','ambiguous_object_track','geometry')
+            anchors=[]
+            for record in (source,destination):
+                if not record:continue
+                info=record['result']
+                anchor=next((o for o in history if o['capability']=='robot.snapshot' and o['state']=='succeeded'
+                             and o['result'].get('artifact_id')==info['observation_id']),None)
+                if anchor:
+                    if anchor not in frames:frames.insert(-1,anchor)
+                    refs.extend([record['id'],anchor['id']])
+                    artifacts.append(info['observation_id'])
+                    causes.extend([record['id'],anchor['id']])
+                    anchors.append(dict(frame=info['observation_id'],region=info['region']))
+            context={'geometry':actual,'anchors':anchors,'image_order':[f['result']['artifact_id'] for f in frames],
+                     'question':'Use identified regions in the reference frames. In the final frame, is the same target resting on the same destination with the gripper released? If identities, contact or release are ambiguous, return unknown.'}
+        if effect=='payload_held':
+            if not target:raise AgenticError('arguments','Payload verification requires a named target')
+            predicate='The gripper visibly holds '+target+' clear of its support. If the support or fingers occlude the contact, return unknown.'
+            reference = self.retention_reference(parent.task_id, history, photo)
+            methods=methods or ['sensor','geometry','vlm']
+            if reference is None:
+                for cap in self.catalog.capabilities.values():
+                    contract=(cap.metadata or {}).get('physical_contract',{})
+                    if contract.get('role')!='aperture' or not contract.get('visual_retention_requires_inspection'):
+                        continue
+                    current_grip=self.kernel.effects.grip_operation(parent.task_id,contract['device'])
+                    if current_grip:
+                        active_grip_id=current_grip
+                        refs.append(current_grip)
+                        return answer('UNKNOWN','inspection_motion_missing','provenance')
+            if not reference and (grip_operation_id or pose_operation_id or before_artifact_id or binding_operation_id):
+                return answer('UNKNOWN','referenced_grip_not_observed','provenance')
+            if reference:
+                before, grip, measured = reference
+                active_grip_id=grip['id']
+                if ((grip_operation_id and grip['id']!=grip_operation_id) or
+                    (pose_operation_id and measured['id']!=pose_operation_id)):
+                    return answer('UNKNOWN','receipt_does_not_match_active_grip','provenance')
+                refs.extend([before['id'],grip['id'],measured['id']]);artifacts.append(before['result']['artifact_id'])
+                contract=(self.catalog.get(grip['capability']).metadata or {})['physical_contract']
+                if 'sensor' in methods:
+                    fields=contract.get('feedback_fields',{})
+                    feedback={}
+                    reader=contract.get('feedback_capability')
+                    if fields and reader and not self.catalog.get(reader).motion:
+                        owner={**parent.owner,'call_id':parent.id,'causal_operation_ids':[parent.id,grip['id'],measured['id']]}
+                        try:feedback=await agent.call(row,owner,reader,{})
+                        except AgenticError:feedback={}
+                        refs.extend(o['id'] for o in agent.history(parent.task_id) if o['owner']==owner)
+                    status,reason=sensor_verdict(feedback,fields,target)
+                    checks.append(dict(method='sensor',status=status,reason=reason,receipt=grip['result']))
+                    if status!='UNKNOWN':return answer(status,reason,'sensor')
+                if 'geometry' in methods and 'perception.compare_instance' in self.catalog.capabilities:
+                    binding=binding_for(history,target,before_artifact_id,binding_operation_id)
+                    if binding:
+                        bind,instance=binding
+                        source=next((o for o in history if o['id']==instance['source_operation_id']),None)
+                        pose=next((o for o in reversed(history) if o['capability']==measured['capability']
+                                  and o['state']=='succeeded' and o['finished_at']<=grip['started_at']),None)
+                        if source and pose and source['finished_at']<=grip['started_at']:
+                            # Other objects can be manipulated between source and inspection.
+                            # The RGB-D comparison itself checks the original support and destination.
+                            ref_ids=[source['id'],pose['id'],grip['id'],measured['id'],photo['id'],bind['id']]
+                            refs.extend(ref_ids);artifacts.append(instance['artifact_id'])
+                            params=dict(before=instance['artifact_id'],after=photo['result']['artifact_id'],
+                                        target={k:instance[k] for k in ('pixel','bounds','name')},
+                                        positions=[pose['result']['position_m'],measured['result']['position_m']])
+                            owner={**parent.owner,'call_id':parent.id,'causal_operation_ids':[parent.id,*ref_ids]}
+                            try: result=await agent.call(row,owner,'perception.compare_instance',params)
+                            except (AgenticError,ValueError) as ex:result={'status':'UNKNOWN','reason':str(ex)}
+                            refs.extend(o['id'] for o in agent.history(parent.task_id) if o['owner']==owner)
+                            checks.append(dict(method='geometry',**result))
+                            if result['status']!='UNKNOWN':return answer(result['status'],result['reason'],'geometry')
+                    else:checks.append(dict(method='geometry',status='UNKNOWN',reason='named_binding_unavailable'))
+                frames.insert(0, before)
+                causes.extend([before['id'], grip['id'], measured['id']])
+                context = {'images_in_order':['before closure','after measured inspection motion'],
+                           'measured_tip_position_m':measured['result']['position_m']}
+                predicate = ('Verify retention of '+target+' across these two images. A yes requires the same '
+                             'identifiable object visibly displaced from its original support, clear of it, '
+                             'and supported by the gripper in the second image. Motion of the arm alone, '
+                             'overlap in projection, or an occluded object is insufficient. '
+                             'Return no for a visibly empty grip or an object remaining on its support, '
+                             'and unknown if the images cannot distinguish these outcomes.')
+        prompt=[{'role':'system','content':'Evaluate the entire supplied goal only from the attached sensor evidence. Return JSON with verdict yes, no or unknown and a concise observation. Every requested condition must be visible for yes.'},
+                message({'goal':predicate or row['current_goal'],'constraints':row['goal_constraints'],**context},
+                        [frame['result']['artifact_id'] for frame in frames])]
+        if methods is not None and 'vlm' not in methods:
+            return answer('UNKNOWN','insufficient_requested_evidence','combined')
+        owner={**parent.owner,'call_id':parent.id,'causal_operation_ids':causes}
+        try:
+            reply=await agent.infer(row,prompt,owner)
+            parsed=json.loads(reply['content'])
+            status={'yes':'PASS','no':'FAIL','unknown':'UNKNOWN'}.get(parsed.get('verdict'),'UNKNOWN')
+            reason=parsed.get('observation') or 'inconclusive_visual_evidence'
+        except (AgenticError,ValueError,TypeError,AttributeError) as exc:
+            status,reason='UNKNOWN',getattr(exc,'code','invalid_verifier_response')
+        refs.extend(o['id'] for o in agent.history(parent.task_id) if o['owner']==owner)
+        checks.append(dict(method='vlm',status=status,reason=reason))
+        return answer(status,reason,'vlm')
+
+    async def bind_targets(self,artifact_id,targets,method='auto'):
+        """Bind the names and regions you identified in an observed image to segmented RGB-D surfaces. Auto uses CPU geometry when installed; vlm spends one shared inference. Returns bindings with state BOUND or UNKNOWN and measured position_m."""
+        import json
+        import math
+        from agentic.execution.acb.planning import message
+        from agentic.kernel.identity import identity
+        op=self.kernel.scheduler.operations[identity.get()['operation_id']]
+        row=self.kernel.acbs.store.read(op.task_id)
+        agent=self.kernel.acbs.agent
+        photo=next((o for o in agent.history(op.task_id) if o['state']=='succeeded'
+                    and isinstance(o.get('result'),dict) and o['result'].get('image_available')
+                    and o['result'].get('artifact_id')==artifact_id),None)
+        if not photo:raise AgenticError('evidence','Unknown source image for this ACB')
+        image=photo['result']
+        for t in targets:
+            if not isinstance(t,dict) or not text_arg(t.get('name')) or not t['name']:
+                raise AgenticError('arguments','Provide a name, pixel [x,y], and bounds [left,top,right,bottom]')
+            xy=t.get('pixel');box=t.get('bounds')
+            if not isinstance(xy,list) or len(xy)!=2 or not isinstance(box,list) or len(box)!=4 or any(type(i)!=int for i in xy+box):
+                raise AgenticError('arguments','Expected integer pixel and region bounds')
+            if not (0<=box[0]<xy[0]<box[2]<image['width'] and 0<=box[1]<xy[1]<box[3]<image['height']):
+                raise AgenticError('arguments','Target must lie inside the supplied observed region')
+        owner={**op.owner,'call_id':op.id,'causal_operation_ids':[op.id,photo['id']]}
+        if method=='geometry' or (method=='auto' and 'perception.compare_instance' in self.catalog.capabilities):
+            bindings=[]
+            for t in targets:
+                result=await agent.call(row,owner,'perception.compare_instance',{'before':artifact_id,'target':t})
+                b=dict(**{k:t[k] for k in ('name','pixel','bounds')},state='UNKNOWN',artifact_id=artifact_id,
+                       acquired_at=image['acquired_at'],source_operation_id=photo['id'],method='geometry',
+                       reason=result['reason'])
+                if result['status']=='PASS':
+                    b.update(state='BOUND',position_m=result['position_m'],frame_id='base')
+                bindings.append(b)
+            return dict(bindings=bindings,binding_operation_id=op.id)
+        question='Inspect each labeled bounding box and contact pixel in this actual image. Return JSON with matches, an ordered array of booleans. Use true only if the named instance occupies the region and the pixel visibly lies on its surface. Ambiguity or background is false.'
+        reply=await agent.infer(row,[{'role':'system','content':question},
+                    message({'size':[image['width'],image['height']],'targets':targets},[artifact_id])],owner)
+        matches=json.loads(reply['content']).get('matches')
+        if not isinstance(matches,list) or len(matches)!=len(targets) or any(type(x)!=bool for x in matches):
+            raise AgenticError('evidence','Vision verifier returned no usable region decisions')
+        bindings=[]
+        for t,match in zip(targets,matches):
+            binding=dict(name=t['name'],state='UNKNOWN',artifact_id=artifact_id,pixel=t['pixel'],bounds=t['bounds'],
+                         acquired_at=image['acquired_at'],source_operation_id=photo['id'])
+            if match:
+                projected=await agent.call(row,owner,'robot.pixel_to_base',
+                                  dict(artifact_id=artifact_id,x=t['pixel'][0],y=t['pixel'][1]))
+                p=projected['position_m']
+                if projected['frame_id']=='base' and len(p)==3 and all(math.isfinite(v) for v in p):
+                    binding.update(state='BOUND',position_m=p,frame_id='base')
+            bindings.append(binding)
+        return {'bindings':bindings,'binding_operation_id':op.id}

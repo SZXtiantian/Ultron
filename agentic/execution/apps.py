@@ -74,6 +74,8 @@ def direct_directories(path):
 
 class Apps:
     def __init__(self, root, sdk, configurations=None):
+        self.receipts = []
+        self.managed = False
         self.configurations=configurations or {}
         self.root, self.sdk = Path(root), sdk
         self.entries = {}
@@ -100,6 +102,7 @@ class Apps:
         if set(manifest['parameters'])-set(params) or set(params)-(set(manifest['parameters'])|set(manifest.get('optional_parameters',[]))):
             raise AgenticError("arguments", "App parameters do not match its manifest")
         context=AppContext(self.root,app_id,self.configurations.get(app_id))
+        context.execution = deepcopy(manifest.get('execution',{}))
         context.config()
         name='agentic_installed_app_'+app_id
         spec = importlib.util.spec_from_file_location(name,path,submodule_search_locations=[str(path.parent)])
@@ -110,9 +113,25 @@ class Apps:
         try:
             sys.modules[name]=module
             spec.loader.exec_module(module)
+            from agentic.execution.app_contract import receipt, AppHandoff
+            import asyncio
+            kwargs = dict(params)
             if 'context' in inspect.signature(module.run).parameters:
-                return to_data(await module.run(self.sdk,context=context,**params))
-            return to_data(await module.run(self.sdk, **params))
+                kwargs['context'] = context
+            call = module.run(self.sdk, **kwargs)
+            contract = manifest.get('execution')
+            if contract:
+                value = await asyncio.wait_for(call, contract['budget']['max_duration_s'])
+            else:
+                value = await call
+            result = to_data(value)
+            if contract and isinstance(result, dict) and 'effect_verified' in result:
+                record = receipt(result, manifest, deepcopy(params), getattr(channel, 'source_node', None))
+                self.receipts.append(record)
+                inspecting = params.get('mode') == contract.get('inspection_mode') and 'inspection_mode' in contract
+                if self.managed and not inspecting and result['status'] != 'completed':
+                    raise AppHandoff()
+            return result
         finally:
             for key in list(sys.modules):
                 if key==name or key.startswith(name+'.'):sys.modules.pop(key,None)

@@ -57,9 +57,38 @@ async def connect(config, *, start=False):
     raise AgenticError("kernel_start", "Kernel failed to start; see var/log/kernel.log")
 
 
+async def acb_client(config, conversation_id='cli'):
+    from agentic.execution.acb.client import ACBClient
+    return ACBClient(Transport(await connect(config,start=True)),conversation_id)
+
+
+async def acb_create(config, goal, *, conversation_id='cli', **options):
+    client = await acb_client(config, conversation_id)
+    return await client.acb_create(goal, **options)
+
+
 async def task(config, *, request=None, script=None, plan_only=False, approve=None, progress=None,
                conversation_id='cli',request_id=None,after=None,replace=None,on_submitted=None):
     endpoint=await connect(config,start=True);admin=Transport(endpoint)
+    if script is None and not plan_only:
+        from agentic.execution.acb.client import ACBClient
+        client=ACBClient(admin,conversation_id)
+        for predecessor in after or ():
+            try:
+                await client.acb_read(predecessor)
+            except AgenticError as error:
+                if error.code!='not_found':
+                    raise
+                previous=await follow(admin,predecessor)
+            else:
+                previous=await client.follow(predecessor,progress,approve)
+            if not previous['ok']:
+                raise AgenticError('dependency_failed','Preceding task did not succeed')
+        options={k:v for k,v in dict(request_id=request_id,replace=replace).items() if v is not None}
+        row=await client.acb_create(request,**options)
+        if on_submitted:
+            await on_submitted({**row,'id':row['acb_id']})
+        return await client.follow(row['acb_id'],progress,approve)
     # Interactive clients plan before submission. Retain a scoped planning task for Python callers.
     if script is None:
         from agentic.execution.apps import skills

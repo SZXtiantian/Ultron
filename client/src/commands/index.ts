@@ -4,7 +4,7 @@ import {compactReport} from '../conversation/index.js';
 
 export const HELP=`**对话**  /new [名称] · /sessions · /switch 名称或ID · /delete [名称或ID]
 
-**模式**  /mode [chat|task]；普通输入在规划中补充要求、执行中追加任务
+**模式**  /mode [chat|task]；任务模式下每条普通输入创建一个独立任务
 
 **任务**  /tasks [ID] 查看 · /stop [ID] 停止；省略 ID 停止整个当前对话
 

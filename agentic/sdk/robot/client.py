@@ -20,8 +20,12 @@ from .types import (
     ModelResult,
     MoveRequest,
     MoveResult,
+    MoveTipRequest,
+    MoveTipResult,
     OffsetJointPulsesRequest,
     OffsetJointPulsesResult,
+    PixelToBaseRequest,
+    PixelToBaseResult,
     PlanArmMoveRequest,
     PlanRelativeMoveRequest,
     PointCloudRequest,
@@ -111,11 +115,11 @@ class RobotSDK:
             GripperStateRequest(),
         )
 
-    def set_gripper(self, opening:float, duration_s:float=0.8, expected_pulses:dict[str, int] | None=None)->Call[SetGripperResult]:
+    def set_gripper(self, opening:float, duration_s:float=0.8, expected_pulses:dict[str, int] | None=None, *, settle_steps:int | None=None)->Call[SetGripperResult]:
         return Call(
             self._channel,
             Method(CONTRACTS['robot.set_gripper'], SetGripperRequest, SetGripperResult),
-            SetGripperRequest(opening=opening, duration_s=duration_s, expected_pulses=expected_pulses),
+            SetGripperRequest(opening=opening, duration_s=duration_s, expected_pulses=expected_pulses, settle_steps=settle_steps),
         )
 
     def arm_pose(self)->Call[ArmPoseResult]:
@@ -158,4 +162,18 @@ class RobotSDK:
             self._channel,
             Method(CONTRACTS['robot.transform_points'], TransformPointsRequest, TransformPointsResult),
             TransformPointsRequest(points_m=points_m, source_frame=source_frame, target_frame=target_frame),
+        )
+
+    def pixel_to_base(self, artifact_id:str, x:int, y:int)->Call[PixelToBaseResult]:
+        return Call(
+            self._channel,
+            Method(CONTRACTS['robot.pixel_to_base'], PixelToBaseRequest, PixelToBaseResult),
+            PixelToBaseRequest(artifact_id=artifact_id, x=x, y=y),
+        )
+
+    def move_tip(self, position_m:list[float], yaw_rad:float | None=None, pitch_rad:float | None=None, *, orientation_xyzw:list[float] | None=None, speed_scale:float | None=None)->Call[MoveTipResult]:
+        return Call(
+            self._channel,
+            Method(CONTRACTS['robot.move_tip'], MoveTipRequest, MoveTipResult),
+            MoveTipRequest(position_m=position_m,yaw_rad=yaw_rad,pitch_rad=pitch_rad,orientation_xyzw=orientation_xyzw,speed_scale=speed_scale),
         )

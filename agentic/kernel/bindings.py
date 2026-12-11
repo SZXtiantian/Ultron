@@ -13,6 +13,8 @@ PROFILES={
     'memory.forget':Profile('memory','write'),
     'system.info':Profile(None,'query'),
     'system.sleep':Profile(None,'timer'),
+    'robot.pixel_to_base':Profile('perception','query'),
+    'robot.move_tip':Profile('manipulation','command'),
     'robot.status':Profile('manipulation','query'),
     'robot.model':Profile('manipulation','query'),
     'robot.snapshot':Profile('perception','artifact'),

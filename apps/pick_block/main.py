@@ -125,8 +125,16 @@ async def workflow(sdk,color,mode='execute',plan_id=None,step=None,downward_m=No
             'requires_operator_verification':True,'simulated':plan['simulated']}
 
 
-async def run(sdk,color,mode='execute',plan_id=None,step=None,downward_m=None,context=None):
+async def run(sdk,color,mode='execute',plan_id=None,step=None,downward_m=None,context=None,destination_m=None):
     if context is None:raise AgenticError('app_context','pick_block needs its runtime App context')
+    if mode in ('transfer','inspect_transfer'):
+        from .transfer import transfer
+        if any(v is not None for v in (plan_id,step,downward_m)):
+            raise AgenticError('arguments','Transfer requires a fresh observation')
+        async with context.scope(sdk,'execution'):
+            return await transfer(sdk,context,color,destination_m,inspect=mode=='inspect_transfer')
+    if destination_m is not None:
+        raise AgenticError('arguments','Destination only applies to transfer modes')
     if mode in ('execute','step','recover'):
         async with context.scope(sdk,'execution'):
             return await workflow(sdk,color,mode,plan_id,step,downward_m,context)

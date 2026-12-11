@@ -4,6 +4,6 @@ Domain methods pass through Kernel contracts, permissions, scheduling and record
 
 | Method | Purpose | Effect |
 | --- | --- | --- |
-| [sdk.llm.chat](chat.md) | Generate text with the configured model; no implicit file or image access | `model` |
+| [sdk.llm.chat](chat.md) | Generate a text response from text and explicitly supplied images | `model` |
 
 [Common calls and scheduling](../overview.md)

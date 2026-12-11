@@ -12,7 +12,7 @@ export type Relation='auto'|'after'|'parallel'|'replace'|'interrupt';
 
 export class Conversation extends EventEmitter {
  mode:'chat'|'task'='chat';busy=false;context=new Context();model:Model;
- memoryRetrieval=true;active=new Map<string,Run>();title='默认对话';lastTask?:string;
+ memoryRetrieval=true;persistentACB=false;active=new Map<string,Run>();title='默认对话';lastTask?:string;
  constructor(public connection:Connection,public id='default'){
   super();this.model=new Model({request:(method:string,params:any={})=>connection.request(method,{...params,conversation_id:this.id})} as Connection);
   connection.on('submitted',this.onSubmitted);
@@ -28,6 +28,7 @@ export class Conversation extends EventEmitter {
  async initialize(){
   const info=await this.request('initialize');this.title=info.session?.title??this.title;this.context.budget=info.client.context_chars??96000;
   this.model.contextTokens=info.client.context_tokens??64000;this.model.outputTokens=info.client.output_tokens??8192;this.memoryRetrieval=info.client.memory_retrieval??true;
+  this.persistentACB=info.client.persistent_acb===true;
   this.context.load(await this.request('context'));await this.setMode(info.client.default_mode??'chat');return info;
  }
  async setMode(mode:'chat'|'task'){
@@ -59,6 +60,12 @@ export class Conversation extends EventEmitter {
  async insert(text:string,relation:Relation='auto',planOnly=false):Promise<any>{
   const latest=[...this.active.values()].filter(r=>!r.cancelled).at(-1);
   if(!latest)return this.start(text,planOnly);
+  if(this.persistentACB&&this.mode==='task'&&relation==='auto')return this.start(text,planOnly);
+  if(this.persistentACB&&this.mode==='task'&&relation==='replace'){
+   while(!latest.acbId&&this.active.has(latest.id)&&!latest.cancelled)await new Promise(r=>setTimeout(r,25));
+   if(!latest.acbId)return this.start(text,planOnly);
+   return this.start(text,planOnly,[],latest.acbId);
+  }
   if(relation==='interrupt'){await this.stop();return this.start(text,planOnly);}
   if(['planning','validating','waiting'].includes(latest.phase)&&(relation==='auto'||relation==='replace')){
    latest.cancelled=true;
@@ -95,6 +102,16 @@ export class Conversation extends EventEmitter {
    run.phase='planning';
    const turn=await this.request('begin_turn');run.turnId=turn.turn_id;check();
    await this.request('history',{role:'user',content:run.text,turn_id:run.turnId});check();
+   if(this.mode==='task'&&this.persistentACB&&!planOnly){
+    run.phase='submitting';dispatched=true;
+    this.context.messages.push({role:'user',content:run.text});
+    report=await this.request('parent_task',{turn_id:run.turnId,request:run.text,replace});
+    this.emit('record',report,{turn_id:run.turnId});check();
+    const verified=Object.keys(report.verified_progress??{});
+    const reply=report.ok?'任务已完成并通过验收。'+(verified.length?'已验证 '+verified.join('、')+'。':''):
+     '任务状态 '+report.state+'。'+(report.error?.message??'请查看执行记录和验收证据。');
+    answer(reply);return {...report,reply};
+   }
    const knowledge=await this.request(this.mode==='chat'?'knowledge':'catalog');check();
    const memory=this.memoryRetrieval?await this.request('memory_search',{query:run.text.slice(0,256)}):{entries:[]};check();
    const remembered=Array.isArray(memory?.entries)&&memory.entries.length

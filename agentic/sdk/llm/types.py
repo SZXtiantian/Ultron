@@ -5,7 +5,7 @@ from agentic.sdk.types import Request,Result
 
 @dataclass(frozen=True,kw_only=True)
 class ChatRequest(Request):
-    messages: list[dict[str, str]]
+    messages: list[dict[str, str] | dict[str, Any]]
 
 @dataclass(frozen=True,kw_only=True)
 class ChatResult(Result):

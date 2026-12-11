@@ -14,7 +14,6 @@ from agentic.execution.apps import Apps, skills
 from agentic.execution.policy import validate
 from agentic.execution.runtime import connect, task
 from agentic.protocol.transport import Transport
-from agentic.adapters.llm.completions import Completions
 
 
 def identifier(value):
@@ -47,7 +46,7 @@ class Service:
             return await stop_session(self.config,self.sessions,row['id'],delete=True)
         conversation,directory=self.conversation(params)
         if method=='initialize':
-            return {'client':{**self.config.client,'default_mode':(directory/'mode.txt').read_text() if (directory/'mode.txt').exists() else self.config.client.get('default_mode','chat')},
+            return {'client':{**self.config.client,'persistent_acb':True,'default_mode':(directory/'mode.txt').read_text() if (directory/'mode.txt').exists() else self.config.client.get('default_mode','chat')},
                     'model':self.config.llm.get('model',''),'backend':self.config.robot.get('backend','mock'),'conversation_id':conversation,'session':self.sessions.info(conversation)}
         if method=='history':
             role,content=params.get('role'),params.get('content')
@@ -117,6 +116,36 @@ class Service:
             if len(self.turns)>512:
                 for old in list(self.turns)[:-256]:self.turns.pop(old,None)
             return {'turn_id':key,'mode':mode}
+        if method=='parent_task':
+            turn_id=params.get('turn_id')
+            turn=self.turns.get(turn_id)
+            if not turn or turn['mode']!='task' or turn['conversation_id']!=conversation or turn['cancelled']:
+                raise AgenticError('cancelled','Invalid task turn')
+            from agentic.execution.acb.client import ACBClient
+            client=ACBClient(await self.admin(),conversation)
+            replace={'replace':params['replace']} if params.get('replace') else {}
+            routed=await client.request('acb_route',goal=params.get('request'),request_id=turn_id,
+                                        conversation_epoch=turn['epoch'],**replace)
+            row=routed['acb']
+            if routed['intent'] in ('READ','PAUSE','CANCEL'):
+                from agentic.execution.acb.client import parent_report
+                return {**parent_report(row,{}),'intent':routed['intent'],'goal':row.get('current_goal',row['original_goal'])}
+            key=row['acb_id']
+            turn['task_id']=key
+            self.emit({'event':'submitted','conversation_id':conversation,'turn_id':turn_id,'acb':{'id':key}})
+            async def progress(op):
+                self.emit({'event':'operation','conversation_id':conversation,'turn_id':turn_id,'acb_id':key,'operation':op})
+            async def approve(op):
+                future=asyncio.get_running_loop().create_future()
+                self.approvals[op['id']]=(future,op['task_id'])
+                self.emit({'event':'approval','conversation_id':conversation,'acb_id':key,'operation':op})
+                try:
+                    return await asyncio.wait_for(future,110)
+                except asyncio.TimeoutError:
+                    return False
+                finally:
+                    self.approvals.pop(op['id'],None)
+            return await client.follow(key,progress,approve)
         if method in ('validate','task'):
             turn_id=params.get('turn_id');turn=self.turns.get(turn_id)
             if not turn or turn['conversation_id']!=conversation or turn.get('cancelled'):raise AgenticError('cancelled','Draft is invalid or superseded')
@@ -161,19 +190,39 @@ class Service:
             import re
             selector=params.get('selector','');admin=await self.admin()
             if not isinstance(selector,str) or not re.fullmatch('[0-9a-f]{1,32}',selector):raise AgenticError('arguments','Enter a task ID or unique prefix')
+            parents=await admin.request('acb_list',conversation_id=conversation)
+            parent_ids=[r['acb_id'] for r in parents if r['acb_id'].startswith(selector)]
+            if len(selector)==32 and parent_ids:
+                return {'id':selector}
             if len(selector)==32:
                 row=await admin.request('task_status',acb_id=selector)
                 if row['acb']['conversation_id']!=conversation:raise AgenticError('unauthorized','Task belongs to another session')
                 return {'id':selector}
             rows=await admin.request('tasks',conversation_id=conversation);matches=[r['id'] for r in rows if r['id'].startswith(selector)]
+            matches.extend(parent_ids)
             if len(matches)!=1:raise AgenticError('task_not_found' if not matches else 'task_ambiguous','Task ID is missing or ambiguous; use the full ID')
             return {'id':matches[0]}
         if method in ('tasks','task_status','cancel_task','events','resources'):
             admin=await self.admin()
-            if method=='tasks':return await admin.request('tasks',conversation_id=conversation if not params.get('all') else None)
+            if method=='tasks':
+                scope={} if params.get('all') else {'conversation_id':conversation}
+                parents=await admin.request('acb_list',**scope)
+                rows=await admin.request('tasks',**scope)
+                return [dict(id=r['acb_id'],state=r['status'].lower(),waiting_reason=r['agent_phase'],parent_acb=True) for r in parents]+rows
             if method=='events':return await admin.request('events',after=params.get('after',0),conversation_id=conversation,latest=bool(params.get('latest')))
             if method=='resources':return await admin.request('resources')
-            row=await admin.request('task_status',acb_id=params.get('acb_id'))
+            key=params.get('acb_id')
+            try:
+                parent=await admin.request('acb_read',acb_id=key,conversation_id=conversation)
+            except AgenticError as error:
+                if error.code!='not_found':raise
+            else:
+                if method=='cancel_task':return await admin.request('acb_cancel',acb_id=key,conversation_id=conversation)
+                from agentic.execution.acb.contracts import DORMANT
+                from agentic.execution.acb.client import parent_report
+                child=await admin.request('sub_acb_read',sub_acb_id=parent['current_execution_id']) if parent['current_execution_id'] else None
+                return {'done':parent['status'] in DORMANT,'acb':parent,'report':parent_report(parent,child)}
+            row=await admin.request('task_status',acb_id=key)
             if row['acb']['conversation_id']!=conversation:raise AgenticError('unauthorized','Task belongs to another conversation')
             if method=='task_status':return row
             return await admin.request('cancel_task',acb_id=params.get('acb_id'))

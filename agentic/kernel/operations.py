@@ -12,6 +12,7 @@ class Operation:
     capability: str
     dependencies: list[str]
     state: str = "queued"
+    scope_id: str | None = None
     source_node: str | None = None
     app_call: str | None = None
     waiting_reason: str | None = None

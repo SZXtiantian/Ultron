@@ -1,0 +1,56 @@
+"""Kernel-side binding to the local LADDER simulator. No task policy lives here."""
+import asyncio
+import json
+
+from agentic.kernel.catalog import builtin
+from agentic.kernel.services.robot_resources import RobotResources
+from agentic.sdk.errors import AgenticError
+
+
+class LadderRobot:
+    def __init__(self, config):
+        self.path = config.root / 'var/run/ladder-device.sock'
+
+    async def invoke(self, method, params):
+        try:
+            reader, writer = await asyncio.open_unix_connection(str(self.path))
+        except OSError as exc:
+            raise AgenticError('device_offline', 'LADDER device is not connected') from exc
+        try:
+            writer.write((json.dumps([method, params], allow_nan=False) + '\n').encode())
+            await writer.drain()
+            raw = await asyncio.wait_for(reader.readline(), timeout=25)
+            if not raw:
+                raise AgenticError('device_offline', 'Episode ended before device acknowledged the operation')
+            reply = json.loads(raw)
+            if 'error' in reply:
+                raise AgenticError('device_error', reply['error'])
+            return reply['result']
+        finally:
+            writer.close()
+            await writer.wait_closed()
+
+    def register(self, catalog):
+        resources = RobotResources(simulated=True)
+        methods = (
+            ('status', 'arm_pose', 'Read LADDER camera names, workspace limits, fingertip position and gripper opening.'),
+            ('snapshot', 'snapshot', 'Capture the current LADDER RGB camera image. Returns a JPEG path, an artifact ID and image dimensions.'),
+            ('point_cloud', 'point_cloud', 'Capture the current LADDER RGB-D point cloud in sensor or base coordinates. Returns an XYZRGB file.'),
+            ('arm_pose', 'arm_pose', 'Read current LADDER fingertip position in base-frame metres and wrist orientation as an XYZW quaternion.'),
+            ('gripper_state', 'gripper_state', 'Read measured LADDER gripper opening from 0 (closed) to 1 (open).'),
+            ('set_gripper', 'set_gripper', 'Command a normalized LADDER gripper opening. Returns measured opening and whether the target was reached.'),
+            ('move_tip', 'execute_arm_plan', 'Move the LADDER fingertip to absolute base-frame XYZ in metres with optional base-Z yaw_rad and yaw-relative pitch_rad in radians, composed with initial wrist. Alternatively pass the full base-frame flange orientation_xyzw returned by grasp.plan. speed_scale controls interpolation. Read translation_error_m, rotation_error_rad and target_reached.'),
+            ('pixel_to_base', 'snapshot', 'Unproject an (x, y) pixel of a current LADDER snapshot using its registered depth. Returns base-frame XYZ in metres.'),
+        )
+        for method, profile, description in methods:
+            async def dispatch(_method=method, **params):
+                return await self.invoke(_method, params)
+            from dataclasses import replace
+            cap=builtin('robot.'+method,resources.envelope(profile).resources,dispatch,simulated=True,description=description)
+            if method in ('move_tip','set_gripper'):
+                contract=dict(device='ladder',role='cartesian' if method=='move_tip' else 'aperture',
+                              inspection_axis=2,inspection_bounds='device_workspace',visual_retention_requires_inspection=True,
+                              position_resolution_m=.005,
+                              retention='After closure one same-axis inspection lift is available. Transfer requires a fresh evidence.verify(effect="payload_held", target=..., artifact_id=...) result.')
+                cap=replace(cap,metadata={'physical_contract':contract})
+            catalog.register(cap)

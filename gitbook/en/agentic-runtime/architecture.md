@@ -31,7 +31,7 @@ flowchart TD
 
 ## Model responsibility
 
-The client model interprets requests, chooses Apps or composes Apps and SDK calls, and writes a complete policy. It later explains execution records. It does not provide real-time control, physical feedback or its own motion approval. `sdk.llm.chat` is a separate text-processing facility available to tasks and Apps.
+The client model interprets requests, chooses Apps or composes Apps and SDK calls, and writes a complete policy. It later explains execution records. It does not provide real-time control, physical feedback or its own motion approval. `sdk.llm.chat` is a text and image understanding capability available to tasks and Apps.
 
 ## Hardware boundary
 

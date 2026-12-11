@@ -1,0 +1,337 @@
+"""Read-only planning on calibrated LADDER camera artifacts, in base-frame metres."""
+import json
+from pathlib import Path
+import uuid
+
+import cv2
+import numpy as np
+
+from ladder_geometry import (Detection, fit_box, nearest_blob, grasp_sections, reach_windows,
+                             release_point, LIFT_M, MIN_ABOVE_SUPPORT_M, PLACE_CLEARANCE_M)
+
+
+class Scene:
+    def __init__(self, xyz):
+        self.points = xyz[np.isfinite(xyz).all(axis=2)]
+        if len(self.points) < 24:
+            raise ValueError('insufficient_scene_depth')
+
+    def column_top(self, centres, radius, missing):
+        heights = []
+        for xy in centres:
+            z = self.points[np.linalg.norm(self.points[:, :2]-xy, axis=1)<radius, 2]
+            heights.append(float(np.percentile(z, 90)) if len(z)>=3 else missing)
+        return np.asarray(heights)
+
+
+def measure(store, params, image, xyz, segment):
+    frame = store / params['before']
+    region = params['target']
+    mask = segment(image, region)
+    x, y = region['pixel']
+    finite = np.isfinite(xyz).all(axis=2)
+    if not finite[y,x] or (mask & finite).sum()<24:
+        raise ValueError('insufficient_instance_depth')
+    points = nearest_blob(xyz[mask & finite], xyz[y,x,:2])
+    ring = cv2.dilate(mask.astype('uint8'), np.ones((13,13), 'uint8')).astype(bool) & ~mask & finite
+    if ring.sum()<24 or len(points)<24:
+        raise ValueError('support_or_foreground_unobserved')
+    z = xyz[ring,2]
+    hist, edges = np.histogram(z, bins=min(256,max(10,int(np.ptp(z)/.005)+1)))
+    peak = np.argmax(hist)
+    band = z[(z>=edges[peak]) & (z<=edges[peak+1])]
+    support = float(np.median(band))
+    if np.percentile(points[:,2],90) < support:
+        raise ValueError('foreground_below_inferred_support')
+    center, extent, yaw = fit_box(points,support)
+    key = uuid.uuid4().hex
+    folder = frame / ('instance-'+key)
+    folder.mkdir(mode=0o700)
+    if not cv2.imwrite(str(folder/'mask.png'),mask.astype('uint8')*255):
+        raise OSError('mask_write_failed')
+    np.save(folder/'points.npy', points.astype('float32'), allow_pickle=False)
+    stamp = json.loads((frame/'metadata.json').read_text())
+    info = dict(status='PASS', instance_id=key,object_id=uuid.uuid4().hex, observation_id=params['before'], name=region['name'],
+                region=region, center_m=center.tolist(), extent_m=extent.tolist(), yaw_rad=yaw,
+                support_z_m=support, frame_id='base', acquired_at=stamp['acquired_at'], step=stamp['step'],
+                mask_ref=f"{frame.name}/{folder.name}/mask.png", point_cloud_ref=f"{frame.name}/{folder.name}/points.npy",
+                method=getattr(segment,'backend','seeded_grabcut')+'_rgbd', quality=dict(points=len(points), mask_pixels=int(mask.sum()),
+                    valid_depth_fraction=float(finite[mask].mean()), support_band_fraction=len(band)/len(z),
+                    identity='image_region_supplied_by_caller'))
+    return info
+
+
+def write_instance(store,info):
+    path=store/info['observation_id']/('instance-'+info['instance_id'])/'instance.json'
+    path.write_text(json.dumps(info))
+    return info
+
+
+def associate_region(store,info,tracks,image,xyz,load):
+    """Recover prior identity when a new region explicitly localizes the same surface."""
+    from instance_tracking import project_track
+    stamp=json.loads((store/info['observation_id']/'metadata.json').read_text())
+    current=cv2.imread(str(store/info['mask_ref']),0)>0
+    seen=set()
+    matches=[]
+    for track in tracks:
+        if (track.get('name') or '').casefold()!=info['name'].casefold():continue
+        stable=track.get('object_id') or track['instance_id']
+        if stable in seen:continue
+        seen.add(stable)
+        try:
+            _,source=detection(store,track['observation_id'],track['instance_id'])
+            if source['observation_id']==info['observation_id']:
+                earlier=cv2.imread(str(store/source['mask_ref']),0)
+                if earlier is None:continue
+                union=np.count_nonzero(current|(earlier>0))
+                if np.count_nonzero(current&(earlier>0))<.80*union:continue
+                evidence={'same_frame_mask_iou':np.count_nonzero(current&(earlier>0))/union}
+            else:
+                region,evidence=project_track(store,source,image,xyz,stamp,load)
+                x,y=region['pixel']
+                if not current[y,x]:continue
+                lx,ty,rx,by=region['bounds']
+                if current[ty:by+1,lx:rx+1].sum()<.65*current.sum():continue
+        except (ValueError,KeyError,OSError,cv2.error):
+            continue
+        matches.append((stable,source,evidence))
+    if len(matches)==1:
+        stable,source,evidence=matches[0]
+        info.update(object_id=stable,association=evidence,source_observation_id=source['observation_id'],
+                    source_instance_id=source['instance_id'])
+        info['quality']['identity']='measured_region_matches_owned_track'
+    elif matches:
+        info['quality']['identity']='multiple_prior_tracks_consistent_with_new_region'
+    return info
+
+
+def resolve_instance(store, frame, key, tracks, image, xyz, load, segment):
+    import re
+    from instance_tracking import project_track
+    if not isinstance(key,str) or not re.fullmatch('[0-9a-f]{32}',key):
+        raise ValueError('invalid_instance_or_object_id')
+    if (store/frame/('instance-'+key)/'instance.json').is_file():
+        return detection(store,frame,key)
+    track=next((r for r in tracks if key in (r['instance_id'],r.get('object_id'))),None)
+    if not track:raise ValueError('object_reference_not_in_owned_history')
+    old=track['observation_id']
+    _,source=detection(store,old,track['instance_id'])
+    if old==frame:return detection(store,frame,track['instance_id'])
+    stamp=json.loads((store/frame/'metadata.json').read_text())
+    region,association=project_track(store,source,image,xyz,stamp,load)
+    info=measure(store,dict(before=frame,target=region),image,xyz,segment)
+    info.update(object_id=source.get('object_id',source['instance_id']),association=association,
+                source_instance_id=source['instance_id'],source_observation_id=old)
+    write_instance(store,info)
+    return detection(store,frame,info['instance_id'])
+
+
+def detection(store, frame, key):
+    if len(key)!=32 or any(c not in '0123456789abcdef' for c in key):
+        raise ValueError('invalid_instance_id')
+    folder = store / frame / ('instance-'+key)
+    info = json.loads((folder/'instance.json').read_text())
+    points = np.load(folder/'points.npy', allow_pickle=False)
+    return Detection(info['name'],np.asarray(info['center_m']),np.asarray(info['extent_m']),
+                     info['yaw_rad'],float(np.percentile(points[:,2],90)),points), info
+
+
+def support_surface(obj, dst):
+    """Fit the local visible support outside the payload's projected footprint."""
+    hull=cv2.convexHull(obj.points_m[:,:2].astype('float32'))
+    samples=dst.points_m[::max(1,len(dst.points_m)//4000)]
+    distance=np.asarray([cv2.pointPolygonTest(hull,tuple(map(float,p)),True) for p in samples[:,:2]])
+    ring=samples[(distance<-.003)&(distance>-max(.025,float(obj.extent_m[1])))]
+    if len(ring)<24:return None
+    xy=ring[:,:2]-obj.center_m[:2]
+    if cv2.pointPolygonTest(cv2.convexHull(xy.astype('float32')),(0.,0.),False)<0:return None
+    design=np.column_stack((xy,np.ones(len(ring))))
+    valid=np.ones(len(ring),dtype=bool)
+    for _ in range(3):
+        if valid.sum()<24 or valid.mean()<.6:return None
+        fit,_,rank,_=np.linalg.lstsq(design[valid],ring[valid,2],rcond=None)
+        if rank!=3:return None
+        error=np.abs(ring[:,2]-design@fit)
+        valid=error<=max(.002,2.5*np.median(error[valid]))
+    if valid.sum()<24 or valid.mean()<.6 or np.percentile(error[valid],90)>.003:return None
+    if cv2.pointPolygonTest(cv2.convexHull(xy[valid].astype('float32')),(0.,0.),False)<0:return None
+    gaps=obj.points_m[:,2]-(obj.points_m[:,:2]-obj.center_m[:2])@fit[:2]-fit[2]
+    return float(np.percentile(gaps,2))
+
+
+def placement_candidate(scene, obj, dst, model, yaw):
+    first=release_point(scene,dst,obj.extent_m[:2])
+    angle=dst.yaw_rad
+    basis=np.array([[np.cos(angle),-np.sin(angle)],[np.sin(angle),np.cos(angle)]])
+    relative=obj.yaw_rad-angle
+    c,s=abs(np.cos(relative)),abs(np.sin(relative))
+    half=.5*np.array([[c,s],[s,c]])@obj.extent_m[:2]
+    available=.5*dst.extent_m[:2]-half
+    if np.any(available<=0):raise ValueError('insufficient_destination_extent')
+    offsets=np.array([[x,y] for x in np.linspace(-1,1,5) for y in np.linspace(-1,1,5)])
+    xy=dst.center_m[:2]+(offsets*available)@basis.T
+    if np.all(np.abs((first[:2]-dst.center_m[:2])@basis)<=available):
+        xy=np.vstack((first[:2],xy))
+    # Only sectors fully contained in the measured destination footprint may be proposed.
+    hull=cv2.convexHull(dst.points_m[:,:2].astype('float32'))
+    corners=np.array([[-1,-1],[-1,1],[1,-1],[1,1]])*half
+    radius=max(PLACE_CLEARANCE_M,.5*min(obj.extent_m[:2]))
+    top=scene.column_top(xy,radius,np.nan)
+    if not np.isfinite(top).any():raise ValueError('unobserved_release_column')
+    piled=np.maximum(top-np.nanmedian(top),0.)
+    rank=np.lexsort((np.linalg.norm(xy-dst.center_m[:2],axis=1),np.round(piled/PLACE_CLEARANCE_M)))
+    for idx in rank:
+        if not np.isfinite(top[idx]):continue
+        if any(cv2.pointPolygonTest(hull,tuple(map(float,p)),False)<0 for p in xy[idx]+corners@basis.T):continue
+        z=top[idx]+.5*obj.extent_m[2]+MIN_ABOVE_SUPPORT_M
+        release=[*xy[idx],z]
+        for lift in (LIFT_M, max(PLACE_CLEARANCE_M,.5*obj.extent_m[2]+PLACE_CLEARANCE_M)):
+            above=[*xy[idx],z+lift]
+            orientation=model.select([release,above],yaw,max_pitch=np.arctan2(MIN_ABOVE_SUPPORT_M,radius)) if model else None
+            if orientation:
+                return release,above,orientation
+    raise ValueError('no_observed_contained_release_candidate_with_confirmed_reach')
+
+
+def rejected_contact(choice,obj,stable,rejected,resolution=.005):
+    for old in rejected:
+        if not stable or old.get('object_id')!=stable:continue
+        if np.linalg.norm(np.asarray(old['position_m'])-choice['position_m'])<=resolution:return True
+        if old.get('axis_yaw_rad') is None or old.get('width_m') is None:continue
+        if obj.extent_m[0]<1.5*obj.extent_m[1]:continue
+        alignment=np.cos(obj.yaw_rad-old['axis_yaw_rad'])
+        # A nearly unchanged elongated object has a usable local contact coordinate.
+        # Reconsider it when orientation or measured contact width changed substantially.
+        if abs(alignment)<np.cos(np.pi/12) or abs(old['width_m']-choice['width_m'])>resolution:continue
+        if abs(choice['axis_fraction']-np.sign(alignment)*old['axis_fraction'])*obj.extent_m[0]<=resolution:return True
+    return False
+
+
+def plan(store, params, load, segment):
+    kind = params['operation']
+    image, xyz = load(store/params['before'])
+    if xyz is None:
+        raise ValueError('depth_unavailable')
+    if kind=='perception.locate':
+        if 'object_id' in params:
+            _,info=resolve_instance(store,params['before'],params['object_id'],params.get('_tracks',[]),image,xyz,load,segment)
+            return info
+        info=measure(store,params,image,xyz,segment)
+        return write_instance(store,associate_region(store,info,params.get('_tracks',[]),image,xyz,load))
+    if kind=='geometry.spatial_relation':
+        resolve=lambda key:resolve_instance(store,params['before'],key,params.get('_tracks',[]),image,xyz,load,segment)
+        obj,info=resolve(params['instance_id'])
+    else:
+        obj, info = detection(store,params.get('object_frame',params['before']),params['instance_id'])
+    span = .074  # Installed Simpler WidowX harness ArmConfig.max_span_m
+    scene = Scene(xyz)
+    result = dict(status='PASS', method=kind, frame_id='base', instance_id=params['instance_id'],
+                  observation_id=params['before'], collision_check='observed_depth_only', ik='unverified')
+    metadata=json.loads((store/params['before']/'metadata.json').read_text())
+    yaw=params.get('yaw_rad',metadata.get('proprioception',{}).get('commanded_yaw_rad',0.))
+    model=None
+    if params.get('_urdf') and kind in ('grasp.plan','placement.plan','motion.plan','push.plan'):
+        try:
+            from ladder_kinematics import WidowXModel
+            model=WidowXModel(params['_urdf'],metadata['proprioception'])
+        except (ImportError,ValueError,KeyError,OSError) as exc:
+            result['ik_reason']=str(exc)
+    if kind=='grasp.plan':
+        choices=grasp_sections(obj,info['support_z_m'],span,scene.points,samples=5 if 'section' in params else 9)
+        if 'section' in params:choices=[c for c in choices if c['section_index']==params['section']]
+        excluded=params.get('exclude_sections',[])
+        candidates=[]
+        for c in choices:
+            if c['section_index'] in excluded:continue
+            if rejected_contact(c,obj,info.get('object_id'),params.get('_rejected',[])):continue
+            x,y,z=c['position_m']
+            above=[x,y,z+LIFT_M]
+            max_pitch=min(np.pi/8,np.arctan2(max(0.,c['support_clearance_m']-MIN_ABOVE_SUPPORT_M),span/2))
+            for yaw_choice in (obj.yaw_rad, float((obj.yaw_rad+2*np.pi)%(2*np.pi)-np.pi)):
+                pose=model.select([c['position_m'],above],yaw_choice,max_pitch=max_pitch) if model else None
+                if pose:
+                    candidates.append(dict(**c,**pose,approach_m=above,inspection_m=above))
+                    break
+            if len(candidates)>=params.get('top_k',3):break
+        if not candidates:
+            return dict(status='UNKNOWN',reason='no_ik_confirmed_grasp' if model else 'missing_calibrated_joint_feedback',
+                        candidates=[],geometric_candidates=choices)
+        result.update(candidates[0])
+        result.update(candidates=candidates,sections=obj.cross_section_m(),object_id=info.get('object_id',info['instance_id']))
+    elif kind=='motion.plan':
+        start,end = np.asarray(params['start_m']),np.asarray(params['end_m'])
+        radius = max(PLACE_CLEARANCE_M,.5*np.linalg.norm(obj.extent_m[:2]))
+        samples = max(2,int(np.ceil(np.linalg.norm(start[:2]-end[:2])/radius))+1)
+        heights = scene.column_top(np.linspace(start[:2],end[:2],samples),radius,np.nan)
+        if not np.isfinite(heights).all():
+            raise ValueError('unobserved_path_column')
+        z = max(start[2], end[2], np.max(heights)+obj.extent_m[2]+PLACE_CLEARANCE_M)
+        waypoints=[[*start[:2],z],[*end[:2],z],end.tolist()]
+        if not model:return dict(status='UNKNOWN',reason='missing_calibrated_joint_feedback')
+        poses=[]
+        for waypoint in waypoints:
+            pose=model.select([waypoint],yaw,preferred_pitch=poses[-1]['pitch_rad'] if poses else 0.)
+            if not pose:return dict(status='UNKNOWN',reason='unreachable_transfer_pose',position_m=waypoint)
+            poses.append(dict(position_m=waypoint,**pose))
+        result.update(clearance_z_m=z,waypoints=waypoints,waypoint_poses=poses,ik='feasible')
+    else:
+        dst,dst_info = resolve(params['destination_id']) if kind=='geometry.spatial_relation' else detection(store,params['before'],params['destination_id'])
+        if kind=='geometry.spatial_relation':
+            if params['instance_id']==params['destination_id'] or info.get('object_id',info['instance_id'])==dst_info.get('object_id',dst_info['instance_id']):
+                raise ValueError('relation_requires_distinct_instances')
+            masks=[cv2.imread(str(store/i['mask_ref']),cv2.IMREAD_GRAYSCALE) for i in (info,dst_info)]
+            if any(m is None for m in masks):raise ValueError('missing_relation_mask')
+            if np.count_nonzero(masks[0]&masks[1])>=.85*max(1,np.count_nonzero(masks[0]|masks[1])):
+                raise ValueError('indistinguishable_instance_masks')
+            contour=cv2.convexHull(dst.points_m[:,:2].astype('float32'))
+            pts=obj.points_m[::max(1,len(obj.points_m)//1000)]
+            overlap=np.mean([cv2.pointPolygonTest(contour,tuple(map(float,p[:2])),False)>=0 for p in pts])
+            gap=support_surface(obj,dst) if overlap>=.05 else None
+            status='FAIL' if overlap<.05 else 'UNKNOWN'
+            if overlap>.9 and gap is not None and abs(gap)<=.006:
+                status='PASS'
+            feedback=metadata.get('proprioception',{})
+            clearance=None
+            if 'flange_pose_base' in feedback and 'flange_tip_offset' in feedback:
+                flange=np.asarray(feedback['flange_pose_base'])
+                tip=flange[:3,3]+flange[:3,:3]@feedback['flange_tip_offset']
+                clearance=float(np.min(np.linalg.norm(obj.points_m-tip,axis=1)))
+            if gap is not None:result['vertical_gap_m']=gap
+            result.update(status=status,relation='supported_by',footprint_overlap=float(overlap),
+                          measured_tip_clearance_m=clearance,gripper_clearance_bound_m=span+.005,
+                          instance_ids=[info['instance_id'],dst_info['instance_id']],
+                          object_ids=[i.get('object_id',i['instance_id']) for i in (info,dst_info)],
+                          source_name=obj.name,destination_name=dst.name,source_region=info['region'],destination_region=dst_info['region'],
+                          source_mask=info['mask_ref'],destination_mask=dst_info['mask_ref'],reason='observed_footprint_and_surface_gap')
+        elif kind=='placement.plan':
+            if not model:return dict(status='UNKNOWN',reason='missing_calibrated_joint_feedback')
+            point,above,orientation=placement_candidate(scene,obj,dst,model,yaw)
+            result.update(release_m=point, approach_m=above, retreat_m=above,**orientation)
+        elif kind=='push.plan':
+            delta = dst.center_m[:2]-obj.center_m[:2]
+            length = np.linalg.norm(delta)
+            if length<PLACE_CLEARANCE_M:
+                raise ValueError('no_distinct_push_direction')
+            heading = delta/length
+            radius = .5*max(obj.extent_m[:2])
+            floor = info['support_z_m']
+            z = max(floor+MIN_ABOVE_SUPPORT_M,min(floor+.3*(obj.top_m-floor),obj.foot_near(obj.center_m[:2],radius)))
+            result.update(start_m=[*(obj.center_m[:2]-heading*(radius+.04)),z],
+                          end_m=[*(dst.center_m[:2]-heading*radius),z])
+    positions = [result[k] for k in ('position_m','approach_m','inspection_m','release_m','retreat_m','start_m','end_m') if k in result]
+    for p in positions+result.get('waypoints',[]):
+        if np.any(np.asarray(p)<[-.35,-.35,0]) or np.any(np.asarray(p)>[.55,.35,.4]):
+            raise ValueError('candidate_outside_configured_workspace')
+    if model is not None and kind=='push.plan':
+        poses=positions+result.get('waypoints',[])
+        yaw=result.get('yaw_rad',yaw)
+        checks={}
+        for pose in poses:
+            k=tuple(pose)
+            if k not in checks:checks[k]=model.solve(pose,yaw)
+        result['kinematics']=[dict(position_m=list(k),**v) for k,v in checks.items()]
+        result['ik']='feasible' if all(c['status']=='FEASIBLE' for c in checks.values()) else 'unresolved'
+        if result['ik']=='unresolved':
+            result.update(status='UNKNOWN',reason='bounded_ik_did_not_confirm_candidate')
+    return result

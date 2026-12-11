@@ -4,8 +4,8 @@ import hashlib
 from agentic.execution.policy import validate,dotted
 
 
-def compile_policy(source):
-    tree=validate(source);nodes=[];edges=[]
+def compile_policy(source,registered=(),*,native_dag=False):
+    tree=validate(source,registered,native_dag=native_dag);nodes=[];edges=[]
     def block(statements,previous=None,guards=()):
         ends=[previous] if previous else []
         for statement in statements:
@@ -41,6 +41,12 @@ def compile_policy(source):
                  'semantics':'Python await order; explicit submit/after enables parallel operations; App operations expand at runtime'}
 
 
+def compile_artifact(source, capabilities=(), apps=()):
+    from agentic.execution.dag import build
+    tree, graph = compile_policy(source)
+    return build(tree, graph, capabilities, apps)
+
+
 class Tracer(ast.NodeTransformer):
     def block(self,statements):
         result=[]
@@ -62,17 +68,84 @@ class Tracer(ast.NodeTransformer):
     def visit_AsyncFunctionDef(self,node):node.body=self.block(node.body);return node
 
 
-async def execute(source,sdk,apps):
+class CapabilityTracer(ast.NodeTransformer):
+    """Instrument validated expressions without changing Python's short-circuit order."""
+    def __init__(self,nodes):
+        self.ids={tuple(n['source_location']):n['node_id'] for n in nodes}
+
+    def visit_Await(self,node):
+        call=node.value
+        target=call.args[0] if isinstance(call,ast.Call) and dotted(call.func)=='sdk.submit' else call
+        key=self.ids.get((target.lineno,target.col_offset))
+        self.generic_visit(node)
+        if key:
+            node.value=ast.Call(ast.Name('__cap',ast.Load()),[ast.Constant(key),node.value],[])
+        return node
+
+    def predicate(self,node,index,value):
+        key=f'expr:{node.lineno}:{node.col_offset}:{index}'
+        return ast.Call(ast.Name('__predicate',ast.Load()),[ast.Constant(key),value],[])
+
+    def visit_BoolOp(self,node):
+        self.generic_visit(node)
+        node.values=[self.predicate(node,i,v) if i<len(node.values)-1 else v for i,v in enumerate(node.values)]
+        return node
+
+    def visit_Compare(self,node):
+        self.generic_visit(node)
+        if len(node.ops)==1:
+            return node
+        left=node.left
+        parts=[]
+        for i,(op,right) in enumerate(zip(node.ops,node.comparators)):
+            name=f'__cmp_{node.lineno}_{node.col_offset}_{i}'
+            last=i==len(node.ops)-1
+            operand=right if last else ast.NamedExpr(ast.Name(name,ast.Store()),right)
+            item=ast.Compare(left,[op],[operand])
+            parts.append(item if last else self.predicate(node,i,item))
+            left=ast.Name(name,ast.Load())
+        return ast.copy_location(ast.BoolOp(ast.And(),parts),node)
+
+
+async def execute(source,sdk,apps,capability_trace=None):
     tree,graph=compile_policy(source)
+    if capability_trace is not None:
+        from agentic.execution.dag import build
+        ir=build(tree,graph,(),()).typed_ir
+        states=capability_trace.setdefault('states',{n['node_id']:'PENDING' for n in ir})
+        decisions=capability_trace.setdefault('guards',{})
+        tree=CapabilityTracer(ir).visit(tree)
+    async def capability(key,call):
+        from agentic.execution.app_contract import AppHandoff
+        states[key]='RUNNING'
+        try:
+            result=await call
+        except AppHandoff:
+            states[key]='HANDOFF_REQUIRED'
+            raise
+        except BaseException:
+            states[key]='FAILED'
+            raise
+        states[key]='SUCCEEDED'
+        return result
+    def predicate(key,value):
+        decisions[key]=bool(value)
+        return value
     async def enter(key):
         sdk._channel.source_node=key
         await sdk._channel._transport.request('trace',node_id=key,state='running')
     async def leave(key):await sdk._channel._transport.request('trace',node_id=key,state='succeeded')
     async def branch(key,value):
         selected=bool(value)
+        if capability_trace is not None:
+            decisions[key]=selected
         await sdk._channel._transport.request('trace',node_id=key,state='branch',value=selected)
         return selected
     async def returned(key,value):await leave(key);return value
-    namespace={'__builtins__':{'len':len},'__enter':enter,'__leave':leave,'__return':returned,'__branch':branch}
+    namespace={'__builtins__':{'len':len},'__enter':enter,'__leave':leave,'__return':returned,'__branch':branch,
+               '__predicate':predicate,'__cap':capability}
     exec(compile(ast.fix_missing_locations(Tracer().visit(tree)),'<task-policy>','exec'),namespace)
-    return await namespace['main'](sdk,apps)
+    result=await namespace['main'](sdk,apps)
+    if capability_trace is not None:
+        states.update({key:'SKIPPED' for key,state in states.items() if state=='PENDING'})
+    return result

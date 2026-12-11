@@ -1,7 +1,23 @@
 id = "pick_block"
 description = "One initial RGB/depth localization, then open/approach/descend/close and stop without lift or final photo; App-owned color segmentation, geometry and state using generic SDK. No collision planning or verified physical grasp."
 parameters = ["color"]
-optional_parameters = ["mode", "plan_id", "step", "downward_m"]
+optional_parameters = ["mode", "plan_id", "step", "downward_m", "destination_m"]
+
+[execution]
+mode = "checkpointed"
+version = "4"
+inspection_mode = "inspect_transfer"
+[execution.budget]
+max_duration_s = 180
+max_local_retries = 1
+[execution.preconditions]
+required = ["unique_color_target", "calibrated_base_frame", "known_table_destination", "transfer_starts_with_open_gripper"]
+[execution.expected_effects]
+required = ["transfer_mode_releases_object_at_destination"]
+[execution.local_adaptation]
+allowed = ["reobserve_and_relocalize"]
+[execution.handoff]
+conditions = ["grasp_recovery_exhausted", "object_tracking_lost"]
 
 [config]
 pitch_deg = 76.0

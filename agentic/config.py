@@ -106,10 +106,13 @@ class Config:
         self.kernel = self.raw.get("kernel", {})
         self.robot = self.raw.get("robot", {})
         self.llm = self.raw.get("llm", {})
+        self.vision = self.raw.get("vision", {})
         self.ros = self.raw.get("ros", {})
         self.client = self.raw.get("client", {})
-        if not all(isinstance(section, dict) for section in (self.kernel, self.robot, self.llm, self.ros, self.client)):
+        if not all(isinstance(section, dict) for section in (self.kernel, self.robot, self.llm, self.ros, self.client, self.vision)):
             raise AgenticError("config", "Configuration sections must be TOML tables")
+        if type(self.vision.get('enabled',False)) is not bool:
+            raise AgenticError('config','vision.enabled must be boolean')
         if type(self.client.get('memory_retrieval',True)) is not bool:raise AgenticError('config','client.memory_retrieval must be boolean')
         if self.client.get('default_mode','chat') not in {'chat','task'}:
             raise AgenticError('config','client.default_mode must be chat or task')
@@ -127,6 +130,8 @@ class Config:
         if self.client.get('output_tokens',8192)>=self.client.get('context_tokens',64000):raise AgenticError('config','Output budget must be smaller than total context')
         if not isinstance(self.llm.get('json_mode',True),bool):
             raise AgenticError('config','llm.json_mode must be boolean')
+        if not isinstance(self.llm.get('use_env_proxy',True),bool):
+            raise AgenticError('config','llm.use_env_proxy must be boolean')
         budget=self.client.get('context_chars',24000)
         if isinstance(budget,bool) or not isinstance(budget,int) or not 4096<=budget<=200000:
             raise AgenticError('config','client.context_chars must be between 4096 and 200000')
@@ -134,8 +139,8 @@ class Config:
             raise AgenticError("config", "robot.allow_motion must be a boolean")
         if not isinstance(self.robot.get("require_motion_confirmation", True), bool):
             raise AgenticError("config", "robot.require_motion_confirmation must be a boolean")
-        if self.robot.get("backend", "mock") not in {"mock", "ros"}:
-            raise AgenticError("config", "robot.backend must be mock or ros")
+        if self.robot.get("backend", "mock") not in {"mock", "ros", "ladder"}:
+            raise AgenticError("config", "robot.backend must be mock, ros or ladder")
         for value in (self.call_timeout, self.task_timeout, self.llm_timeout):
             if not math.isfinite(value) or value <= 0 or value > 86400:
                 raise AgenticError("config", "Timeout must be finite and between 0 and 86400 seconds")

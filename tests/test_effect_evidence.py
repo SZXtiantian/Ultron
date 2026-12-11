@@ -1,0 +1,204 @@
+"""Verification failure must not permit the next command or replay a dispatched one."""
+import unittest
+
+from agentic.execution.native_ir import compile_graph
+from agentic.kernel.taskgraph import TaskGraph
+from agentic.kernel.services.physical_evidence import binding_for, sensor_verdict
+
+
+class EvidenceTests(unittest.IsolatedAsyncioTestCase):
+    async def test_native_geometry_can_scale_measured_coordinates(self):
+        from agentic.execution.policy import validate
+        from agentic.sdk.errors import AgenticError
+        source = """async def main(sdk, apps):
+    pose = await sdk.robot.arm_pose()
+    return 0.25 * pose['position_m'][0]
+"""
+        graph = TaskGraph(compile_graph(source, [{'name':'robot.arm_pose'}]))
+        async def dispatch(key, node, params):
+            return {'position_m':[0.4, 0, 0]}
+        self.assertAlmostEqual(await graph.run(dispatch, lambda g: None), 0.1)
+        with self.assertRaises(AgenticError):
+            validate(source)
+        from agentic.kernel.taskgraph import scalar_product
+        for value in ('arm', [0], True, float('nan'), 10**40):
+            with self.assertRaises(AgenticError):
+                scalar_product(value, 2)
+
+    async def test_malformed_verifier_result_keeps_transport_pending(self):
+        graph = self.graph()
+        calls = []
+        async def dispatch(key, node, params):
+            calls.append(node['capability_id'])
+            return {'verified':False}
+        await graph.run(dispatch, lambda g: None)
+        self.assertEqual(calls, ['robot.move','evidence.verify'])
+        self.assertEqual(next(iter(graph.evidence_wait.values()))['result']['status'], 'UNKNOWN')
+
+    async def test_kernel_refreshes_owned_camera_and_continues_same_revision(self):
+        import tempfile
+        import time
+        from dataclasses import replace
+        from pathlib import Path
+        from uuid import uuid4
+        from agentic.config import Config, initialize
+        from agentic.kernel.runtime import Kernel
+        with tempfile.TemporaryDirectory() as directory:
+            kernel = Kernel(Config(initialize(Path(directory))))
+            await kernel.start()
+            try:
+                agent = kernel.acbs.agent
+                store = kernel.acbs.store
+                task = store.create(uuid4().hex, uuid4().hex, 'Inspect the item', [], {'model_calls':4})
+                key = task['acb_id']
+                lease = store.acquire(key, 'verification-test', 60)
+                photos = []
+                async def camera():
+                    frame = uuid4().hex
+                    photos.append(frame)
+                    stamp = time.time()
+                    return dict(simulated=True, image_available=True, artifact_id=frame,
+                                image_path=frame+'.jpg', metadata_path=frame+'.json', width=1, height=1,
+                                frame_id='test-camera', topic='test', acquired_at=stamp, requested_at=stamp,
+                                received_age_s=0, encoding='jpeg')
+                async def verify(artifact_id):
+                    op = next(o for o in agent.history(key)
+                              if (o['result'] or {}).get('artifact_id') == artifact_id)
+                    return dict(status='UNKNOWN' if artifact_id == photos[0] else 'PASS',
+                                source_operation_id=op['id'], artifact_ids=[artifact_id])
+                real_verifier = kernel.catalog.get('evidence.verify')
+                for name, handler in [('robot.snapshot', camera), ('evidence.verify', verify)]:
+                    kernel.catalog.capabilities[name] = replace(kernel.catalog.get(name), handler=handler)
+                source = """async def main(sdk, apps):
+    await sdk.robot.move(distance_m=0.01)
+    pic = await sdk.robot.snapshot()
+    await sdk.evidence.verify(artifact_id=pic['artifact_id'])
+    return await sdk.system.info()
+"""
+                await agent.execute(store.read(key), lease, {'source':source})
+                row = store.read(key)
+                ops = agent.history(key)
+                self.assertEqual([o['capability'] for o in ops],
+                                 ['robot.move','robot.snapshot','evidence.verify','robot.snapshot',
+                                  'evidence.verify','system.info'])
+                self.assertEqual(len(set(photos)), 2)
+                self.assertEqual(row['graph_revision'], 1)
+                self.assertEqual(row['spent']['recoveries'], 1)
+                self.assertEqual(row['spent']['model_calls'], 0)
+                self.assertFalse(row['execution_state']['evidence_wait'])
+                self.assertEqual(ops[2]['owner']['node_id'], ops[4]['owner']['node_id'])
+                # Invoke the installed verifier under an exhausted shared ledger.
+                # No provider transport may start, and the receipt keeps the frame ID.
+                from agentic.execution.acb.ledger import charge
+                kernel.catalog.capabilities['evidence.verify'] = real_verifier
+                with store.edit(key, lease=lease) as (_, current):
+                    charge(current, model_calls=current['budget']['model_calls'])
+                owner = agent.owner(row, call='final-check')
+                receipt = await agent.call(row, owner, 'evidence.verify',
+                                           {'artifact_id':photos[-1], 'methods':['vlm']})
+                self.assertEqual((receipt['status'], receipt['reason']), ('UNKNOWN', 'budget'))
+                self.assertIn(photos[-1], receipt['artifact_ids'])
+                self.assertEqual(receipt['source_operation_id'], ops[3]['id'])
+                self.assertFalse(kernel.models.requests)
+            finally:
+                await kernel.stop()
+
+    async def test_visual_retention_without_measured_inspection_cannot_consume_model_or_release_transfer(self):
+        import tempfile
+        import time
+        from dataclasses import replace
+        from pathlib import Path
+        from uuid import uuid4
+        from agentic.config import Config, initialize
+        from agentic.kernel.runtime import Kernel
+        with tempfile.TemporaryDirectory() as directory:
+            kernel=Kernel(Config(initialize(Path(directory))))
+            await kernel.start()
+            try:
+                agent,store=kernel.acbs.agent,kernel.acbs.store
+                task=store.create(uuid4().hex,uuid4().hex,'Check the held item',[],{})
+                store.acquire(task['acb_id'],'retention-inspection-test',60)
+                task=store.read(task['acb_id'])
+                caps=kernel.catalog.capabilities
+                contract=dict(role='aperture',device='test',visual_retention_requires_inspection=True)
+                async def close(opening,duration_s=1):
+                    return dict(opening=0.4,target_reached=False,command_completed=True,simulated=True,
+                                backend='ladder',acquired_at=time.time())
+                async def camera():
+                    stamp=time.time()
+                    frame=uuid4().hex
+                    return dict(simulated=True,image_available=True,artifact_id=frame,
+                                image_path=frame+'.jpg',metadata_path=frame+'.json',width=1,height=1,
+                                frame_id='test-camera',topic='test',acquired_at=stamp,requested_at=stamp,
+                                received_age_s=0,encoding='jpeg')
+                caps['robot.set_gripper']=replace(caps['robot.set_gripper'],metadata={'physical_contract':contract},handler=close)
+                caps['robot.snapshot']=replace(caps['robot.snapshot'],handler=camera)
+                owner=agent.owner(task,call='check')
+                await agent.call(task,owner,'robot.set_gripper',{'opening':0.0})
+                photo=await agent.call(task,owner,'robot.snapshot',{})
+                result=await agent.call(task,owner,'evidence.verify',dict(effect='payload_held',target='item',
+                                        artifact_id=photo['artifact_id'],methods=['vlm']))
+                self.assertEqual((result['status'],result['reason']),('UNKNOWN','inspection_motion_missing'))
+                self.assertFalse(result['verified'])
+                self.assertNotIn('llm.chat',[op['capability'] for op in agent.history(task['acb_id'])])
+            finally:
+                await kernel.stop()
+
+    def graph(self):
+        source="""async def main(sdk, apps):
+    await sdk.robot.move(0.01)
+    v = await sdk.evidence.verify(artifact_id='frame', effect='payload_held', target='item')
+    await sdk.robot.move(0.02)
+    return v
+"""
+        return TaskGraph(compile_graph(source,[{'name':'robot.move'},{'name':'evidence.verify'}]))
+
+    async def test_unknown_checkpoint_resumes_only_verification(self):
+        graph=self.graph()
+        calls=[]
+        async def dispatch(key,node,params):
+            calls.append((node['capability_id'],params))
+            if node['capability_id']=='evidence.verify':
+                return {'status':'PASS' if params['artifact_id']=='fresh' else 'UNKNOWN'}
+            return {'command_completed':True}
+        await graph.run(dispatch,lambda g:None)
+        self.assertEqual([name for name,_ in calls],['robot.move','evidence.verify'])
+        persisted=graph.snapshot()
+        restored=TaskGraph(graph.graph)
+        restored.restore(persisted)
+        self.assertEqual(restored.evidence_wait,graph.evidence_wait)
+        key=next(iter(restored.evidence_wait))
+        values=list(restored.evidence_wait[key]['inputs'])
+        values[restored.nodes[key]['names'].index('artifact_id')]='fresh'
+        restored.retry_evidence(key,values)
+        after_restart=TaskGraph(graph.graph)
+        after_restart.restore(restored.snapshot())
+        outcome=await after_restart.run(dispatch,lambda g:None)
+        self.assertEqual(outcome,{'status':'PASS'})
+        self.assertEqual([name for name,_ in calls],['robot.move','evidence.verify','evidence.verify','robot.move'])
+        self.assertEqual(after_restart.revision,1)
+
+    async def test_fail_blocks_transport_even_without_policy_guard(self):
+        graph=self.graph()
+        calls=[]
+        async def run(key,node,params):
+            calls.append(node['capability_id'])
+            return {'status':'FAIL','reason':'target_remains_at_source_after_inspection'}
+        await graph.run(run,lambda g:None)
+        self.assertEqual(calls,['robot.move','evidence.verify'])
+        self.assertIn('BLOCKED',graph.states.values())
+
+    def test_receipt_requires_declared_and_current_device_feedback(self):
+        self.assertEqual(sensor_verdict({'opening':.4,'target_reached':False},{},'x')[0],'UNKNOWN')
+        fields={'contact':'contact','object_id':'instance','slip':'slip'}
+        for feedback,expected in [({'contact':True,'instance':'x'},'PASS'),
+                                  ({'contact':True,'instance':'y'},'FAIL'),({'slip':True},'FAIL'),
+                                  ({'contact':False},'FAIL'),({'contact':True},'UNKNOWN')]:
+            self.assertEqual(sensor_verdict(feedback,fields,'x')[0],expected)
+
+    def test_ambiguous_instance_name_is_not_bound(self):
+        candidates=[dict(name=n,artifact_id='frame',state='BOUND') for n in ('blue block','green block')]
+        op=dict(capability='evidence.bind_targets',state='succeeded',id='id',result={'bindings':candidates})
+        self.assertIsNone(binding_for([op],'block'))
+        self.assertIsNone(binding_for([op],'green block','old'))
+        self.assertEqual(binding_for([op],'green block')[1],candidates[1])

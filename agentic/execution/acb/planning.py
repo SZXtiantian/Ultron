@@ -1,0 +1,426 @@
+"""One durable planning context per ACB. The Kernel owns every external call."""
+import asyncio
+import json
+import time
+from agentic.execution.native_ir import compile_graph
+from agentic.kernel.identity import verifying_evidence
+from agentic.kernel.taskgraph import TaskGraph, STOP
+from agentic.sdk.errors import AgenticError
+from .ledger import exhausted, remaining, charge
+
+BOOTSTRAP = """You are Ultron's Planning Agent. Preserve the user's original goal and constraints.
+Decide what information and actions are needed from the actual history. Respond with one JSON decision.
+SYSTEM_CALL: {"action":"SYSTEM_CALL","calls":[{"id":"unique call ID","name":"registered capability name","params":{}}]}.
+The discovery tools are capability.search(query), capability.describe(name), skill.search(query), skill.load(id).
+The initial registered_sdk already describes callable SDK signatures and result fields. Request discovery
+only when information is missing. A requested camera observation returns a real image in the following
+planning turn. You can inspect it directly. Budget includes all explicit vision questions and verifications. Invoke independent tools together. Use registered names and parameters only. Camera results can carry real images.
+POLICY_SUBMIT or POLICY_REVISE: include "source" with complete Python async def main(sdk, apps).
+Use await sdk.<domain>.<method>(...), await sdk.invoke("registered.name", keyword=value), await apps.run(...), explicit sdk.submit/after/wait, assignments,
+lists, dicts, if and return. Native local scalar arithmetic supports +, - and bounded numeric multiplication.
+Use dictionary keys from returns in the registered SDK metadata. No imports,
+loops or arbitrary Python methods. Camera images in llm.chat use {"type":"image_artifact","artifact_id":id}.
+A short observation policy may return an image to your next planning turn. Independent model calls count
+against the same budget. Follow the input schemas and physical contracts of the capabilities you use.
+Use measured geometry, validate target identity and guard dependent physical
+effects with observed evidence. Never replay an unknown physical command. A successful command only proves its
+declared result. At revision retain valid history. "invalidate" lists obsolete node IDs. Optional "preserve" maps new node IDs to original nodes with equivalent semantics and valid inputs.
+Budget for the entire task, including final evidence and failure recovery. Combine dependent calls
+in one SDK policy when possible. When you have an image and sufficient information, submit the remaining
+program together; it can bind named regions and use their live outputs inside the DAG. Prefer available
+non-language verification for physical effects. Check measured motion receipts, preserve the relevant
+before/after observations and gate all dependent actions on PASS. Closure proves only a gripper command.
+If a prerequisite fails, stop that dependent path, including later attempts on another target that
+assume the device is free. Supply evidence for the original goal after the final physical change.
+For COMPLETE supply "evidence" as an array of successful observation operation IDs and "answer".
+When a capability supplies ranked alternatives, a policy may branch on a confirmed failure,
+obtain a fresh observation, and try a different feasible candidate. Preserve object_id when remeasuring.
+Use the pose angles returned with each candidate or waypoint. You can request verification of a relation
+on a fresh image with earlier tracked IDs. Uncertain identities need new measurements.
+For physical changes use evidence.verify with a fresh observation_id or artifact_id. An optional predicate checks an intermediate effect,
+or cite a goal-specific verified installed App receipt. WAIT or ASK_USER takes "reason". ABORT requires "reason".
+You may continue discovery, repair a failed plan, or request missing evidence within the available budget.
+All inference and effects go through Kernel operations. Do not invent devices, operations, measurements or facts."""
+
+
+def message(value,images=()):
+    content=json.dumps(value,ensure_ascii=False)
+    if images:
+        content=[{'type':'text','text':content},*[{'type':'image_artifact','artifact_id':i} for i in images]]
+    return {'role':'user','content':content}
+
+
+def parse_decision(content):
+    import re
+    text=content.strip()
+    fence=re.fullmatch(r"```(?:json)?\s*\n(.*?)\n```",text,re.DOTALL|re.IGNORECASE)
+    if fence:
+        text=fence.group(1)
+    def unique(pairs):
+        result={}
+        for key,value in pairs:
+            if key in result:
+                raise ValueError('Duplicate decision key '+key)
+            result[key]=value
+        return result
+    return json.loads(text,object_pairs_hook=unique)
+
+
+def decision_action(decision):
+    if not isinstance(decision, dict):
+        raise AgenticError('decision', 'Expected a JSON decision object')
+    action = decision.get('action', decision.get('type'))
+    if not isinstance(action, str):
+        raise AgenticError('decision', 'Expected a string decision action')
+    action = action.upper()
+    tag = decision.get('type')
+    decisions = {'SYSTEM_CALL', 'POLICY_SUBMIT', 'POLICY_REVISE', 'WAIT', 'ASK_USER', 'COMPLETE', 'ABORT'}
+    if isinstance(tag, str) and tag.upper() in decisions and tag.upper() != action:
+        raise AgenticError('decision', 'Conflicting decision action and type')
+    return action
+
+
+class PlanningAgent:
+    def __init__(self,manager):
+        self.manager=manager
+        self.store=manager.store
+        self.kernel=manager.kernel
+
+    def owner(self,row,origin='agent',node=None,call=None,causes=()):
+        return dict(acb_id=row['acb_id'],session_id=row['conversation_id'],source=origin,origin=origin,
+                    goal_generation=row.get('goal_generation',0),agent_epoch=row['agent_epoch'],attempt_id=row['attempt_id'],agent_turn_id=row['agent_turn'],
+                    policy_revision=row['policy_revision'] or None,graph_revision=row['graph_revision'] or None,
+                    node_id=node,call_id=call,causal_operation_ids=list(causes))
+
+    def history(self,key):
+        with self.store.connection() as db:
+            return [json.loads(r[0]) for r in db.execute('SELECT body FROM native_operations WHERE acb=? ORDER BY rowid',(key,))]
+
+    async def wait_op(self,key,op_id):
+        scheduler=self.kernel.scheduler
+        try:
+            await scheduler.events[op_id].wait()
+        except asyncio.CancelledError:
+            if verifying_evidence():
+                # The verifier owns this child. Drain it before releasing the parent.
+                job=scheduler.jobs[op_id]
+                child=scheduler.operations[op_id]
+                if not job.done() and child.cancel_requested_at is None and not scheduler.cancel_pending(op_id):
+                    child.cancel_requested_at=time.time()
+                    job.cancel()
+                await asyncio.gather(job,return_exceptions=True)
+            raise
+        op=scheduler.get(key,op_id)
+        if op['state']!='succeeded':
+            raise AgenticError(**(op['error'] or {'code':op['state'],'message':'Operation interrupted'}))
+        return op['result']
+
+    async def infer(self,row,messages,owner):
+        key=row['acb_id']
+        ident=self.kernel.models.start(messages,row['conversation_id'],False,True,'planning',owner=owner)['id']
+        graph=self.kernel.graphs.get(key)
+        if graph and owner.get('node_id') and owner['call_id']==owner['node_id']:
+            graph.operations[owner['node_id']]=ident
+        return await self.wait_op(key,ident)
+
+    async def call(self,row,owner,name,params,timeout=None):
+        key=row['acb_id']
+        if name=='llm.chat':
+            return await self.infer(row,params['messages'],owner)
+        ident=self.kernel.scheduler.submit(key,name,params,owner=owner,source_node=owner['node_id'],timeout=timeout)
+        graph=self.kernel.graphs.get(key)
+        if graph and owner['node_id'] and owner['call_id']==owner['node_id']:
+            graph.operations[owner['node_id']]=ident
+        result=await self.wait_op(key,ident)
+        return result
+
+    async def tools(self,row,calls):
+        if not isinstance(calls,list) or not 1<=len(calls)<=16:
+            raise AgenticError('decision','Expected one to sixteen calls')
+        ids=[c['id'] for c in calls]
+        if not all(isinstance(i,str) and 0<len(i)<=128 for i in ids) or len(set(ids))!=len(ids):
+            raise AgenticError('decision','Tool call IDs must be distinct')
+        async def run(c):
+            owner=self.owner(row,call=c['id'])
+            try:
+                value=await self.call(row,owner,c['name'],c.get('params',{}))
+                result={'result':value}
+            except AgenticError as e:
+                result={'error':e.to_dict()}
+            ops=[op for op in self.history(row['acb_id']) if op['owner']==owner]
+            return dict(call_id=c['id'],operation_ids=[op['id'] for op in ops],**result)
+        records=await asyncio.gather(*(run(c) for c in calls))
+        images=[r['result']['artifact_id'] for r in records if isinstance(r.get('result'),dict)
+                and r['result'].get('image_available') and r['result'].get('artifact_id')]
+        return message(records,images)
+
+    def checkpoint(self,key,lease,graph):
+        if any(state in STOP for state in graph.states.values()):
+            for ident in graph.operations.values():
+                self.kernel.scheduler.cancel_pending(ident)
+        with self.store.edit(key,lease=lease) as (db,row):
+            row['execution_state']=graph.snapshot()
+
+    async def execute(self,row,lease,decision):
+        key=row['acb_id']
+        state=row['execution_state'] or {}
+        graph=self.kernel.submit_graph(key,decision['source'],self.owner(row),
+                    base_graph_revision=row['graph_revision'],base_state_revision=state.get('state_revision',0),
+                    invalid=decision.get('invalidate',()),preserve=decision.get('preserve',{}))
+        return await self.drive(key,lease,graph)
+
+    async def drive(self,key,lease,graph):
+        row=self.store.read(key)
+        async def dispatch(node,n,params):
+            causes=[graph.operations[d] for d in n['dependencies'] if d in graph.operations]
+            owner=self.owner(row,'dag_node',node,node,causes)
+            timeout=graph.cache.get(n.get('timeout_binding'))
+            return await self.call(row,owner,n['capability_id'],params,timeout)
+        checkpoint=lambda g:self.checkpoint(key,lease,g)
+        result=await graph.run(dispatch,checkpoint)
+        if graph.evidence_wait and self.kernel.config.vision.get('evidence_recovery',True):
+            for node,pending in list(graph.evidence_wait.items()):
+                verifier=graph.nodes[node]
+                params=dict(zip(verifier['names'],pending['inputs']))
+                hint=pending['result'].get('supplement')
+                if hint and hint!='acquire_current_frame':
+                    continue
+                current=self.store.read(key)
+                if exhausted(current,'recoveries'):
+                    break
+                source=next((o for o in self.history(key)
+                             if o['id']==pending['result'].get('source_operation_id')),None)
+                if not source or not (source.get('result') or {}).get('image_available'):
+                    continue
+                # Repeat only an owned read-only camera operation. Preserve its original parameters.
+                if source['kind'] not in ('query','artifact') or self.kernel.catalog.get(source['capability']).motion:
+                    continue
+                with self.store.edit(key,lease=lease) as (db,current):
+                    charge(current,recoveries=1)
+                    self.store.event(db,key,'evidence.refresh',dict(node_id=node,source=source['id'],graph_revision=graph.revision))
+                    raw=db.execute('SELECT body FROM native_inputs WHERE id=?',(source['id'],)).fetchone()
+                owner=self.owner(current,'dag_node',node,'refresh-'+node,[source['id'],graph.operations[node]])
+                try:
+                    image=await self.call(current,owner,source['capability'],json.loads(raw[0]) if raw else {})
+                except AgenticError:
+                    continue
+                old_path=(self.kernel.config.root/'var/data/photos'/source['result']['artifact_id']/'frame.jpg')
+                new_path=(self.kernel.config.root/'var/data/photos'/image['artifact_id']/'frame.jpg')
+                if old_path.is_file() and new_path.is_file() and old_path.read_bytes()==new_path.read_bytes():
+                    old_depth=old_path.with_name('rgbd.npz')
+                    new_depth=new_path.with_name('rgbd.npz')
+                    if not (old_depth.is_file() and new_depth.is_file()) or old_depth.read_bytes()==new_depth.read_bytes():
+                        continue
+                observed=next(o for o in reversed(self.history(key)) if o['owner']==owner)
+                if 'artifact_id' in params:params['artifact_id']=image['artifact_id']
+                if 'observation_id' in params:params['observation_id']=observed['id']
+                graph.retry_evidence(node,[params[k] for k in verifier['names']])
+            checkpoint(graph)
+            result=await graph.run(dispatch,checkpoint)
+        if graph.evidence_wait:
+            with self.store.edit(key,lease=lease) as (db,current):
+                current.update(status='RUNNING',agent_phase='PLANNING',
+                               error={'code':'evidence_pending','nodes':list(graph.evidence_wait)})
+                self.store.event(db,key,'evidence.suspended',dict(nodes=list(graph.evidence_wait),revision=graph.revision))
+        ops=[op for op in self.history(key) if op['owner'].get('graph_revision')==graph.revision]
+        snapshot=graph.snapshot()
+        payload=dict(result=result,graph_revision=graph.revision,operations=[
+            {'id':o['id'],'capability':o['capability'],'state':o['state']} for o in ops])
+        if graph.evidence_wait or any(s in STOP for s in graph.states.values()):
+            payload['snapshot']=self.kernel.get_execution_snapshot(key)
+            # The detailed public snapshot stays queryable in the ACB. Keep the model input bounded.
+            payload['snapshot']['graph']={k:{'capability':n.get('capability_id'),'kind':n['kind'],
+                                                 'inputs':n['inputs'],'guard':n['guard']}
+                                          for k,n in graph.nodes.items() if n['kind']=='call'}
+            payload['snapshot']['operation_history']=[{k:o[k] for k in ('id','capability','state','error')}
+                                                       for o in payload['snapshot']['operation_history']]
+            # The journal retains full results. For completed calls keep the facts that
+            # can inform a revision plus a durable read reference for larger outputs.
+            snap=payload['snapshot']
+            snap['output_bindings']={k:dict(operation_id=graph.operations[k],
+                 summary={f:v[f] for f in ('status','reason','target_reached','object_id','instance_id','observation_id','position_m','artifact_id') if isinstance(v,dict) and f in v})
+                 for k,v in snap['output_bindings'].items() if k in graph.operations}
+            snap['operation_history']=[o for o in snap['operation_history'] if o['state']!='succeeded']+snap['operation_history'][-12:]
+            payload['resources']=self.kernel.scheduler.resources.quarantined
+        return message(payload,[o['result']['artifact_id'] for o in ops if isinstance(o.get('result'),dict)
+                              and o['result'].get('image_available')][-2:])
+
+    def complete(self,row,decision):
+        history=self.history(row['acb_id'])
+        refs=decision.get('evidence',[])
+        if not isinstance(refs,list) or not refs:
+            raise AgenticError('evidence','Completion requires observation Operation IDs')
+        ops={op['id']:op for op in history}
+        if any(i not in ops or ops[i]['state']!='succeeded' for i in refs):
+            raise AgenticError('evidence','Evidence is missing or unsuccessful')
+        effects=[o for o in history if o['kind']=='command' and o['started_at']]
+        verified_goal=any(ops[i]['capability']=='evidence.verify' and ops[i]['result'].get('verified') is True
+                          and ops[i]['result'].get('goal')==row['current_goal']
+                          and not ops[i]['result'].get('effect') for i in refs)
+        if effects:
+            criteria=set(row['acceptance_criteria'] or [row['current_goal']])
+            established=set()
+            from .reconciliation import evidenced
+            for i in refs:
+                op=ops[i]
+                value=op.get('result')
+                if not op['capability'].startswith('app.') or not isinstance(value,dict) or not value.get('effect_verified'):
+                    continue
+                receipt=dict(app_id=op['capability'][4:],source_node=op['owner'].get('node_id'),result=value)
+                children=[c for c in history if op['id'] in c['owner'].get('causal_operation_ids',[])]
+                if evidenced({'operations':children},receipt):
+                    established.add(value.get('criterion'))
+            last=max(o['finished_at'] or time.time() for o in effects)
+            valid=criteria<=established or any(ops[i]['capability']=='evidence.verify' and ops[i]['started_at']>=last
+                      and ops[i]['result'].get('verified') is True
+                      and ops[i]['result'].get('goal')==row['current_goal'] and not ops[i]['result'].get('effect') for i in refs)
+        else:
+            valid=verified_goal or any(ops[i]['kind'] in ('query','artifact') and ops[i]['capability'].split('.')[0]
+                      not in ('skill','capability','evidence') for i in refs)
+        if not valid:
+            raise AgenticError('evidence','Evidence does not establish the requested effect')
+        return refs
+
+    async def validate_read_answer(self,row,refs):
+        # The agent requested completion. Resolve its proposed read evidence against
+        # the goal before allowing a telemetry receipt to close a physical task.
+        ops={o['id']:o for o in self.history(row['acb_id'])}
+        if any(ops[i]['capability']=='evidence.verify' and ops[i]['result'].get('verified') for i in refs) or any(o['kind']=='command' and o['started_at'] for o in ops.values()):
+            return None
+        facts=[dict(id=i,capability=ops[i]['capability'],result=ops[i]['result']) for i in refs]
+        messages=[{'role':'system','content':'Validate a read-only answer. Is the entire user request solely for information contained in the supplied measured results? If it asks to change the world or cannot be answered completely, return {"sufficient":false}. Otherwise return {"sufficient":true,"readings":[{"id":"operation ID","path":["field"]}]}. Use only exact JSON paths. Empty path means the entire measurement.'},
+                  message(dict(goal=row['current_goal'],constraints=row['goal_constraints'],measurements=facts))]
+        owner=self.owner(row,call='read-proof',causes=refs)
+        answer=await self.infer(row,messages,owner)
+        proof=json.loads(answer['content'])
+        if proof.get('sufficient') is not True or not isinstance(proof.get('readings'),list) or not proof['readings']:
+            raise AgenticError('evidence','Measurements do not establish this goal')
+        result=[]
+        for binding in proof['readings']:
+            ident=binding['id']
+            if ident not in refs or not isinstance(binding.get('path'),list):
+                raise AgenticError('evidence','Unbound read result')
+            value=ops[ident]['result']
+            for part in binding['path']:
+                if type(part) not in (str,int):raise AgenticError('evidence','Invalid measurement path')
+                value=value[part]
+            result.append(dict(operation_id=ident,path=binding['path'],value=value))
+        return result
+
+    def terminal_evidence(self,row):
+        history=self.history(row['acb_id'])
+        refs=[op['id'] for op in history if op['state']=='succeeded' and isinstance(op.get('result'),dict)
+              and op['capability']=='evidence.verify' and op['result'].get('verified')
+              and op['result'].get('goal')==row['current_goal'] and not op['result'].get('effect')]
+        if not refs:return []
+        try:return self.complete(row,{'evidence':[refs[-1]]})
+        except AgenticError:return []
+
+    async def turn(self,key,lease):
+        with self.store.edit(key,lease=lease) as (db,row):
+            row.update(status='RUNNING',agent_phase='PLANNING',agent_turn=row['agent_turn']+1)
+            if not row['agent_context']:
+                row['agent_context']=[{'role':'system','content':BOOTSTRAP}]
+            state=dict(original_goal=row['original_goal'],goal=row['current_goal'],constraints=row['goal_constraints'],
+                       criteria=row['acceptance_criteria'],remaining={k:remaining(row,k) for k in row['budget']},
+                       graph_revision=row['graph_revision'])
+            calls_left=state['remaining']['model_calls']
+            if calls_left is not None:
+                state['model_allowance']={'remaining_total':calls_left,'planning_before_last_call':max(0,calls_left-1),
+                                          'last_call_uses':['verification','recovery','policy submission']}
+            if row['agent_turn']==1:
+                state['registered_sdk']=self.kernel.discovery.abi
+            context=row['agent_context']
+            if len(context)>40 or len(json.dumps(context,ensure_ascii=False).encode())>256*1024:
+                kept=[]
+                used=0
+                for m in reversed(context[1:]):
+                    size=len(json.dumps(m,ensure_ascii=False).encode())
+                    if used+size>180*1024 or len(kept)>=24:break
+                    kept.append(m)
+                    used+=size
+                context=[context[0],message({'earlier_history':'The original turns remain in the ACB ledger. Use operation.read for data.',
+                                             'operation_ids':row['operation_refs'][-80:],
+                                             'verified_progress':row['verified_progress']}),*reversed(kept)]
+                row['agent_context']=context
+            messages=[*context,message(state)]
+        reply=await self.infer(row,messages,self.owner(row,call='turn-'+str(row['agent_turn'])))
+        with self.store.edit(key,lease=lease) as (db,current):
+            current['agent_context'].append(messages[-1])
+            current['agent_context'].append({'role':'assistant','content':reply['content']})
+        try:
+            if reply.get('finish_reason') == 'length':
+                raise AgenticError('model_output_limit','The provider exhausted its output limit before emitting a decision')
+            decision=parse_decision(reply['content'])
+            action=decision_action(decision)
+            if action=='SYSTEM_CALL':
+                feedback=await self.tools(row,decision['calls'])
+            elif action in ('POLICY_SUBMIT','POLICY_REVISE'):
+                feedback=await self.execute(row,lease,decision)
+            elif action=='COMPLETE':
+                refs=self.complete(row,decision)
+                readings=await self.validate_read_answer(row,refs)
+                with self.store.edit(key,lease=lease) as (db,current):
+                    current.update(status='SUCCEEDED',agent_phase='ARCHIVED',evidence_refs=refs,
+                                   verified_progress={**current['verified_progress'],current['current_goal']:refs},answer=readings if readings is not None else decision.get('answer'))
+                    self.store.event(db,key,'acb.completed',{'evidence':refs})
+                return
+            elif action=='WAIT' and 'seconds' in decision:
+                feedback=message(await self.call(row,self.owner(row,call='wait'),'system.sleep',{'seconds':decision['seconds']}))
+            elif action in ('ASK_USER','WAIT','ABORT'):
+                with self.store.edit(key,lease=lease) as (db,current):
+                    current.update(status={'ABORT':'FAILED','WAIT':'WAITING_EVENT','ASK_USER':'WAITING_HUMAN'}[action],agent_phase=action,
+                                   error={'code':action.lower(),'message':str(decision.get('reason',''))})
+                return
+            else:
+                raise AgenticError('decision','Unrecognized decision')
+        except (AgenticError,ValueError,KeyError,TypeError) as e:
+            feedback=message({'error':e.to_dict() if isinstance(e,AgenticError) else str(e)})
+        verified=self.terminal_evidence(row)
+        with self.store.edit(key,lease=lease) as (db,current):
+            current['agent_context'].append(feedback)
+            # Equal requests with equal physical evidence are not new progress, even if a
+            # provider chose new call IDs or a camera minted another artifact identifier.
+            import hashlib, re
+            def normalize(value):
+                if isinstance(value,list):return [normalize(v) for v in value]
+                if isinstance(value,dict):
+                    if value.get('type')=='text' and isinstance(value.get('text'),str):
+                        try:return normalize(json.loads(value['text']))
+                        except ValueError:pass
+                    if value.get('type')=='image_artifact':
+                        frame=self.kernel.config.root/'var/data/photos'/value['artifact_id']/'frame.jpg'
+                        if not frame.is_file():return 'image'
+                        digest=hashlib.sha256(frame.read_bytes())
+                        depth=frame.with_name('rgbd.npz')
+                        if depth.is_file():digest.update(depth.read_bytes())
+                        return digest.hexdigest()
+                    return {k:normalize(v) for k,v in value.items() if k not in
+                            ('id','call_id','acquired_at','requested_at','received_age_s','elapsed_s',
+                             'snapshot_time','remaining_budget','graph_revision','state_revision')}
+                if isinstance(value,str):return re.sub(r'[0-9a-f]{32}', '<ref>', value)
+                return value
+            request=locals().get('decision',reply['content'])
+            content=feedback.get('content','')
+            if isinstance(content,str):
+                try:content=json.loads(content)
+                except ValueError:pass
+            evidence=content
+            if isinstance(content,dict) and 'snapshot' in content:
+                snap=content['snapshot']
+                evidence={'result':content.get('result'),'errors':snap.get('errors'),
+                          'pending_evidence':snap.get('evidence_wait'),'progress':snap.get('verified_progress')}
+            signature=hashlib.sha256(json.dumps(normalize([request,evidence]),sort_keys=True).encode()).hexdigest()
+            recent=current.setdefault('decision_outcomes',[])
+            recent.append(signature)
+            del recent[:-12]
+            if recent.count(signature)>=3 and not verified:
+                current.update(status='WAITING_EVENT',agent_phase='NO_PROGRESS',
+                               error={'code':'no_progress','reason':'Repeated equivalent decision and evidence'})
+                self.store.event(db,key,'agent.no_progress',{'signature':signature})
+            self.store.event(db,key,'agent.feedback',feedback)
+
+            if verified:
+                current.update(status='SUCCEEDED',agent_phase='ARCHIVED',evidence_refs=verified,
+                               verified_progress={**current['verified_progress'],current['current_goal']:verified})
+                self.store.event(db,key,'acb.completed',{'evidence':verified})

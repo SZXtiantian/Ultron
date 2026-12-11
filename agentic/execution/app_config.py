@@ -69,7 +69,7 @@ def read_manifest(root,app_id):
     path=checked_path(root,root/'apps'/app_id/'app.toml')
     value=read_toml(path,'app_manifest')
     required={'id','description','parameters'}
-    if not required<=value.keys() or set(value)-required-{'optional_parameters','config','config_schema','resource_scopes'} or value['id']!=app_id:
+    if not required<=value.keys() or set(value)-required-{'optional_parameters','config','config_schema','resource_scopes','execution'} or value['id']!=app_id:
         raise AgenticError('app_manifest','Invalid App identity or unsupported manifest field')
     scopes=value.get('resource_scopes',{})
     if not isinstance(scopes,dict) or any(not isinstance(v,list) or not v or any(not isinstance(n,str) or not n.startswith(('robot.','mock.')) for n in v) for v in scopes.values()):
@@ -82,6 +82,11 @@ def read_manifest(root,app_id):
     defaults=value.get('config',{});schema=config_schema(defaults,value.get('config_schema',{}))
     defaults=validate(json_copy(defaults,code='app_manifest'),schema,code='app_manifest',defaults=True,path=app_id+'.config')
     metadata={key:value[key] for key in ('id','description','parameters','optional_parameters') if key in value}
+    if 'execution' in value:
+        from agentic.execution.app_contract import CONTRACT
+        metadata['execution'] = validate(value['execution'], CONTRACT, code='app_manifest')
+    if scopes:
+        metadata['resource_scopes'] = scopes
     return Manifest(metadata,defaults,schema,path)
 
 

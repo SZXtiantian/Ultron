@@ -1,11 +1,11 @@
 # sdk.llm.chat
 
-Generate text from explicit role/content messages using the configured model and llm resource. No implicit file, image, Skill, history or configuration access. Returns content/model/usage/finish_reason; content is text, not schema-validated JSON. Output is not hardware feedback or operator authorization.
+Accepts text messages and user messages with ordered content parts. Use `text`, `image_artifact` with a snapshot ID, or `image_url` with an HTTPS URL or base64 image data URL. Images go to the configured model. Snapshot references allow 4 MiB per image and 16 MiB per request. Inline data counts toward the 512 KiB SDK request limit. The response contains generated text and usage metadata.
 
 ## Call
 
 ```python
-def chat(messages: list[dict[str, str]], *, timeout: float | None = None) -> Call[ChatResult]:
+def chat(messages: list[dict[str, Any]], *, timeout: float | None = None) -> Call[ChatResult]:
     ...
 ```
 
@@ -37,8 +37,12 @@ Read SDK result attributes and index dictionary-valued fields. Optional backend 
 
 ```python
 async def main(sdk, apps):
-    reply = await sdk.llm.chat([{ "role": "user", "content": "Explain a ROS node in one sentence." }])
-    return {"text": reply.content}
+    photo = await sdk.robot.snapshot()
+    reply = await sdk.llm.chat([{"role": "user", "content": [
+        {"type": "text", "text": "Describe the visible objects."},
+        {"type": "image_artifact", "artifact_id": photo.artifact_id}
+    ]}])
+    return {"description": reply.content}
 ```
 
 ## Errors

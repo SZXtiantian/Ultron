@@ -25,8 +25,14 @@ require_motion_confirmation = true # false skips per-action prompts when allow_m
 base_url = "https://api.deepseek.com/v1"
 model = "" # Set the exact model identifier supported by your provider.
 api_key_env = "AGENTIC_LLM_API_KEY"
+use_env_proxy = true # Set false to connect directly to the configured model endpoint.
 json_mode = true # Request JSON-object output for task planning; disable only for providers without support.
 timeout = 60
+
+[vision]
+# Use the configured multimodal LLM for native scene observations and planning.
+enabled = false
+provider = "llm"
 
 [ros]
 setup = [] # e.g. ["/opt/ros/humble/setup.bash", "/home/user/ros_ws/install/local_setup.bash"]

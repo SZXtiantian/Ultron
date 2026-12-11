@@ -4,18 +4,18 @@ from agentic.sdk.errors import AgenticError
 
 from agentic.sdk.contracts import CONTRACTS
 
-CALLS = {"sdk.submit", "sdk.wait", "sdk.catalog", "apps.run", "len"} | {c.sdk_method for c in CONTRACTS.values()}
+CALLS = {"sdk.invoke", "sdk.submit", "sdk.wait", "sdk.catalog", "apps.run", "len", "str", "int", "float"} | {c.sdk_method for c in CONTRACTS.values()}
 RESULT_FIELDS={"id"}
 for contract in CONTRACTS.values():
     for variant in contract.output_schema.get("oneOf",[contract.output_schema]):
         RESULT_FIELDS.update(variant.get("properties",{}))
 
 ALLOWED = (ast.Module, ast.AsyncFunctionDef, ast.arguments, ast.arg, ast.Return, ast.Assign, ast.Expr,
-           ast.If, ast.Await, ast.Call, ast.keyword, ast.Name, ast.Load, ast.Store, ast.Attribute,
+           ast.If, ast.IfExp, ast.Await, ast.Call, ast.keyword, ast.Name, ast.Load, ast.Store, ast.Attribute,
            ast.Constant, ast.Dict, ast.List, ast.Tuple, ast.Subscript, ast.Compare, ast.Eq, ast.NotEq,
            ast.Lt, ast.LtE, ast.Gt, ast.GtE, ast.In, ast.NotIn, ast.Is, ast.IsNot, ast.BoolOp, ast.And, ast.Or,
            ast.UnaryOp, ast.Not, ast.USub, ast.UAdd, ast.BinOp, ast.Add, ast.Sub)
-RESERVED = {"sdk", "apps", "len", "main"}
+RESERVED = {"sdk", "apps", "len", "str", "int", "float", "main"}
 
 
 def local_target(node):
@@ -67,16 +67,26 @@ def validate_bindings(function):
                 reads(statement,bound)
                 if isinstance(statement,ast.Return):return bound,False
         return bound,True
-    block(function.body,{'sdk','apps','len'})
+    block(function.body,{'sdk','apps','len','str','int','float'})
 
 
-def validate(source):
+def local_method(call):
+    if not isinstance(call, ast.Call) or not isinstance(call.func, ast.Attribute):
+        return False
+    receiver = call.func.value
+    if call.func.attr == 'get' and isinstance(receiver, (ast.Name, ast.Subscript)):
+        return local_target(receiver)
+    return call.func.attr == 'append' and isinstance(receiver, ast.Name) and local_target(receiver)
+
+def validate(source,registered=(),*,native_dag=False):
+    callable_paths=CALLS | {'sdk.'+name for name in registered if isinstance(name,str)}
     if not isinstance(source, str) or len(source.encode()) > 64 * 1024:
         raise AgenticError("policy", "Policy must be Python source no larger than 64 KiB")
     try:
         tree = ast.parse(source)
-    except SyntaxError:
-        raise AgenticError("policy", "Policy contains invalid Python syntax") from None
+    except SyntaxError as error:
+        raise AgenticError("policy", "Policy contains invalid Python syntax",{'line':error.lineno,
+                           'column':error.offset,'diagnostic':error.msg,'source_line':(error.text or '')[:256]}) from None
     if len(tree.body) != 1 or not isinstance(tree.body[0], ast.AsyncFunctionDef):
         raise AgenticError("policy", "Policy must define only async def main(sdk, apps)")
     function = tree.body[0]
@@ -90,8 +100,9 @@ def validate(source):
         raise AgenticError("policy", "Policy must explicitly return its result")
     if len(nodes) > 4096:
         raise AgenticError("policy", "Policy is too complex")
+    allowed = ALLOWED + (ast.Mult,) if native_dag else ALLOWED
     for node in nodes:
-        if not isinstance(node, ALLOWED) or (isinstance(node, ast.AsyncFunctionDef) and node is not function):
+        if not isinstance(node, allowed) or (isinstance(node, ast.AsyncFunctionDef) and node is not function):
             raise AgenticError("policy", f"Unsupported policy syntax: {type(node).__name__}")
         if isinstance(node, ast.Name) and node.id.startswith("_"):
             raise AgenticError("policy", "Private names are not allowed")
@@ -99,14 +110,15 @@ def validate(source):
             path = dotted(node)
             base=node
             while isinstance(base,ast.Attribute):base=base.value
-            domain_path=any(call==path or call.startswith(path+'.') for call in CALLS)
+            domain_path=any(call==path or call.startswith(path+'.') for call in callable_paths)
             result_field=(isinstance(base,ast.Name) and local_target(base) and
                           all(not part.startswith('_') for part in path.split('.')) and node.attr in RESULT_FIELDS)
-            if not domain_path and not result_field:
+            container_method=any(isinstance(n,ast.Call) and n.func is node and local_method(n) for n in nodes)
+            if not domain_path and not result_field and not container_method:
                 raise AgenticError('policy','Only public SDK methods and declared result fields are accessible')
         if isinstance(node, ast.Call):
-            if dotted(node.func) not in CALLS or any(keyword.arg is None for keyword in node.keywords):
-                raise AgenticError("policy", "Policy calls must target public SDK or App methods")
+            if (dotted(node.func) not in callable_paths and not local_method(node)) or any(keyword.arg is None for keyword in node.keywords):
+                raise AgenticError("policy", f"Unsupported call {dotted(node.func)} on line {node.lineno}; use registered SDK calls or declared local operations")
             if dotted(node.func)=='sdk.submit' and (len(node.args)!=1 or not isinstance(node.args[0],ast.Call) or
                     dotted(node.args[0].func) not in {c.sdk_method for c in CONTRACTS.values()}):
                 raise AgenticError('policy','submit requires a domain call, for example sdk.submit(sdk.robot.snapshot())')
@@ -122,7 +134,7 @@ def validate(source):
     # Every other SDK/App call must be directly awaited.
     awaited = {id(node.value) for node in nodes if isinstance(node, ast.Await)}
     for node in nodes:
-        if isinstance(node, ast.Call) and dotted(node.func) != "len" and id(node) not in awaited and id(node) not in deferred:
+        if isinstance(node, ast.Call) and dotted(node.func) not in ("len","int","float","str") and not local_method(node) and id(node) not in awaited and id(node) not in deferred:
             raise AgenticError("policy", "SDK and App calls must be awaited")
     validate_bindings(function)
     return tree
@@ -130,6 +142,6 @@ def validate(source):
 
 async def execute(source, sdk, apps):
     tree = validate(source)
-    namespace = {"__builtins__": {"len": len}}
+    namespace = {"__builtins__": {"len":len,"str":str,"int":int,"float":float}}
     exec(compile(tree, "<task-policy>", "exec"), namespace)
     return await namespace["main"](sdk, apps)

@@ -12,7 +12,21 @@ from agentic.protocol.transport import Transport
 
 async def run(payload):
     sdk = SDK(Transport(payload["endpoint"], payload["task"]))
-    return await execute(payload["script"], sdk, Apps(payload["root"], sdk, configurations=payload.get("configurations")))
+    from agentic.execution.app_contract import AppHandoff
+    apps = Apps(payload["root"], sdk, configurations=payload.get("configurations"))
+    apps.managed = payload.get("managed", False)
+    trace={} if apps.managed else None
+    try:
+        if payload.get("app"):
+            app=payload["app"]
+            value=await apps.run(app["id"],**app["params"])
+        else:
+            value = await execute(payload["script"], sdk, apps,trace)
+    except AppHandoff:
+        value = apps.receipts[-1]['result']
+    except AgenticError as exc:
+        return {"ok":False,"error":exc.to_dict(),"receipts":apps.receipts,"dag_trace":trace}
+    return {"ok": True, "result": value, "receipts": apps.receipts,"dag_trace":trace}
 
 
 def main():
@@ -23,7 +37,7 @@ def main():
         resource.setrlimit(resource.RLIMIT_CPU, (60, 60))
     try:
         payload = json.loads(sys.stdin.buffer.read(256 * 1024))
-        result = {"ok": True, "result": asyncio.run(run(payload))}
+        result = asyncio.run(run(payload))
         output = encode(result)
         if len(output) > 512 * 1024:
             raise AgenticError("result_size", "Task result is too large")

@@ -17,6 +17,8 @@ class RobotResources:
     def stationary(self):return tuple(self.state(n) for n in ('arm','gripper','base'))
 
     def usage(self,method,params):
+        # LADDER uses a captured frame for deprojection and arm execution for tip moves.
+        method={'pixel_to_base':'snapshot','move_tip':'execute_arm_plan'}.get(method,method)
         if method in ('status','model'):return ResourceUsage(())
         if method=='move':
             return ResourceUsage((self.state('base','exclusive'),),() if self.simulated else (self.prefix+'base',))

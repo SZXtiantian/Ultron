@@ -2,6 +2,9 @@
 import asyncio
 import json
 import unittest
+from pathlib import Path
+from types import SimpleNamespace
+from agentic.adapters.robot_ladder import LadderRobot
 from agentic.kernel.requests import ResourceClaim as Claim
 from agentic.kernel.resources import Resources
 from agentic.kernel.bindings import PROFILES,check_profiles
@@ -17,6 +20,19 @@ async def until(predicate):
     await asyncio.wait_for(poll(),2)
 
 class BindingTests(unittest.TestCase):
+    def test_ladder_catalog_publishes_the_bound_camera_and_arm(self):
+        catalog = Catalog()
+        LadderRobot(SimpleNamespace(root=Path('.'))).register(catalog)
+        rows = {row['name']: row for row in catalog.describe()}
+        self.assertEqual(set(rows), {'robot.' + name for name in (
+            'snapshot', 'point_cloud', 'pixel_to_base', 'status', 'arm_pose',
+            'move_tip', 'gripper_state', 'set_gripper')})
+        self.assertIn('JPEG', rows['robot.snapshot']['description'])
+        self.assertIn('fingertip', rows['robot.arm_pose']['description'])
+        self.assertEqual(rows['robot.move_tip']['sdk_method'], 'sdk.robot.move_tip')
+        generic = builtin('robot.snapshot', (), None)
+        self.assertEqual(generic.describe()['description'], CONTRACTS['robot.snapshot'].description)
+
     def test_every_sdk_has_an_explicit_profile_and_unknown_names_never_infer_a_queue(self):
         check_profiles();self.assertEqual(set(PROFILES),set(CONTRACTS))
         with self.assertRaises(AgenticError):domain_for('robot.future_method')

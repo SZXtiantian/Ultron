@@ -3,6 +3,7 @@ import asyncio
 import json
 import time
 from urllib import error, parse, request
+from agentic.adapters.llm.images import provider_messages
 from agentic.sdk.errors import AgenticError
 
 
@@ -19,7 +20,7 @@ class Completions:
             await asyncio.gather(request_task, return_exceptions=True)
             raise
 
-    def _request(self, messages, on_delta=None, *, json_mode=False):
+    def _request(self, messages, on_delta=None, *, json_mode=False, max_tokens=None, verification=False):
         from agentic.sdk.contracts import CONTRACTS
         messages=CONTRACTS['llm.chat'].inputs({'messages':messages})['messages']
         key = self.config.api_key()
@@ -32,7 +33,9 @@ class Completions:
             raise AgenticError("llm_url", "Use HTTPS or a loopback HTTP endpoint")
         if url.username or url.password or url.query or url.fragment:
             raise AgenticError("llm_url", "LLM base URL cannot contain credentials, query or fragment")
-        body={"model":model,"messages":messages,"stream":on_delta is not None}
+        body={"model":model,"messages":provider_messages(self.config.root, messages),"stream":on_delta is not None}
+        if max_tokens is not None:
+            body['max_tokens'] = max_tokens
         if json_mode:body['response_format']={'type':'json_object'}
         payload = json.dumps(body).encode()
         req = request.Request(base + "/chat/completions", data=payload,
@@ -41,13 +44,17 @@ class Completions:
         class NoRedirect(request.HTTPRedirectHandler):
             def redirect_request(self, *args, **kwargs):
                 return None
+        handlers = [NoRedirect]
+        if not self.config.llm.get('use_env_proxy', True):
+            handlers.insert(0, request.ProxyHandler({}))
         try:
-            with request.build_opener(NoRedirect).open(req, timeout=self.config.llm_timeout) as response:
+            timeout = None if verification else self.config.llm_timeout
+            with request.build_opener(*handlers).open(req, timeout=timeout) as response:
                 if on_delta is not None:
                     chunks=[];total=0;started=time.monotonic();usage={};finished=False;finish_reason=None
                     for line in response:
                         total+=len(line)
-                        if total>8*1024*1024 or time.monotonic()-started>self.config.llm_timeout:
+                        if total>8*1024*1024 or (timeout is not None and time.monotonic()-started>timeout):
                             raise ValueError('Completion stream limit')
                         if not line.startswith(b'data:'):continue
                         data=line[5:].strip()

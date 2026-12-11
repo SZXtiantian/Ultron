@@ -1,5 +1,6 @@
 """Single SDK-call scheduling, atomic resource admission and dependency outcomes."""
 from agentic.kernel.deadlines import bounded
+from agentic.kernel.identity import identity, verifying_evidence
 import asyncio
 import math
 import time
@@ -19,6 +20,10 @@ class Scheduler:
         self.permissions = Permissions(allow_motion,require_motion_confirmation)
         self.resources = Resources(policy=policy,capacities=capacities,queues=queues)
         self.admission=self.resources.admission;self.queue_timeout=queue_timeout
+        self.effect_state = None
+        self.on_submit = None
+        self.model_submit = None
+        self.check_owner = lambda owner: None
         self.cleanup_timeout=cleanup_timeout;self.on_event=None;self.group_for=lambda key:key
         self.operations, self.jobs, self.events = {}, {}, {}
         self.log = EventLog(audit)
@@ -27,17 +32,27 @@ class Scheduler:
         self.log.record(op)
         if self.on_event:self.on_event(op)
 
-    def submit(self, task_id, name, params, *, after=(), timeout=None, source_node=None, app_call=None, scope=None):
+    def submit(self, task_id, name, params, *, after=(), timeout=None, source_node=None, app_call=None, scope=None, owner=None, transport=None):
+        if name=='llm.chat' and transport is None and self.model_submit:
+            bound=owner or {'session_id':self.group_for(task_id),'acb_id':task_id,'source':'sdk'}
+            return self.model_submit(params,bound,dict(after=after,timeout=timeout,source_node=source_node,
+                                      app_call=app_call,scope=scope))
         if sum(op.task_id==task_id for op in self.operations.values())>=512:
             raise AgenticError("operation_limit","Task operation limit exceeded")
+        if owner:
+            self.check_owner(owner)
         capability = self.catalog.get(name)
         from agentic.sdk.schema import json_copy
         params = json_copy(capability.validate(params),code='arguments')
         self.permissions.check(capability)
         from agentic.sdk.contracts import CONTRACTS
         contract=CONTRACTS.get(name)
-        duration = (contract.timeout(params) if contract else self.timeout) if timeout is None else timeout
-        if isinstance(duration, bool) or not isinstance(duration, (int, float)) or not math.isfinite(duration) or not 0 < duration <= 86400:
+        verifying = name == 'evidence.verify' or (verifying_evidence() and
+                    (capability.kind == 'model' or (capability.queue == 'perception' and capability.kind == 'query')))
+        duration = timeout
+        if duration is None and not verifying:
+            duration = contract.timeout(params) if contract else self.timeout
+        if duration is not None and (isinstance(duration, bool) or not isinstance(duration, (int, float)) or not math.isfinite(duration) or not 0 < duration <= 86400):
             raise AgenticError("arguments", "Invalid operation timeout")
         if not isinstance(after, (tuple, list)) or any(not isinstance(x, str) for x in after):
             raise AgenticError("arguments", "Dependencies must be operation IDs")
@@ -46,19 +61,25 @@ class Scheduler:
                 raise AgenticError("dependency", "Dependency is missing or belongs to another task")
         usage=capability.usage(params)
         op = Operation(uuid.uuid4().hex, task_id, name, list(after))
+        op.scope_id=scope
         op.source_node=source_node;op.app_call=app_call;op.queue=capability.queue;op.kind=capability.kind
         op.owner={"session_id":self.group_for(task_id),"acb_id":task_id,"source":"sdk"}
+        if owner:
+            op.owner = dict(owner)
         op.resource_claims=[c.describe() for c in usage.resources]
         op.uncertain_resources=list(usage.uncertain)
+        if capability.kind=='command' and not op.uncertain_resources:
+            op.uncertain_resources=[c.name for c in usage.resources if c.name.startswith(('robot.','mock.'))]
         op.approval = self.permissions.prepare(capability,params)
+        if self.on_submit:self.on_submit(op,params)
         self.operations[op.id] = op
         self.events[op.id] = asyncio.Event()
         self.permissions.request(op)
         self.record(op)
-        self.jobs[op.id] = asyncio.create_task(self._run(op, capability, params, duration,scope,usage))
+        self.jobs[op.id] = asyncio.create_task(self._run(op, capability, params, duration,scope,usage,transport,verifying))
         return op.id
 
-    async def _run(self, op, capability, params, timeout,scope,usage):
+    async def _run(self, op, capability, params, timeout,scope,usage,transport,verifying):
         async def execute():
             for dependency in op.dependencies:
                 await self.events[dependency].wait()
@@ -70,22 +91,25 @@ class Scheduler:
             def waiting(reason):
                 if op.waiting_reason!=reason:op.waiting_reason=reason;self.record(op)
             waiting('queue')
-            async with self.admission.acquire(usage.resources,owner=op.task_id,group=self.group_for(op.task_id),
-                scope=scope,queue=op.queue,key=op.id,on_wait=waiting,kind=op.kind,acb_id=op.task_id,source='sdk',wait_timeout=self.queue_timeout):
+            async with self.admission.acquire(usage.resources,owner=op.task_id,group=op.owner["session_id"],
+                scope=scope,queue=op.queue,key=op.id,on_wait=waiting,kind=op.kind,acb_id=op.owner.get('acb_id'),source=op.owner['source'],wait_timeout=None if verifying else self.queue_timeout):
                 try:
+                    self.check_owner({**op.owner,"dispatch_id":op.id})
+                    if self.effect_state:self.effect_state.before(op,capability,params)
                     op.waiting_reason=None
                     op.state, op.started_at = "running", time.time()
                     op.queue_wait_s=op.started_at-op.ready_at
                     self.record(op)
-                    from agentic.kernel.identity import identity
-                    token=identity.set({'session':self.group_for(op.task_id),'source':op.task_id})
-                    try:result = await bounded(capability.handler(**params),timeout)
+                    token=identity.set({'session':op.owner['session_id'],'source':op.task_id,'operation_id':op.id,'verifying_evidence':verifying})
+                    try:result = await bounded((transport or capability.handler)(**params),timeout)
                     finally:identity.reset(token)
-                    op.result, op.state = capability.validate_result(result), "succeeded"
+                    op.result=capability.validate_result(result)
+                    if self.effect_state:self.effect_state.after(op,capability,params,op.result)
+                    op.state="succeeded"
                 except BaseException as error:
                     # Quarantine before releasing a lease, so another lane cannot dispatch
                     # between a failed physical command and its uncertainty being recorded.
-                    if capability.motion and op.started_at is not None:
+                    if (capability.motion or capability.kind=='command') and op.started_at is not None:
                         details=error.details if isinstance(error,AgenticError) else None
                         if not details or details.get('command_may_have_been_sent',True):
                             self.resources.quarantine(op.uncertain_resources,'Physical completion uncertain: '+op.id)
@@ -96,18 +120,18 @@ class Scheduler:
             await execute()
         except asyncio.TimeoutError:
             op.state, op.error = "timed_out", {"code": "timeout", "message": "Operation deadline exceeded"}
-            if capability.motion and op.started_at is not None:op.error['details']={'stage':'scheduler_timeout','command_may_have_been_sent':True}
+            if (capability.motion or capability.kind=='command') and op.started_at is not None:op.error['details']={'stage':'scheduler_timeout','command_may_have_been_sent':True}
         except asyncio.CancelledError:
             op.state, op.error = "cancelled", {"code": "cancelled", "message": "Task ended"}
-            if capability.motion and op.started_at is not None:op.error['details']={'stage':'scheduler_cancelled','command_may_have_been_sent':True}
+            if (capability.motion or capability.kind=='command') and op.started_at is not None:op.error['details']={'stage':'scheduler_cancelled','command_may_have_been_sent':True}
         except AgenticError as error:
             op.state, op.error = "failed", error.to_dict()
         except Exception:
             op.state, op.error = "failed", {"code": "backend_error", "message": "Backend failed; check provider configuration"}
         finally:
-            if capability.motion and op.started_at is not None and op.error and 'details' not in op.error:
+            if (capability.motion or capability.kind=='command') and op.started_at is not None and op.error and 'details' not in op.error:
                 op.error['details']={'command_may_have_been_sent':True,'stage':'backend_failure_unknown'}
-            if capability.motion and op.error and op.error.get('details',{}).get('command_may_have_been_sent'):
+            if (capability.motion or capability.kind=='command') and op.error and op.error.get('details',{}).get('command_may_have_been_sent'):
                 self.resources.quarantine(op.uncertain_resources,'Physical completion uncertain: '+op.id)
             op.waiting_reason=None
             op.finished_at = time.time()
@@ -125,6 +149,23 @@ class Scheduler:
         if op is None or op.task_id != task_id:
             raise AgenticError("not_found", "Operation does not belong to this task")
         return op.to_dict()
+
+    def cancel_pending(self,key):
+        op=self.operations.get(key)
+        if op is None or op.started_at is not None or op.state in TERMINAL:
+            return False
+        job=self.jobs[key]
+        op.cancel_requested_at=time.time()
+        job.cancel()
+        def finish(_):
+            if op.finished_at is None:
+                op.state='cancelled'
+                op.error={'code':'cancelled','message':'Revoked before dispatch'}
+                op.finished_at=time.time()
+                self.events[key].set()
+                self.record(op)
+        job.add_done_callback(finish)
+        return True
 
     async def close_task(self, task_id):
         operations=[op for op in self.operations.values() if op.task_id==task_id]

@@ -4,6 +4,6 @@
 
 | 接口 | 用途 | 效果 |
 | --- | --- | --- |
-| [sdk.llm.chat](chat.md) | 显式消息文字生成 | `model` |
+| [sdk.llm.chat](chat.md) | 根据文本及显式传入的图像生成回复 | `model` |
 
 [公共调用与调度](../overview.md)

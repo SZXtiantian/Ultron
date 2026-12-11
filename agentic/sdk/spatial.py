@@ -1,0 +1,91 @@
+"""Native metric planning capabilities. The Kernel installs the service for supported devices."""
+from agentic.sdk.contracts import Contract, TOKEN, VEC3, obj
+from agentic.sdk.invocation import Call, Method
+from agentic.sdk.types import Request
+
+_TEXT={'type':'string','minLength':1,'maxLength':2048}
+_PIXEL={'type':'array','items':{'type':'integer','minimum':0}}
+_TARGET=obj({'name':_TEXT,'pixel':{**_PIXEL,'minItems':2,'maxItems':2},
+             'bounds':{**_PIXEL,'minItems':4,'maxItems':4}},('name','pixel','bounds'))
+key = TOKEN
+common = {'before':key,'instance_id':key}
+destination = {**common,'object_frame':key,'destination_id':key,'yaw_rad':{'type':'number','minimum':-3.141593,'maximum':3.141593}}
+SPECS = [
+    ('perception.locate','Segment a named region in a current snapshot, fit its calibrated point cloud and save mask and points. Use object_id for tracked identity. backend defaults to the configured perception adapter.',
+     {'before':key,'target':_TARGET,'object_id':key,'backend':{'type':'string','enum':['sam3','grabcut']}}, ('before',),
+     ['instance_id','object_id','observation_id','center_m','extent_m','yaw_rad','support_z_m','mask_ref','point_cloud_ref','quality']),
+    ('grasp.plan','Use a measured instance from before to plan a WidowX grasp. Returns ranked candidates using observed contact, tolerance and calibrated IK. Use top_k and exclude_sections on the current observation. Explicit section addresses the original five-slab grid. With backend=graspgenx, use each candidate orientation_xyzw unchanged throughout approach/contact/inspection. Read status and candidates before moving.',
+     {**common,'backend':{'type':'string','enum':['geometry','graspgenx']},'section':{'type':'integer','minimum':0,'maximum':4},'top_k':{'type':'integer','minimum':1,'maximum':9},'exclude_sections':{'type':'array','maxItems':9,'items':{'type':'integer','minimum':0,'maximum':8}}},tuple(common),
+     ['position_m','yaw_rad','approach_m','inspection_m','width_m','sections','pitch_rad','orientation_xyzw','control','method','candidates']),
+    ('motion.plan','Estimate observed transfer clearance for a measured payload and current camera frame. object_frame identifies its original geometry.',
+     {**common,'object_frame':key,'start_m':VEC3,'end_m':VEC3},(*common,'start_m','end_m'),['clearance_z_m','waypoints','waypoint_poses']),
+    ('placement.plan','Rank current destination columns by occupancy for the measured payload. object_frame can reference its original geometry.',
+     destination,(*common,'destination_id'),['release_m','approach_m','retreat_m','yaw_rad','pitch_rad']),
+    ('geometry.spatial_relation','Estimate observed footprint overlap and vertical separation between two named instances in the same frame.',
+     {**common,'destination_id':key},(*common,'destination_id'),['footprint_overlap','vertical_gap_m','relation','source_name','destination_name']),
+    ('push.plan','Compute a support-plane push segment for two instances observed in the same snapshot.',
+     {**common,'destination_id':key},(*common,'destination_id'),['start_m','end_m'])]
+
+number={'type':'number'}
+vec2={'type':'array','items':number,'minItems':2,'maxItems':2}
+result_fields={
+    'orientation_xyzw':{'type':'array','items':number,'minItems':4,'maxItems':4},
+    'control':{'type':'object'},'method':_TEXT,
+    'status':{'type':'string','enum':['PASS','FAIL','UNKNOWN']},'reason':_TEXT,
+    'object_id':TOKEN,'candidates':{'type':'array','items':{'type':'object'}},'waypoint_poses':{'type':'array','items':{'type':'object'}},'pitch_rad':number,'instance_id':TOKEN,'observation_id':TOKEN,'center_m':VEC3,'extent_m':VEC3,'yaw_rad':number,
+    'support_z_m':number,'mask_ref':_TEXT,'point_cloud_ref':_TEXT,'quality':{'type':'object'},
+    'position_m':VEC3,'approach_m':VEC3,'inspection_m':VEC3,'width_m':number,
+    'sections':{'type':'array','items':vec2},'clearance_z_m':number,'waypoints':{'type':'array','items':VEC3},
+    'release_m':VEC3,'retreat_m':VEC3,'start_m':VEC3,'end_m':VEC3,'footprint_overlap':number,
+    'vertical_gap_m':number,'relation':_TEXT,'source_name':_TEXT,'destination_name':_TEXT}
+CONTRACTS={}
+for name,description,properties,required,outputs in SPECS:
+    output=obj({field:result_fields[field] for field in ['status','reason',*outputs]},('status',),extra=True)
+    CONTRACTS[name]=Contract(name,description,obj(properties,required),output)
+
+class Query(Request):
+    def __init__(self,params):
+        self.params=params
+
+    def to_params(self):
+        return {k:v for k,v in self.params.items() if v is not None}
+
+
+class SpatialSDK:
+    def __init__(self,channel):
+        self.channel=channel
+
+    def call(self,name,params):
+        return Call(self.channel,Method(CONTRACTS[name],Query,dict),Query(params))
+
+
+class PerceptionSDK(SpatialSDK):
+    def locate(self,before,target=None,object_id=None,backend=None):
+        return self.call('perception.locate',dict(before=before,target=target,object_id=object_id,backend=backend))
+
+
+class GraspSDK(SpatialSDK):
+    def plan(self,before,instance_id,section=None,top_k=None,exclude_sections=None,backend=None):
+        return self.call('grasp.plan',dict(before=before,instance_id=instance_id,section=section,top_k=top_k,exclude_sections=exclude_sections,backend=backend))
+
+
+class MotionSDK(SpatialSDK):
+    def plan(self,before,instance_id,start_m,end_m,object_frame=None):
+        return self.call('motion.plan',dict(before=before,instance_id=instance_id,start_m=start_m,
+                                            end_m=end_m,object_frame=object_frame))
+
+
+class PlacementSDK(SpatialSDK):
+    def plan(self,before,instance_id,destination_id,object_frame=None,yaw_rad=None):
+        return self.call('placement.plan',dict(before=before,instance_id=instance_id,
+                                               destination_id=destination_id,object_frame=object_frame,yaw_rad=yaw_rad))
+
+
+class GeometrySDK(SpatialSDK):
+    def spatial_relation(self,before,instance_id,destination_id):
+        return self.call('geometry.spatial_relation',dict(before=before,instance_id=instance_id,destination_id=destination_id))
+
+
+class PushSDK(SpatialSDK):
+    def plan(self,before,instance_id,destination_id):
+        return self.call('push.plan',dict(before=before,instance_id=instance_id,destination_id=destination_id))

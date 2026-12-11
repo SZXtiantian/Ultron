@@ -22,7 +22,18 @@ class Gateway:
         raise AgenticError('unauthorized','Invalid or revoked task credential')
 
     async def dispatch(self,payload):
+        delegation=self.kernel.discovery.delegations.get(payload.get('task_id'))
+        if delegation:
+            secret,transport=delegation
+            if not all(isinstance(payload.get(k),str) and hmac.compare_digest(payload[k],secret) for k in ('task_secret','token')):
+                raise AgenticError('unauthorized','Invalid App delegation')
+            return await transport.request(payload['method'],**{k:v for k,v in payload.items() if k not in ('method','token','task_id','task_secret')})
         admin=self.authenticate(payload);method=payload.get('method');tasks=self.kernel.tasks
+        from agentic.execution.acb.contracts import REQUESTS
+        if method in REQUESTS:
+            if not admin:
+                raise AgenticError('unauthorized','ACB management requires administrative credentials')
+            return await self.kernel.acbs.dispatch(method,{k:v for k,v in payload.items() if k not in ('method','token')})
         if method=='health':return {'ready':True,'protocol_version':2,'backend':self.kernel.config.robot.get('backend','mock'),
                                     'pid':os.getpid(),'active_tasks':len(tasks.active()),'active_models':sum(not r['job'].done() for r in self.kernel.models.requests.values())}
         if method=='catalog':return self.kernel.catalog.describe()
@@ -33,13 +44,18 @@ class Gateway:
                 params=self.kernel.catalog.get('memory.search').validate({'query':payload.get('query'),'limit':payload.get('limit',3)})
                 owner=payload.get('conversation_id')
                 if not isinstance(owner,str) or not re.fullmatch(r'[A-Za-z0-9_-]{1,64}',owner):raise AgenticError('arguments','Invalid conversation identity')
-                token=identity.set({'session':owner,'source':'client'})
+                scheduler=self.kernel.scheduler
+                import uuid
+                key='memory:'+uuid.uuid4().hex
+                ident=scheduler.submit(key,'memory.search',params,owner={'session_id':owner,'acb_id':None,'source':'client_memory'})
                 try:
-                    async def search():
-                        async with self.kernel.scheduler.admission.acquire(self.kernel.catalog.get('memory.search').resources,queue='memory',owner='memory:'+owner,group=owner,kind='query',source='client_memory'):
-                            return await self.kernel.memory.search(**params)
-                    return await bounded(search(),self.kernel.config.kernel.get('queue_timeout',300))
-                finally:identity.reset(token)
+                    await scheduler.events[ident].wait()
+                    op=scheduler.get(key,ident)
+                    if op['state']!='succeeded':raise AgenticError(**op['error'])
+                    return op['result']
+                finally:
+                    await scheduler.close_task(key)
+                    scheduler.forget_task(key)
             if method=='conversation_epoch':return {'epoch':tasks.epoch_for(payload.get('conversation_id'))}
             if method=='model_start' and payload.get('conversation_epoch') is not None and payload['conversation_epoch']!=tasks.epoch_for(payload.get('conversation_id')):raise AgenticError('cancelled','Stale conversation generation')
             if method=='model_start':return self.kernel.models.start(payload.get('messages'),payload.get('conversation_id','cli'),payload.get('stream',False),payload.get('json_mode',False),payload.get('purpose','reply'))
@@ -63,7 +79,11 @@ class Gateway:
             if method=='task_status':return tasks.report(payload.get('acb_id'))
             if method=='cancel_task':return tasks.cancel(payload.get('acb_id'))
             if method=='stop_conversation':
+                from agentic.execution.acb.contracts import TERMINAL
                 result=tasks.stop_conversation(payload.get('conversation_id'))
+                for parent in self.kernel.acbs.store.list(payload.get('conversation_id')):
+                    if parent['status'] not in TERMINAL:
+                        await self.kernel.acbs.dispatch('acb_cancel',{'acb_id':parent['acb_id']})
                 result['model_cleanup_complete']=await self.kernel.models.stop_conversation(payload.get('conversation_id'))
                 return result
             if method=='events' and payload.get('latest'):return {'events':[],'cursor':tasks.sequence,'reset_required':False}
@@ -92,6 +112,12 @@ class Gateway:
         if method=='end_scope':await tasks.end_scope(task_id,payload.get('scope_id'));return {'released':True}
         if method=='trace':tasks.trace(task_id,payload.get('node_id'),payload.get('state'),payload.get('value'));return {'recorded':True}
         if method=='submit':
+            marker=self.kernel.config.root/'var/data/acb/managed'/row['conversation_id']/row['request_id']
+            if marker.is_file():
+                from agentic.execution.acb.reconciliation import READ_ONLY
+                name=payload.get('capability')
+                if name=='llm.chat' or (marker.read_text()=='observe' and name not in READ_ONLY):
+                    raise AgenticError('acb_contract','Capability outside the parent execution budget or observation contract')
             node=payload.get('source_node')
             if node is not None and not any(n['id']==node and n['state']=='running' for n in row['graph']['nodes']):raise AgenticError('graph_state','SDK call does not belong to an active source node')
             scope=payload.get('scope')

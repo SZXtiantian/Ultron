@@ -21,6 +21,7 @@ class Capability:
     kind: str = 'internal'
     resource_resolver: Callable[[dict], ResourceUsage] | None = None
     uncertain_resources: tuple[str, ...] | None = None
+    metadata: dict | None = None
 
     def __post_init__(self):
         object.__setattr__(self,'resources',claims(self.resources,default='exclusive'))
@@ -44,13 +45,13 @@ class Capability:
 
     def describe(self):
         contract=CONTRACTS.get(self.name)
-        return {"name": self.name, "description": contract.description if contract else self.description,
+        return {"name": self.name, "description": self.description,
                 "queue": self.queue, "kind":self.kind,"resources": self.resource_names,
                 "resource_claims":[c.describe() for c in self.resources],
                 "resource_resolution":"arguments" if self.resource_resolver else "fixed",
                 "uncertain_resources":list(self.uncertain_resources if self.uncertain_resources is not None else self.resource_names if self.motion else ()),
                 "motion": self.motion, "simulated": self.simulated, "cancellation": self.cancellation,
-                **(contract.describe() if contract else {})}
+                **(self.metadata or {}),**(contract.describe() if contract else {})}
 
     def validate_result(self,value):
         from agentic.sdk.schema import json_copy
@@ -61,10 +62,11 @@ class Capability:
         return result
 
 
-def builtin(name, resources, handler, *, simulated=False, approval_summary=None, resource_resolver=None, uncertain_resources=None):
+def builtin(name, resources, handler, *, simulated=False, approval_summary=None, resource_resolver=None, uncertain_resources=None,
+            description=None):
     from agentic.kernel.bindings import PROFILES
     contract=CONTRACTS[name];profile=PROFILES[name]
-    return Capability(name,contract.description,resources,handler,contract.inputs,
+    return Capability(name,contract.description if description is None else description,resources,handler,contract.inputs,
                       motion=contract.effect=='motion' and not simulated,simulated=simulated,approval_summary=approval_summary,queue=profile.queue,kind=profile.kind,
                       resource_resolver=resource_resolver,uncertain_resources=uncertain_resources,
                       cancellation='unknown_after_dispatch' if contract.effect=='motion' and not simulated else 'cooperative' if name in ('system.sleep','system.info') or simulated else 'drain')

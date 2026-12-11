@@ -93,9 +93,20 @@ define('system.info','Read Kernel host OS, architecture and Python version',EMPT
 define('system.sleep','Wait using a monotonic clock; not hard real-time',obj({'seconds':num(0,3600)},('seconds',)),
        obj({'requested_seconds':num(0,3600),'elapsed_seconds':num(0),'clock':{'const':'monotonic'}},
            ('requested_seconds','elapsed_seconds','clock')),effect='wait')
-define('llm.chat','Generate text with the configured model; no implicit file or image access',
-       obj({'messages':{'type':'array','minItems':1,'maxItems':64,'items':obj(
-           {'role':{**TEXT,'enum':['system','user','assistant']},'content':{**TEXT,'maxLength':128*1024}},('role','content'))}},('messages',)),
+CHAT_TEXT={**TEXT,'maxLength':128*1024}
+CHAT_PART={'oneOf':[
+    obj({'type':{'const':'text'},'text':CHAT_TEXT},('type','text')),
+    obj({'type':{'const':'image_artifact'},'artifact_id':TOKEN},('type','artifact_id')),
+    obj({'type':{'const':'image_url'},'image_url':obj({
+        'url':{**TEXT,'pattern':r'(?:https://[^\s]+|data:image/(?:jpeg|png|webp|gif);base64,[A-Za-z0-9+/]+=*)'},
+        'detail':{**TEXT,'enum':['auto','low','high']}},('url',))},('type','image_url')),
+]}
+CHAT_MESSAGE={'oneOf':[
+    obj({'role':{**TEXT,'enum':['system','user','assistant']},'content':CHAT_TEXT},('role','content')),
+    obj({'role':{'const':'user'},'content':{'type':'array','items':CHAT_PART,'minItems':1,'maxItems':32}},('role','content')),
+]}
+define('llm.chat','Generate a text response from text and explicitly supplied images with the configured model',
+       obj({'messages':{'type':'array','minItems':1,'maxItems':64,'items':CHAT_MESSAGE}},('messages',)),
        obj({'content':TEXT,'model':TEXT,'usage':obj(extra=True),'finish_reason':{'oneOf':[TEXT,{'type':'null'}]}},
            ('content','model','usage','finish_reason')),effect='model',timeout_s=90)
 define('robot.status','Discover ROS nodes or read synthetic robot state; not a hardware health guarantee',EMPTY,
@@ -142,7 +153,7 @@ GRIPPER={**SIM,'opening':num(0,1),'pulse':{'type':'integer','minimum':0,'maximum
 define('robot.gripper_state','Read normalized gripper opening; not force or object detection',EMPTY,
        obj(GRIPPER,('simulated','opening','pulse','acquired_at')))
 define('robot.set_gripper','Set normalized opening (1=open, 0=closed); return contact/target evidence without grasp inference',
-       obj({'opening':num(0,1),'duration_s':num(.2,10,default=0.8),'expected_pulses':PULSES},('opening',)),
+       obj({'opening':num(0,1),'duration_s':num(.2,10,default=0.8),'expected_pulses':PULSES,'settle_steps':{'type':'integer','minimum':1,'maximum':12}},('opening',)),
        obj({**GRIPPER,'command_completed':BOOL,'target_reached':BOOL,'physical_pulses':FEEDBACK},
            ('simulated','opening','pulse','acquired_at','command_completed','target_reached','physical_pulses')),effect='motion')
 POSE={**SIM,'position_m':VEC3,'orientation_xyzw':{'type':'array','items':num(),'minItems':4,'maxItems':4},'frame_id':TEXT,'physical_pulses':FEEDBACK}
@@ -170,6 +181,32 @@ define('robot.transform_points','Transform up to 256 positions between available
        obj({'points_m':{'type':'array','items':VEC3,'minItems':1,'maxItems':256},'source_frame':{**TEXT,'minLength':1},
             'target_frame':{**TEXT,'minLength':1}},('points_m','source_frame','target_frame')),
        obj({**SIM,'points_m':{'type':'array','items':VEC3},'frame_id':TEXT},('simulated','points_m','frame_id')))
+
+# LADDER reports Cartesian device telemetry rather than vendor servo pulses.
+def ladder_result(name, properties, optional=None):
+    from dataclasses import replace
+    tag = {'backend': {'const': 'ladder'}, 'simulated': {'const': True}}
+    variant = obj({**tag, **properties, **(optional or {})}, (*tag, *properties))
+    c = CONTRACTS[name]
+    CONTRACTS[name] = replace(c, output_schema={'oneOf': [*c.output_schema.get('oneOf', [c.output_schema]), variant]})
+
+ladder_result('robot.status', {'step': {'type':'integer'}, 'frame_id':TEXT, 'position_m':VEC3,
+             'opening':num(0,1), 'cameras':{'type':'array','items':TEXT}, 'workspace_min_m':VEC3, 'workspace_max_m':VEC3})
+ladder_result('robot.arm_pose', {'frame_id':TEXT, 'position_m':VEC3, 'orientation_xyzw':POSE['orientation_xyzw']})
+ladder_result('robot.gripper_state', {'opening':num(0,1), 'acquired_at':num()})
+ladder_result('robot.set_gripper', {'opening':num(0,1), 'acquired_at':num(), 'command_completed':BOOL, 'target_reached':BOOL},
+              {'target_opening':num(0,1),'stable':BOOL,'steps_used':{'type':'integer','minimum':0}})
+ladder_result('robot.point_cloud', {k:v for k,v in CONTRACTS['robot.point_cloud'].output_schema['properties'].items()
+                                  if k not in ('simulated','physical_pulses')})
+define('robot.pixel_to_base','Read calibrated depth at a pixel of a current snapshot; output XYZ metres in robot base frame',
+       obj({'artifact_id':TOKEN,'x':{'type':'integer','minimum':0},'y':{'type':'integer','minimum':0}},('artifact_id','x','y')),
+       obj({**SIM,'position_m':VEC3,'frame_id':TEXT},('simulated','position_m','frame_id')))
+define('robot.move_tip','Translate the fingertip to an absolute XYZ in base-frame metres with current gripper and optional base yaw relative to the initial downward pose',
+       obj({'position_m':VEC3,'yaw_rad':num(-3.141593,3.141593),'pitch_rad':num(-0.523599,0.523599),'orientation_xyzw':{'type':'array','items':num(-1,1),'minItems':4,'maxItems':4},'speed_scale':num(.25,1)},('position_m',)),obj({**SIM,'position_m':VEC3,'frame_id':TEXT,'target_reached':BOOL,
+        'target_position_m':VEC3,'orientation_xyzw':POSE['orientation_xyzw'],'command_completed':BOOL,'command_may_have_been_sent':BOOL,
+        'translation_error_m':num(0),'rotation_error_rad':num(0),'elapsed_s':num(0),
+        'steps_used':{'type':'integer','minimum':0},'termination_reason':TEXT},
+       ('simulated','position_m','frame_id','target_reached')),effect='motion')
 
 # Explicit factual memory, isolated by trusted Session identity unless scope is selected.
 SCOPE={**TEXT,'enum':['session','user','robot'],'default':'session'}

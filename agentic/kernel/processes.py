@@ -33,15 +33,20 @@ async def spawn(*args,**kwargs):
         raise
 
 
-async def run(config,endpoint,identity,source,on_start,configurations=None):
+async def run(config,endpoint,identity,source,on_start,configurations=None,*,app=None):
     from agentic.execution.runtime import python_command
     env={k:v for k,v in os.environ.items() if k.upper() in {'SYSTEMROOT','WINDIR','PATH','TEMP','TMP','LANG','LC_ALL','HOME','USERPROFILE'}}
     env['PYTHONDONTWRITEBYTECODE']='1'
     kwargs={'start_new_session':True} if os.name!='nt' else {'creationflags':subprocess.CREATE_NEW_PROCESS_GROUP|subprocess.CREATE_NO_WINDOW}
+    managed=False
+    if app is None:
+        record=json.loads((config.root/'var/tasks'/identity['id']/'acb.json').read_text())
+        managed=(config.root/'var/data/acb/managed'/record['conversation_id']/record['request_id']).is_file()
+    payload=encode({'root':str(config.root),'endpoint':{**endpoint,'token':identity['secret']},
+                    'task':identity,'script':source,'configurations':configurations,'managed':managed,'app':app})
     process=await spawn(*python_command('agentic.execution.worker'),cwd=config.root,env=env,
         stdin=asyncio.subprocess.PIPE,stdout=asyncio.subprocess.PIPE,stderr=asyncio.subprocess.PIPE,**kwargs)
     on_start(process)
-    payload=encode({'root':str(config.root),'endpoint':{**endpoint,'token':identity['secret']},'task':identity,'script':source,'configurations':configurations})
     async def read_limited(stream):
         data=bytearray()
         while True:

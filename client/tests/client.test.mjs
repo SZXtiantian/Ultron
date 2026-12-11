@@ -33,6 +33,22 @@ class Fake extends EventEmitter {
   return {};
  }
 }
+test('persistent task mode submits the original goal to the daemon manager',async()=>{
+ const f=new Fake();const base=f.request.bind(f);
+ f.request=async(method,params={})=>{
+  if(method==='initialize')return {client:{persistent_acb:true}};
+  if(method==='parent_task'){
+   f.calls.push({method,params});
+   return {ok:true,parent_acb:true,acb_id:'parent',state:'succeeded'};
+  }
+  return base(method,params);
+ };
+ const c=new Conversation(f);await c.initialize();await c.setMode('task');
+ const result=await c.turn('把胡萝卜和勺子放进白盘');
+ assert.equal(result.acb_id,'parent');
+ assert.equal(f.calls.filter(x=>x.method==='parent_task').length,1);
+ assert.equal(f.calls.filter(x=>x.method==='model'||x.method==='task').length,0);
+});
 test('chat receives SDK knowledge and keeps context without starting execution',async()=>{
  const connection=new Fake();const c=new Conversation(connection);await c.initialize();
  await c.turn('你好');await c.turn('我刚才说了什么');

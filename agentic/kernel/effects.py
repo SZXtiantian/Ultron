@@ -1,0 +1,128 @@
+"""Physical preconditions declared by device bindings, enforced under admission."""
+import json
+import math
+from agentic.sdk.errors import AgenticError
+
+
+class EffectState:
+    def __init__(self,store,device_instance):
+        self.device_instance=device_instance
+        self.store=store
+        with store.transaction() as db:
+            db.execute('CREATE TABLE IF NOT EXISTS device_effects(device TEXT PRIMARY KEY,body TEXT NOT NULL)')
+
+    def state(self,db,device):
+        record=db.execute('SELECT body FROM device_effects WHERE device=?',(device,)).fetchone()
+        return json.loads(record[0]) if record else {}
+
+    def save(self,db,device,state):
+        db.execute('INSERT OR REPLACE INTO device_effects VALUES(?,?)',(device,json.dumps(state)))
+
+    def grip_operation(self, task_id, device):
+        with self.store.connection() as db:
+            state = self.state(db, self.device_instance(device))
+            return state.get('grip_operation') if state.get('owner') == task_id else None
+
+    def before(self,op,cap,params):
+        effect=(cap.metadata or {}).get('physical_contract')
+        if not effect:return
+        with self.store.transaction() as db:
+            device=self.device_instance(effect['device'])
+            state=self.state(db,device)
+            if state.get('owner') and state['owner']!=op.task_id:
+                raise AgenticError('payload_scope','Another ACB owns the outstanding physical effect',
+                                   {'command_may_have_been_sent':False})
+            if effect['role']=='aperture':
+                if state.get('pose_unreached'):
+                    raise AgenticError('pose_precondition','Gripper actuation requires a confirmed tip position after a missed movement',
+                                       {'command_may_have_been_sent':False})
+                if params['opening'] < state.get('opening',1):
+                    state.update(owner=op.task_id,verified=False,transport_needs_check=False,grip_operation=op.id,
+                                 probe_origin=state.get('position'),probe_issued=False)
+                    self.save(db,device,state)
+                elif state.get('owner') and params['opening']>state.get('opening',1):
+                    state.update(verified=False)
+                    self.save(db,device,state)
+            elif state.get('owner') and state.get('verified') and state.get('transport_needs_check'):
+                position=state['position']
+                axis=effect['inspection_axis']
+                tolerance=effect.get('position_resolution_m',0.)
+                if any(abs(params['position_m'][i]-position[i])>tolerance for i in range(3) if i!=axis):
+                    raise AgenticError('precondition_unknown','Acquire fresh payload evidence before another lateral transfer',
+                                       {'command_may_have_been_sent':False,'grip_operation':state['grip_operation']})
+            elif state.get('owner') and not state.get('verified'):
+                pos=params['position_m']
+                origin=state.get('probe_origin')
+                axis=effect['inspection_axis']
+                reference=origin if state.get('pose_unreached') else state.get('commanded_position',origin)
+                lateral=[i for i in range(3) if i!=axis]
+                exact=any(all(pos[i]==point[i] for i in lateral) for point in (origin,reference) if point)
+                tolerance=effect.get('position_resolution_m',0.)
+                near=origin and math.dist([pos[i] for i in lateral],[origin[i] for i in lateral])<=tolerance
+                allowed=origin and not state.get('probe_issued') and pos[axis]>origin[axis] and (exact or near)
+                if not allowed:
+                    raise AgenticError('precondition_unknown','Payload retention is unverified. A fresh observation and evidence.verify(effect="payload_held", target=...) can establish it.',
+                                       {'command_may_have_been_sent':False,'grip_operation':state.get('grip_operation'),
+                                        'measured_origin_m':origin,'inspection_axis':axis,'probe_issued':state.get('probe_issued')})
+                if not exact:
+                    state['inspection_request']={'id':op.id,'position_m':list(pos)}
+                    params['position_m']=[pos[i] if i==axis else origin[i] for i in range(3)]
+                state['probe_issued']=True
+                self.save(db,device,state)
+
+    def after(self,op,cap,params,result):
+        effect=(cap.metadata or {}).get('physical_contract')
+        if not effect:return
+        with self.store.transaction() as db:
+            device=self.device_instance(effect['device'])
+            state=self.state(db,device)
+            if effect['role']=='cartesian':
+                previous=state.get('position')
+                requested=state.pop('inspection_request',{})
+                if requested.get('id')==op.id:
+                    result['executed_target_position_m']=list(params['position_m'])
+                    result['target_position_m']=requested['position_m']
+                    error=math.dist(result['position_m'],requested['position_m'])
+                    result['translation_error_m']=error
+                    result['target_reached']=result['target_reached'] and error<effect['position_resolution_m']
+                if previous and state.get('verified') and effect.get('visual_retention_requires_inspection'):
+                    axis=effect['inspection_axis']
+                    if any(abs(previous[i]-result['position_m'][i])>effect['position_resolution_m'] for i in range(3) if i!=axis):
+                        state['transport_needs_check']=True
+                state.update(position=result['position_m'],commanded_position=params['position_m'],pose_unreached=result.get('target_reached') is False)
+                if state['pose_unreached'] and state.get('owner')==op.task_id and state.get('verified'):
+                    state.update(verified=False,transport_needs_check=False,retention_invalidated_by=op.id,
+                                 probe_origin=result['position_m'],probe_issued=False)
+            elif params['opening']==1 and result.get('target_reached'):
+                state={k:v for k,v in state.items() if k in ('position','commanded_position')}
+            if effect['role']=='aperture':state['opening']=result['opening']
+            self.save(db,device,state)
+
+    def confirm_retention(self,key,observation,observation_time,current_time,grip_id=None):
+        with self.store.transaction() as db:
+            owned=[(dev,json.loads(body)) for dev,body in db.execute('SELECT device,body FROM device_effects')]
+            owned=[(dev,s) for dev,s in owned if s.get('owner')==key and
+                   (grip_id is None or grip_id==s.get('grip_operation'))]
+            if len(owned)!=1:return False
+            for dev,state in owned:
+                raw=db.execute('SELECT body FROM native_operations WHERE id=?',(state['grip_operation'],)).fetchone()
+                if not raw:continue
+                op=json.loads(raw[0])
+                if op['finished_at'] is None or observation_time<op['finished_at']:continue
+                # Any later command invalidates the image before committing this fact.
+                other=[json.loads(r[0]) for r in db.execute('SELECT body FROM native_operations WHERE acb=?',(key,))]
+                if any(o['kind']=='command' and o['started_at'] and o['started_at']>=observation_time for o in other):continue
+                state.update(verified=True,evidence=observation,verified_at=current_time,transport_needs_check=False)
+                self.save(db,dev,state)
+                return True
+        return False
+
+    def invalidate_retention(self,key,grip_id):
+        if not grip_id:return
+        with self.store.transaction() as db:
+            for device,body in db.execute('SELECT device,body FROM device_effects').fetchall():
+                state=json.loads(body)
+                if state.get('owner')==key and state.get('grip_operation')==grip_id:
+                    state.update(verified=False,transport_needs_check=False)
+                    self.save(db,device,state)
+

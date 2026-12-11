@@ -17,6 +17,10 @@ class Components:
         if config.robot.get('backend','mock')=='mock':
             from agentic.adapters.robot_mock import MockRobot
             self.robot=MockRobot(config);self.robot_service=RobotService(self.robot,simulated=True)
+        elif config.robot['backend'] == 'ladder':
+            from agentic.adapters.robot_ladder import LadderRobot
+            self.robot = LadderRobot(config)
+            self.robot_service = self.robot
         else:
             from agentic.adapters.ros.environment import RosBackend
             from agentic.adapters.ros.camera import Camera

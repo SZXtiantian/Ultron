@@ -30,8 +30,8 @@ class KernelTests(unittest.IsolatedAsyncioTestCase):
         return self.kernel.tasks.report(key)['report']
     async def test_two_conversations_run_and_cancel_independently(self):
         a=self.kernel.tasks.submit(SLEEP,conversation_id='a');b=self.kernel.tasks.submit(SLEEP,conversation_id='b')
-        await until(lambda:all(r.get('pid') for r in self.kernel.tasks.active()))
-        self.assertNotEqual(self.kernel.tasks.load(a['id'])['pid'],self.kernel.tasks.load(b['id'])['pid'])
+        await until(lambda:len([o for o in self.kernel.scheduler.operations.values() if o.state=='running'])==2)
+        self.assertEqual({o.owner['acb_id'] for o in self.kernel.scheduler.operations.values()},{a['id'],b['id']})
         self.kernel.tasks.stop_conversation('a')
         self.assertEqual((await self.done(a['id']))['state'],'cancelled')
         self.assertTrue((await self.done(b['id']))['ok'])
@@ -56,7 +56,7 @@ class KernelTests(unittest.IsolatedAsyncioTestCase):
         await self.done(a['id'])
     async def test_queued_replacement_and_started_rejection_are_atomic(self):
         first=self.kernel.tasks.submit(SLEEP);second=self.kernel.tasks.submit(SLEEP)
-        await until(lambda:len([r for r in self.kernel.tasks.active() if r.get('pid')])==2)
+        await until(lambda:len([r for r in self.kernel.tasks.active() if r['state']=='running'])==2)
         old=self.kernel.tasks.submit(INFO,conversation_id='c')
         new=self.kernel.tasks.submit(INFO,conversation_id='c',replace=old['id'])
         self.assertEqual((await self.done(old['id']))['state'],'cancelled')

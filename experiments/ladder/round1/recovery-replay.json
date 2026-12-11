@@ -1,0 +1,1 @@
+{"prior": "physical_state_changed_after_feedback", "fresh_result": {"status": "UNKNOWN", "reason": "physical_state_changed_after_feedback"}, "intervening": [["robot.set_gripper", 1.0], ["robot.move_tip", null]], "snapshot_operation": "593dbd8186644b629a9d18c644a45640", "stable_object": null, "later_same_frame_plans": ["66f0fdd05e184695879883f81c36225d"]}

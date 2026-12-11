@@ -1,0 +1,85 @@
+{
+  "queries": 12,
+  "unique_images": 9,
+  "matches_reference_pixels": 12,
+  "negative_controls": {
+    "intervening_slip_receipt": "counterfactual; prior invalidated",
+    "foreign_command": "counterfactual; prior invalidated",
+    "wrong_placement": "recorded source frame; FAIL",
+    "duplicate_distractor": "constructed equally plausible region; ambiguous"
+  },
+  "rows": [
+    {
+      "query": "0c009612733f43618a712c91d6309ce6",
+      "same": true,
+      "carry": true,
+      "rgb": "60ef4e50b33143ea1e57c0efe2f785d2a9cf72e556df5b2d55b4608562bf0b77"
+    },
+    {
+      "query": "ac9f545956fc4016815f512d7ea2cbba",
+      "same": true,
+      "carry": true,
+      "rgb": "60ef4e50b33143ea1e57c0efe2f785d2a9cf72e556df5b2d55b4608562bf0b77"
+    },
+    {
+      "query": "47871cd20ce4482c98dfda595c8123b6",
+      "same": true,
+      "carry": true,
+      "rgb": "2beefbe51519bf6f0f0316f4a77e11d4f530acfced8583d277c877142e2100ae"
+    },
+    {
+      "query": "12a0d6306a374a8bb8f3cd15b3a8365d",
+      "same": true,
+      "carry": true,
+      "rgb": "0c3fe3c9fad0960d7c068e88f66399f5d64a7588a085d1bbd05a6e6ecd1555b8"
+    },
+    {
+      "query": "be05809711ca4ae898233ec3a0628e06",
+      "same": true,
+      "carry": true,
+      "rgb": "0c3fe3c9fad0960d7c068e88f66399f5d64a7588a085d1bbd05a6e6ecd1555b8"
+    },
+    {
+      "query": "2942cbaf25684f58a5406a1ace3c1005",
+      "same": true,
+      "carry": true,
+      "rgb": "0c3fe3c9fad0960d7c068e88f66399f5d64a7588a085d1bbd05a6e6ecd1555b8"
+    },
+    {
+      "query": "6e72a79c6ed349748603af3ac47d9f14",
+      "same": true,
+      "carry": true,
+      "rgb": "bde2d670d481ef44bc0883463bfaf9914d1584416619c5d5fd863e70ee888e58"
+    },
+    {
+      "query": "8770e3ad989e44549ed011a4b5d01b78",
+      "same": true,
+      "carry": true,
+      "rgb": "7d8f78b350d48a7376e8975f3250be7b66e257690fa45657cecb2b814962821f"
+    },
+    {
+      "query": "32c8eb7043b9484096e67ee1f05d4436",
+      "same": true,
+      "carry": true,
+      "rgb": "badb62dcda82f8b6dcca1558538fdcfcc52e90931a10ea32d5710ebb8e142ebf"
+    },
+    {
+      "query": "6844f16f05a8474c9f81f31408ffdf3d",
+      "same": true,
+      "carry": true,
+      "rgb": "eb601245cb03a263c41d20febb5db941460e6ccd424d56e6b661018b70f48e5f"
+    },
+    {
+      "query": "e1b8242ec631477e8c86c81eb869650f",
+      "same": true,
+      "carry": true,
+      "rgb": "b4839bf2e6783839f429999b003d2403b98aff773f85698372e3551ebb42bebe"
+    },
+    {
+      "query": "441cc3d84a394c5abb74473d335eb1d8",
+      "same": true,
+      "carry": true,
+      "rgb": "c4b6634dfed0768c6c77ef91d1a7c8e03ed669f02fbb5de77779d9b602d9d25d"
+    }
+  ]
+}

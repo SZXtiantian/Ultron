@@ -1,0 +1,37 @@
+--- a/agentic/adapters/instance_geometry.py
++++ b/agentic/adapters/instance_geometry.py
+@@ -131,12 +131,6 @@
+     if len(key)!=32 or any(c not in '0123456789abcdef' for c in key):
+         raise ValueError('invalid_instance_id')
+     folder = store / frame / ('instance-'+key)
+-    if not (folder/'instance.json').is_file():
+-        # A stable identity may only resolve through an actual segmentation in this same frame.
+-        matches=[f.parent for f in (store/frame).glob('instance-*/instance.json')
+-                 if json.loads(f.read_text()).get('object_id')==key]
+-        if len(matches)!=1:raise ValueError('expected_unique_instance_in_current_observation')
+-        folder=matches[0]
+     info = json.loads((folder/'instance.json').read_text())
+     points = np.load(folder/'points.npy', allow_pickle=False)
+     return Detection(info['name'],np.asarray(info['center_m']),np.asarray(info['extent_m']),
+--- a/agentic/adapters/transfer_planning.py
++++ b/agentic/adapters/transfer_planning.py
+@@ -105,16 +105,14 @@
+                           candidate_id=c.get("candidate_id"),object_id=info["object_id"],
+                           destination_id=dst_info["object_id"],observation_id=frame,rank_cost=float(value))
+                 if best is None or value<best["rank_cost"]:best=item
++                break
+         if best:paths.append(best)
+     paths.sort(key=lambda p:p["rank_cost"])
+     remaining=control["remaining_steps"]
+-    feasible_cost=min((p["estimated_steps"] for p in paths),default=None)
+     if remaining is not None:paths=[p for p in paths if p["estimated_steps"]<=remaining]
+     if not paths:
+-        reason="insufficient_remaining_steps" if feasible_cost is not None else "no_feasible_observed_transfer"
+-        return dict(status="UNKNOWN",reason=reason,observation_id=frame,
+-                    instance_id=info["instance_id"],candidates=[],rejected_stages=dict(rejected),
+-                    step_budget={"remaining":remaining,"least_feasible_estimate":feasible_cost})
++        return dict(status="UNKNOWN",reason="no_budgeted_complete_path",observation_id=frame,
++                    instance_id=info["instance_id"],candidates=[],rejected_stages=dict(rejected),step_budget={"remaining":remaining})
+     later=args.get("later_goals",0)
+     observed=args.get("_transfer_costs",[])
+     typical_steps=int(np.median(observed)) if observed else min(p["estimated_steps"] for p in paths)

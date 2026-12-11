@@ -1,0 +1,289 @@
+[
+  {
+    "step": 0,
+    "artifact_id": "2a47dadc00ae4a05855baee45f699085",
+    "matched_original_rgb": true
+  },
+  {
+    "step": 45,
+    "artifact_id": "926306f30566407284f128ed091445f7",
+    "matched_original_rgb": true
+  },
+  {
+    "step": 95,
+    "artifact_id": "18062b224a424e91acb51b7240b1f680",
+    "matched_original_rgb": true
+  },
+  {
+    "verdict": {
+      "verified": true,
+      "status": "PASS",
+      "reason": "Final frame shows the carrot resting on the plate with the gripper released; geometry indicates supported_by with substantial footprint overlap.",
+      "method": "vlm",
+      "checks": [
+        {
+          "status": "UNKNOWN",
+          "method": "geometry.spatial_relation",
+          "frame_id": "base",
+          "instance_id": "665351c8cdb44482a1e9602c960c7996",
+          "observation_id": "18062b224a424e91acb51b7240b1f680",
+          "collision_check": "observed_depth_only",
+          "ik": "unverified",
+          "vertical_gap_m": 0.01124733474719426,
+          "relation": "supported_by",
+          "footprint_overlap": 0.8047882136279927,
+          "measured_tip_clearance_m": 0.1333424046714513,
+          "gripper_clearance_bound_m": 0.079,
+          "instance_ids": [
+            "db9c9230ce6546e78572716f396e4102",
+            "63fba01711a54375ba26e51498fa9559"
+          ],
+          "object_ids": [
+            "e4feb80850f44fc1b7c57e7af629fe89",
+            "726093e63ade4d4390bf3336d3dc4694"
+          ],
+          "source_name": "carrot",
+          "destination_name": "plate",
+          "source_region": {
+            "name": "carrot",
+            "pixel": [
+              257,
+              128
+            ],
+            "bounds": [
+              196,
+              76,
+              342,
+              187
+            ]
+          },
+          "destination_region": {
+            "name": "plate",
+            "pixel": [
+              301,
+              132
+            ],
+            "bounds": [
+              210,
+              87,
+              341,
+              189
+            ]
+          },
+          "source_mask": "18062b224a424e91acb51b7240b1f680/instance-db9c9230ce6546e78572716f396e4102/mask.png",
+          "destination_mask": "18062b224a424e91acb51b7240b1f680/instance-63fba01711a54375ba26e51498fa9559/mask.png",
+          "reason": "observed_footprint_and_surface_gap",
+          "segmentation_backend": "sam3",
+          "sam3_inferences": 2
+        },
+        {
+          "method": "vlm",
+          "status": "PASS",
+          "reason": "Final frame shows the carrot resting on the plate with the gripper released; geometry indicates supported_by with substantial footprint overlap."
+        }
+      ],
+      "acquired_at": 1797016165.099623,
+      "missing_evidence": [
+        "observed_footprint_and_surface_gap"
+      ],
+      "supplement": null,
+      "verdict": "yes",
+      "effect": "supported_by",
+      "goal": "carrot supported by plate",
+      "target": "carrot",
+      "observation": "Final frame shows the carrot resting on the plate with the gripper released; geometry indicates supported_by with substantial footprint overlap.",
+      "source_operation_id": "2486e80b4ab84c608b1e57ef9372e609",
+      "source_operation_ids": [
+        "2486e80b4ab84c608b1e57ef9372e609",
+        "e0d4413b666141ce80d04a172c2df12d",
+        "69e9d71aa4f7422b8748ba851581f07c",
+        "0b920ae1c8d24b5e980252c1cdfde658",
+        "65f6140822484fe6987f49f19ce87b43",
+        "04aefe5210274d949c75eeb4529ff481",
+        "9fd950c71eb34cd6b15485c895d42567"
+      ],
+      "artifact_ids": [
+        "18062b224a424e91acb51b7240b1f680",
+        "2a47dadc00ae4a05855baee45f699085"
+      ]
+    },
+    "children": [
+      {
+        "id": "e0d4413b666141ce80d04a172c2df12d",
+        "task_id": "0569ff76c53641638a74f6b8f7c4c7a9",
+        "capability": "geometry.spatial_relation",
+        "dependencies": [],
+        "state": "succeeded",
+        "scope_id": null,
+        "source_node": null,
+        "app_call": null,
+        "waiting_reason": null,
+        "result": {
+          "status": "UNKNOWN",
+          "method": "geometry.spatial_relation",
+          "frame_id": "base",
+          "instance_id": "665351c8cdb44482a1e9602c960c7996",
+          "observation_id": "18062b224a424e91acb51b7240b1f680",
+          "collision_check": "observed_depth_only",
+          "ik": "unverified",
+          "vertical_gap_m": 0.01124733474719426,
+          "relation": "supported_by",
+          "footprint_overlap": 0.8047882136279927,
+          "measured_tip_clearance_m": 0.1333424046714513,
+          "gripper_clearance_bound_m": 0.079,
+          "instance_ids": [
+            "db9c9230ce6546e78572716f396e4102",
+            "63fba01711a54375ba26e51498fa9559"
+          ],
+          "object_ids": [
+            "e4feb80850f44fc1b7c57e7af629fe89",
+            "726093e63ade4d4390bf3336d3dc4694"
+          ],
+          "source_name": "carrot",
+          "destination_name": "plate",
+          "source_region": {
+            "name": "carrot",
+            "pixel": [
+              257,
+              128
+            ],
+            "bounds": [
+              196,
+              76,
+              342,
+              187
+            ]
+          },
+          "destination_region": {
+            "name": "plate",
+            "pixel": [
+              301,
+              132
+            ],
+            "bounds": [
+              210,
+              87,
+              341,
+              189
+            ]
+          },
+          "source_mask": "18062b224a424e91acb51b7240b1f680/instance-db9c9230ce6546e78572716f396e4102/mask.png",
+          "destination_mask": "18062b224a424e91acb51b7240b1f680/instance-63fba01711a54375ba26e51498fa9559/mask.png",
+          "reason": "observed_footprint_and_surface_gap",
+          "segmentation_backend": "sam3",
+          "sam3_inferences": 2
+        },
+        "error": null,
+        "created_at": 1797016165.1785467,
+        "started_at": 1797016165.1887536,
+        "finished_at": 1797016165.7357104,
+        "approval": null,
+        "queue": "perception",
+        "kind": "query",
+        "owner": {
+          "acb_id": "0569ff76c53641638a74f6b8f7c4c7a9",
+          "session_id": "419d3a48d9ff44619cd0ad4f94bdb6e0",
+          "source": "agent",
+          "origin": "agent",
+          "goal_generation": 0,
+          "agent_epoch": 1,
+          "attempt_id": "a74435a705bc46d4aff4c216e154387e",
+          "agent_turn_id": 0,
+          "policy_revision": null,
+          "graph_revision": null,
+          "node_id": null,
+          "call_id": "e7fe88d6ca2845c18bf2275964231486",
+          "causal_operation_ids": [
+            "e7fe88d6ca2845c18bf2275964231486",
+            "2486e80b4ab84c608b1e57ef9372e609"
+          ]
+        },
+        "resource_claims": [
+          {
+            "name": "compute.gpu.local",
+            "mode": "capacity",
+            "units": 1
+          }
+        ],
+        "uncertain_resources": [],
+        "ready_at": 1797016165.184598,
+        "queue_wait_s": 0.004155635833740234,
+        "running_s": 0.5469567775726318,
+        "cancel_requested_at": null,
+        "cancellation_s": null
+      },
+      {
+        "id": "9fd950c71eb34cd6b15485c895d42567",
+        "task_id": "0569ff76c53641638a74f6b8f7c4c7a9",
+        "capability": "llm.chat",
+        "dependencies": [],
+        "state": "succeeded",
+        "scope_id": null,
+        "source_node": null,
+        "app_call": null,
+        "waiting_reason": null,
+        "result": {
+          "content": "{\"verdict\":\"yes\",\"observation\":\"Final frame shows the carrot resting on the plate with the gripper released; geometry indicates supported_by with substantial footprint overlap.\"}",
+          "model": "deepseek-flash",
+          "usage": {
+            "prompt_tokens": 1223,
+            "completion_tokens": 598,
+            "total_tokens": 1821,
+            "prompt_tokens_details": {
+              "cached_tokens": 0
+            },
+            "completion_tokens_details": {
+              "reasoning_tokens": 564
+            },
+            "prompt_cache_hit_tokens": 0,
+            "prompt_cache_miss_tokens": 1223
+          },
+          "finish_reason": "stop"
+        },
+        "error": null,
+        "created_at": 1797016165.749852,
+        "started_at": 1797016165.7611265,
+        "finished_at": 1797016168.8252597,
+        "approval": null,
+        "queue": "model",
+        "kind": "model",
+        "owner": {
+          "acb_id": "0569ff76c53641638a74f6b8f7c4c7a9",
+          "session_id": "419d3a48d9ff44619cd0ad4f94bdb6e0",
+          "source": "agent",
+          "origin": "agent",
+          "goal_generation": 0,
+          "agent_epoch": 1,
+          "attempt_id": "a74435a705bc46d4aff4c216e154387e",
+          "agent_turn_id": 0,
+          "policy_revision": null,
+          "graph_revision": null,
+          "node_id": null,
+          "call_id": "e7fe88d6ca2845c18bf2275964231486",
+          "causal_operation_ids": [
+            "e7fe88d6ca2845c18bf2275964231486",
+            "2486e80b4ab84c608b1e57ef9372e609",
+            "69e9d71aa4f7422b8748ba851581f07c",
+            "0b920ae1c8d24b5e980252c1cdfde658",
+            "65f6140822484fe6987f49f19ce87b43",
+            "04aefe5210274d949c75eeb4529ff481",
+            "65f6140822484fe6987f49f19ce87b43"
+          ]
+        },
+        "resource_claims": [
+          {
+            "name": "llm",
+            "mode": "capacity",
+            "units": 1
+          }
+        ],
+        "uncertain_resources": [],
+        "ready_at": 1797016165.7574446,
+        "queue_wait_s": 0.0036818981170654297,
+        "running_s": 3.0641331672668457,
+        "cancel_requested_at": null,
+        "cancellation_s": null
+      }
+    ]
+  }
+]

@@ -1,0 +1,249 @@
+{
+  "simulation": false,
+  "inputs": "Injected operation results; no model or device calls",
+  "first_policy": {
+    "result": {
+      "status": "PASS",
+      "effect": "supported_by",
+      "target": "spoon"
+    },
+    "calls": [
+      {
+        "node": "n1",
+        "capability": "robot.snapshot",
+        "scene_version": 0
+      },
+      {
+        "node": "n17",
+        "capability": "perception.locate",
+        "scene_version": 0,
+        "input_scene_version": 0
+      },
+      {
+        "node": "n36",
+        "capability": "perception.locate",
+        "scene_version": 0,
+        "input_scene_version": 0
+      },
+      {
+        "node": "n46",
+        "capability": "grasp.plan",
+        "scene_version": 0,
+        "input_scene_version": 0
+      },
+      {
+        "node": "n60",
+        "capability": "placement.plan",
+        "scene_version": 0,
+        "input_scene_version": 0
+      },
+      {
+        "node": "n69",
+        "capability": "robot.move_tip",
+        "scene_version": 0
+      },
+      {
+        "node": "n82",
+        "capability": "robot.move_tip",
+        "scene_version": 1
+      },
+      {
+        "node": "n92",
+        "capability": "robot.set_gripper",
+        "scene_version": 2
+      },
+      {
+        "node": "n105",
+        "capability": "robot.move_tip",
+        "scene_version": 3
+      },
+      {
+        "node": "n110",
+        "capability": "robot.snapshot",
+        "scene_version": 4
+      },
+      {
+        "node": "n120",
+        "capability": "evidence.verify",
+        "scene_version": 4,
+        "effect": "payload_held",
+        "status": "PASS"
+      },
+      {
+        "node": "n162",
+        "capability": "robot.move_tip",
+        "scene_version": 4
+      },
+      {
+        "node": "n167",
+        "capability": "robot.snapshot",
+        "scene_version": 5
+      },
+      {
+        "node": "n177",
+        "capability": "evidence.verify",
+        "scene_version": 5,
+        "effect": "payload_held",
+        "status": "PASS"
+      },
+      {
+        "node": "n198",
+        "capability": "robot.move_tip",
+        "scene_version": 5
+      },
+      {
+        "node": "n204",
+        "capability": "robot.set_gripper",
+        "scene_version": 6
+      },
+      {
+        "node": "n215",
+        "capability": "robot.move_tip",
+        "scene_version": 7
+      },
+      {
+        "node": "n216",
+        "capability": "robot.snapshot",
+        "scene_version": 8
+      },
+      {
+        "node": "n227",
+        "capability": "evidence.verify",
+        "scene_version": 8,
+        "effect": "supported_by",
+        "status": "PASS"
+      }
+    ]
+  },
+  "retry_policy": {
+    "result": {
+      "status": "UNKNOWN",
+      "reason": "scene_changed_since_observation"
+    },
+    "calls": [
+      {
+        "node": "n2",
+        "capability": "robot.set_gripper",
+        "scene_version": 0
+      },
+      {
+        "node": "n7",
+        "capability": "robot.snapshot",
+        "scene_version": 1
+      },
+      {
+        "node": "n11",
+        "capability": "perception.locate",
+        "scene_version": 1,
+        "input_scene_version": 1
+      },
+      {
+        "node": "n32",
+        "capability": "grasp.plan",
+        "scene_version": 1,
+        "input_scene_version": 1
+      },
+      {
+        "node": "n50",
+        "capability": "robot.move_tip",
+        "scene_version": 1
+      },
+      {
+        "node": "n63",
+        "capability": "robot.move_tip",
+        "scene_version": 2
+      },
+      {
+        "node": "n73",
+        "capability": "robot.set_gripper",
+        "scene_version": 3
+      },
+      {
+        "node": "n86",
+        "capability": "robot.move_tip",
+        "scene_version": 4
+      },
+      {
+        "node": "n91",
+        "capability": "robot.snapshot",
+        "scene_version": 5
+      },
+      {
+        "node": "n101",
+        "capability": "evidence.verify",
+        "scene_version": 5,
+        "effect": "payload_held",
+        "status": "PASS"
+      },
+      {
+        "node": "n120",
+        "capability": "perception.locate",
+        "scene_version": 5,
+        "input_scene_version": 1
+      }
+    ]
+  },
+  "retry_with_empty_grasp": {
+    "result": {
+      "status": "FAIL",
+      "effect": "payload_held",
+      "target": "spoon"
+    },
+    "calls": [
+      {
+        "node": "n2",
+        "capability": "robot.set_gripper",
+        "scene_version": 0
+      },
+      {
+        "node": "n7",
+        "capability": "robot.snapshot",
+        "scene_version": 1
+      },
+      {
+        "node": "n11",
+        "capability": "perception.locate",
+        "scene_version": 1,
+        "input_scene_version": 1
+      },
+      {
+        "node": "n32",
+        "capability": "grasp.plan",
+        "scene_version": 1,
+        "input_scene_version": 1
+      },
+      {
+        "node": "n50",
+        "capability": "robot.move_tip",
+        "scene_version": 1
+      },
+      {
+        "node": "n63",
+        "capability": "robot.move_tip",
+        "scene_version": 2
+      },
+      {
+        "node": "n73",
+        "capability": "robot.set_gripper",
+        "scene_version": 3
+      },
+      {
+        "node": "n86",
+        "capability": "robot.move_tip",
+        "scene_version": 4
+      },
+      {
+        "node": "n91",
+        "capability": "robot.snapshot",
+        "scene_version": 5
+      },
+      {
+        "node": "n101",
+        "capability": "evidence.verify",
+        "scene_version": 5,
+        "effect": "payload_held",
+        "status": "FAIL"
+      }
+    ]
+  }
+}

@@ -1,0 +1,1982 @@
+[
+  {
+    "group": "ablation",
+    "case": "A-carrot-1",
+    "level": "L2",
+    "first_operation": "robot.snapshot",
+    "task": "Controlled pick and place carrot",
+    "acb_id": "be11f17802c44fa5a9df0ce5f6217ebf",
+    "status": "RUNNING",
+    "revisions": 1,
+    "matched": 0,
+    "close_started": true,
+    "last_submitted": "geometry.spatial_relation",
+    "last_state": "succeeded",
+    "last_reason": "object_track_unresolved",
+    "official_task": "0/1",
+    "official_subgoals": "1/2",
+    "policy_provenance": [
+      {
+        "revision": 1,
+        "source_sha256": "c6c300d923520398a7538ea46a9bf58f8d7641c6e3843c570e91a60be3ec9b49",
+        "archived_source_matches": true,
+        "model_operation": null
+      }
+    ]
+  },
+  {
+    "group": "ablation",
+    "case": "A-carrot-2",
+    "level": "L2",
+    "first_operation": "robot.snapshot",
+    "task": "Controlled pick and place carrot",
+    "acb_id": "903e6bb5b9f244f39a0d5fddf6741e80",
+    "status": "RUNNING",
+    "revisions": 1,
+    "matched": 0,
+    "close_started": true,
+    "last_submitted": "geometry.spatial_relation",
+    "last_state": "succeeded",
+    "last_reason": "object_track_unresolved",
+    "official_task": "0/1",
+    "official_subgoals": "1/2",
+    "policy_provenance": [
+      {
+        "revision": 1,
+        "source_sha256": "c6c300d923520398a7538ea46a9bf58f8d7641c6e3843c570e91a60be3ec9b49",
+        "archived_source_matches": true,
+        "model_operation": null
+      }
+    ]
+  },
+  {
+    "group": "ablation",
+    "case": "A-spoon-1",
+    "level": "L2",
+    "first_operation": "robot.snapshot",
+    "task": "Controlled pick and place spoon",
+    "acb_id": "a3f1e1fd37484dd38b5c90cf78dc6a06",
+    "status": "QUEUED",
+    "revisions": 1,
+    "matched": 0,
+    "close_started": true,
+    "last_submitted": "llm.chat",
+    "last_state": "succeeded",
+    "last_reason": "",
+    "official_task": "0/1",
+    "official_subgoals": "1/2",
+    "policy_provenance": [
+      {
+        "revision": 1,
+        "source_sha256": "6d6e29d0f146ff84e7610391d021dd924ed2f9b1c263dc90cd2ed1547e5d6621",
+        "archived_source_matches": true,
+        "model_operation": null
+      }
+    ]
+  },
+  {
+    "group": "ablation",
+    "case": "A-spoon-2",
+    "level": "L2",
+    "first_operation": "robot.snapshot",
+    "task": "Controlled pick and place spoon",
+    "acb_id": "b1c5b1f8917f4f9f8fe77146d3d85c56",
+    "status": "QUEUED",
+    "revisions": 1,
+    "matched": 0,
+    "close_started": true,
+    "last_submitted": "llm.chat",
+    "last_state": "succeeded",
+    "last_reason": "",
+    "official_task": "0/1",
+    "official_subgoals": "1/2",
+    "policy_provenance": [
+      {
+        "revision": 1,
+        "source_sha256": "6d6e29d0f146ff84e7610391d021dd924ed2f9b1c263dc90cd2ed1547e5d6621",
+        "archived_source_matches": true,
+        "model_operation": null
+      }
+    ]
+  },
+  {
+    "group": "ablation",
+    "case": "B-carrot-1",
+    "level": "L2",
+    "first_operation": "robot.snapshot",
+    "task": "Controlled pick and place carrot",
+    "acb_id": "86fe570b1025401fa10d052928dc1909",
+    "status": "QUEUED",
+    "revisions": 1,
+    "matched": 0,
+    "close_started": true,
+    "last_submitted": "robot.move_tip",
+    "last_state": "succeeded",
+    "last_reason": "",
+    "official_task": "0/1",
+    "official_subgoals": "0/2",
+    "policy_provenance": [
+      {
+        "revision": 1,
+        "source_sha256": "0f2903a98e4ce622121e2009d5225e58737c6a6ab88330e466c36cb1bd7df3fe",
+        "archived_source_matches": true,
+        "model_operation": null
+      }
+    ]
+  },
+  {
+    "group": "ablation",
+    "case": "B-carrot-2",
+    "level": "L2",
+    "first_operation": "robot.snapshot",
+    "task": "Controlled pick and place carrot",
+    "acb_id": "96bf44a0b8744f75b349e54fa702cac1",
+    "status": "RUNNING",
+    "revisions": 1,
+    "matched": 0,
+    "close_started": true,
+    "last_submitted": "geometry.spatial_relation",
+    "last_state": "succeeded",
+    "last_reason": "object_track_unresolved",
+    "official_task": "0/1",
+    "official_subgoals": "1/2",
+    "policy_provenance": [
+      {
+        "revision": 1,
+        "source_sha256": "0f2903a98e4ce622121e2009d5225e58737c6a6ab88330e466c36cb1bd7df3fe",
+        "archived_source_matches": true,
+        "model_operation": null
+      }
+    ]
+  },
+  {
+    "group": "ablation",
+    "case": "B-spoon-1",
+    "level": "L2",
+    "first_operation": "robot.snapshot",
+    "task": "Controlled pick and place spoon",
+    "acb_id": "fb5f0ce8539f430ba93369c7e81ac952",
+    "status": "QUEUED",
+    "revisions": 1,
+    "matched": 0,
+    "close_started": true,
+    "last_submitted": "perception.compare_instance",
+    "last_state": "succeeded",
+    "last_reason": "target_remains_at_source_after_inspection",
+    "official_task": "0/1",
+    "official_subgoals": "0/2",
+    "policy_provenance": [
+      {
+        "revision": 1,
+        "source_sha256": "d15cb50eaa886be6a6da2eabc9167eea428b6b1cb118724f5457fa47da8d2891",
+        "archived_source_matches": true,
+        "model_operation": null
+      }
+    ]
+  },
+  {
+    "group": "ablation",
+    "case": "B-spoon-2",
+    "level": "L2",
+    "first_operation": "robot.snapshot",
+    "task": "Controlled pick and place spoon",
+    "acb_id": "b0245f30365948f594b8805394843a5a",
+    "status": "QUEUED",
+    "revisions": 1,
+    "matched": 0,
+    "close_started": false,
+    "last_submitted": "grasp.plan",
+    "last_state": "timed_out",
+    "last_reason": "",
+    "official_task": "0/1",
+    "official_subgoals": "0/2",
+    "policy_provenance": [
+      {
+        "revision": 1,
+        "source_sha256": "d15cb50eaa886be6a6da2eabc9167eea428b6b1cb118724f5457fa47da8d2891",
+        "archived_source_matches": true,
+        "model_operation": null
+      }
+    ]
+  },
+  {
+    "group": "ablation",
+    "case": "C-carrot-1",
+    "level": "L2",
+    "first_operation": "robot.snapshot",
+    "task": "Controlled pick and place carrot",
+    "acb_id": "c97a6f63968943999882f90c86859204",
+    "status": "QUEUED",
+    "revisions": 1,
+    "matched": 0,
+    "close_started": false,
+    "last_submitted": "robot.move_tip",
+    "last_state": "timed_out",
+    "last_reason": "",
+    "official_task": "0/1",
+    "official_subgoals": "0/2",
+    "policy_provenance": [
+      {
+        "revision": 1,
+        "source_sha256": "719846efa50095cceb8e4b667fd11b2c8d144a5268caf1d4f7fa08ef74d9ea2c",
+        "archived_source_matches": true,
+        "model_operation": null
+      }
+    ]
+  },
+  {
+    "group": "ablation",
+    "case": "C-carrot-2",
+    "level": "L2",
+    "first_operation": "robot.snapshot",
+    "task": "Controlled pick and place carrot",
+    "acb_id": "fd8a4a55833a421a8fb30bec91310367",
+    "status": "RUNNING",
+    "revisions": 1,
+    "matched": 0,
+    "close_started": true,
+    "last_submitted": "geometry.spatial_relation",
+    "last_state": "succeeded",
+    "last_reason": "object_track_unresolved",
+    "official_task": "0/1",
+    "official_subgoals": "1/2",
+    "policy_provenance": [
+      {
+        "revision": 1,
+        "source_sha256": "719846efa50095cceb8e4b667fd11b2c8d144a5268caf1d4f7fa08ef74d9ea2c",
+        "archived_source_matches": true,
+        "model_operation": null
+      }
+    ]
+  },
+  {
+    "group": "ablation",
+    "case": "C-spoon-1",
+    "level": "L2",
+    "first_operation": "robot.snapshot",
+    "task": "Controlled pick and place spoon",
+    "acb_id": "5397ec4113554ca6a11f40789f2f6ee0",
+    "status": "QUEUED",
+    "revisions": 1,
+    "matched": 0,
+    "close_started": true,
+    "last_submitted": "perception.compare_instance",
+    "last_state": "succeeded",
+    "last_reason": "target_remains_at_source_after_inspection",
+    "official_task": "0/1",
+    "official_subgoals": "0/2",
+    "policy_provenance": [
+      {
+        "revision": 1,
+        "source_sha256": "a828ccf9e9c7106a736a163ae1b485e3b393d68148bc937a86925fe5fea5f7ad",
+        "archived_source_matches": true,
+        "model_operation": null
+      }
+    ]
+  },
+  {
+    "group": "ablation",
+    "case": "C-spoon-2",
+    "level": "L2",
+    "first_operation": "robot.snapshot",
+    "task": "Controlled pick and place spoon",
+    "acb_id": "a43513402d6d44f1ba8fa07eb4c48acd",
+    "status": "QUEUED",
+    "revisions": 1,
+    "matched": 0,
+    "close_started": false,
+    "last_submitted": "robot.move_tip",
+    "last_state": "timed_out",
+    "last_reason": "",
+    "official_task": "0/1",
+    "official_subgoals": "0/2",
+    "policy_provenance": [
+      {
+        "revision": 1,
+        "source_sha256": "a828ccf9e9c7106a736a163ae1b485e3b393d68148bc937a86925fe5fea5f7ad",
+        "archived_source_matches": true,
+        "model_operation": null
+      }
+    ]
+  },
+  {
+    "group": "ablation",
+    "case": "D-carrot-1",
+    "level": "L2",
+    "first_operation": "robot.snapshot",
+    "task": "Controlled pick and place carrot",
+    "acb_id": "e4fe1dc4d7d44382a13d9c298a49b2fa",
+    "status": "QUEUED",
+    "revisions": 1,
+    "matched": 0,
+    "close_started": true,
+    "last_submitted": "robot.move_tip",
+    "last_state": "succeeded",
+    "last_reason": "",
+    "official_task": "0/1",
+    "official_subgoals": "0/2",
+    "policy_provenance": [
+      {
+        "revision": 1,
+        "source_sha256": "719846efa50095cceb8e4b667fd11b2c8d144a5268caf1d4f7fa08ef74d9ea2c",
+        "archived_source_matches": true,
+        "model_operation": null
+      }
+    ]
+  },
+  {
+    "group": "ablation",
+    "case": "D-carrot-2",
+    "level": "L2",
+    "first_operation": "robot.snapshot",
+    "task": "Controlled pick and place carrot",
+    "acb_id": "f128d882e8a743fca468db67f8c9285b",
+    "status": "RUNNING",
+    "revisions": 1,
+    "matched": 0,
+    "close_started": true,
+    "last_submitted": "geometry.spatial_relation",
+    "last_state": "succeeded",
+    "last_reason": "object_track_unresolved",
+    "official_task": "0/1",
+    "official_subgoals": "1/2",
+    "policy_provenance": [
+      {
+        "revision": 1,
+        "source_sha256": "719846efa50095cceb8e4b667fd11b2c8d144a5268caf1d4f7fa08ef74d9ea2c",
+        "archived_source_matches": true,
+        "model_operation": null
+      }
+    ]
+  },
+  {
+    "group": "ablation",
+    "case": "D-spoon-1",
+    "level": "L2",
+    "first_operation": "robot.snapshot",
+    "task": "Controlled pick and place spoon",
+    "acb_id": "173abd119b09421ab0ece9b1723fef22",
+    "status": "QUEUED",
+    "revisions": 2,
+    "matched": 0,
+    "close_started": true,
+    "last_submitted": "perception.locate",
+    "last_state": "succeeded",
+    "last_reason": "sam3_no_semantic_mask_at_requested_region",
+    "official_task": "0/1",
+    "official_subgoals": "0/2",
+    "policy_provenance": [
+      {
+        "revision": 1,
+        "source_sha256": "a828ccf9e9c7106a736a163ae1b485e3b393d68148bc937a86925fe5fea5f7ad",
+        "archived_source_matches": true,
+        "model_operation": null
+      },
+      {
+        "revision": 2,
+        "source_sha256": "5b2e1068206d48005351b51f5f6ebef4944783b1159473a07214b8a1ffd91491",
+        "archived_source_matches": true,
+        "model_operation": null
+      }
+    ]
+  },
+  {
+    "group": "ablation",
+    "case": "D-spoon-2",
+    "level": "L2",
+    "first_operation": "robot.snapshot",
+    "task": "Controlled pick and place spoon",
+    "acb_id": "74c09d3bca464b778c7af15dbd6014b9",
+    "status": "QUEUED",
+    "revisions": 1,
+    "matched": 0,
+    "close_started": true,
+    "last_submitted": "robot.move_tip",
+    "last_state": "succeeded",
+    "last_reason": "",
+    "official_task": "0/1",
+    "official_subgoals": "0/2",
+    "policy_provenance": [
+      {
+        "revision": 1,
+        "source_sha256": "a828ccf9e9c7106a736a163ae1b485e3b393d68148bc937a86925fe5fea5f7ad",
+        "archived_source_matches": true,
+        "model_operation": null
+      }
+    ]
+  },
+  {
+    "group": "ablation",
+    "case": "E-carrot-1",
+    "level": "L2",
+    "first_operation": "robot.snapshot",
+    "task": "Controlled pick and place carrot",
+    "acb_id": "54fb2628e86b476e8e5272db584c529e",
+    "status": "QUEUED",
+    "revisions": 1,
+    "matched": 0,
+    "close_started": true,
+    "last_submitted": "robot.move_tip",
+    "last_state": "succeeded",
+    "last_reason": "",
+    "official_task": "0/1",
+    "official_subgoals": "1/2",
+    "policy_provenance": [
+      {
+        "revision": 1,
+        "source_sha256": "719846efa50095cceb8e4b667fd11b2c8d144a5268caf1d4f7fa08ef74d9ea2c",
+        "archived_source_matches": true,
+        "model_operation": null
+      }
+    ]
+  },
+  {
+    "group": "ablation",
+    "case": "E-carrot-2",
+    "level": "L2",
+    "first_operation": "robot.snapshot",
+    "task": "Controlled pick and place carrot",
+    "acb_id": "8c89f2ed772f411cb6908ea3928965d8",
+    "status": "RUNNING",
+    "revisions": 1,
+    "matched": 0,
+    "close_started": true,
+    "last_submitted": "geometry.spatial_relation",
+    "last_state": "succeeded",
+    "last_reason": "object_track_unresolved",
+    "official_task": "0/1",
+    "official_subgoals": "1/2",
+    "policy_provenance": [
+      {
+        "revision": 1,
+        "source_sha256": "719846efa50095cceb8e4b667fd11b2c8d144a5268caf1d4f7fa08ef74d9ea2c",
+        "archived_source_matches": true,
+        "model_operation": null
+      }
+    ]
+  },
+  {
+    "group": "ablation",
+    "case": "E-spoon-1",
+    "level": "L2",
+    "first_operation": "robot.snapshot",
+    "task": "Controlled pick and place spoon",
+    "acb_id": "514ffaad78b54c7290d5ad651cd335da",
+    "status": "QUEUED",
+    "revisions": 2,
+    "matched": 0,
+    "close_started": true,
+    "last_submitted": "perception.locate",
+    "last_state": "succeeded",
+    "last_reason": "sam3_no_semantic_mask_at_requested_region",
+    "official_task": "0/1",
+    "official_subgoals": "0/2",
+    "policy_provenance": [
+      {
+        "revision": 1,
+        "source_sha256": "a828ccf9e9c7106a736a163ae1b485e3b393d68148bc937a86925fe5fea5f7ad",
+        "archived_source_matches": true,
+        "model_operation": null
+      },
+      {
+        "revision": 2,
+        "source_sha256": "b6470532d115c2202efe7d70da36e9ce7b73759056c122ad12c7a92d2db720ee",
+        "archived_source_matches": true,
+        "model_operation": null
+      }
+    ]
+  },
+  {
+    "group": "ablation",
+    "case": "E-spoon-2",
+    "level": "L2",
+    "first_operation": "robot.snapshot",
+    "task": "Controlled pick and place spoon",
+    "acb_id": "483f38fc27534a60b318237d778f3c7c",
+    "status": "QUEUED",
+    "revisions": 2,
+    "matched": 0,
+    "close_started": true,
+    "last_submitted": "perception.locate",
+    "last_state": "succeeded",
+    "last_reason": "sam3_no_semantic_mask_at_requested_region",
+    "official_task": "0/1",
+    "official_subgoals": "0/2",
+    "policy_provenance": [
+      {
+        "revision": 1,
+        "source_sha256": "a828ccf9e9c7106a736a163ae1b485e3b393d68148bc937a86925fe5fea5f7ad",
+        "archived_source_matches": true,
+        "model_operation": null
+      },
+      {
+        "revision": 2,
+        "source_sha256": "b617a078377ca526079623a752e90d483626e3d5c0dac862215ae18ff8b2b57a",
+        "archived_source_matches": true,
+        "model_operation": null
+      }
+    ]
+  },
+  {
+    "group": "association",
+    "case": "D-spoon-1",
+    "level": "L2",
+    "first_operation": "robot.snapshot",
+    "task": "Controlled pick and place spoon",
+    "acb_id": "f6028225b61543d3975548d05095b8f5",
+    "status": "QUEUED",
+    "revisions": 1,
+    "matched": 0,
+    "close_started": false,
+    "last_submitted": "robot.move_tip",
+    "last_state": "timed_out",
+    "last_reason": "",
+    "official_task": "0/1",
+    "official_subgoals": "0/2",
+    "policy_provenance": [
+      {
+        "revision": 1,
+        "source_sha256": "a828ccf9e9c7106a736a163ae1b485e3b393d68148bc937a86925fe5fea5f7ad",
+        "archived_source_matches": true,
+        "model_operation": null
+      }
+    ]
+  },
+  {
+    "group": "association",
+    "case": "E-spoon-2",
+    "level": "L2",
+    "first_operation": "robot.snapshot",
+    "task": "Controlled pick and place spoon",
+    "acb_id": "3824cf4a30004543a98532359a8bdf03",
+    "status": "QUEUED",
+    "revisions": 2,
+    "matched": 0,
+    "close_started": true,
+    "last_submitted": "llm.chat",
+    "last_state": "cancelled",
+    "last_reason": "",
+    "official_task": "0/1",
+    "official_subgoals": "0/2",
+    "policy_provenance": [
+      {
+        "revision": 1,
+        "source_sha256": "a828ccf9e9c7106a736a163ae1b485e3b393d68148bc937a86925fe5fea5f7ad",
+        "archived_source_matches": true,
+        "model_operation": null
+      },
+      {
+        "revision": 2,
+        "source_sha256": "ba9a04d1a048a49bc78089420a912c317ccc295dbf32403e59bce3b62fbececf",
+        "archived_source_matches": true,
+        "model_operation": null
+      }
+    ]
+  },
+  {
+    "group": "geometry",
+    "case": "1-all2_plate-6",
+    "level": "L3",
+    "first_operation": "llm.chat",
+    "task": "put the carrot and the spoon on the plate",
+    "acb_id": "9b90bbbab43e43a6bb5a6942a6fe861b",
+    "status": "WAITING_HUMAN",
+    "revisions": 23,
+    "matched": 23,
+    "close_started": true,
+    "last_submitted": "llm.chat",
+    "last_state": "succeeded",
+    "last_reason": "",
+    "official_task": "0/1",
+    "official_subgoals": "1/2",
+    "policy_provenance": [
+      {
+        "revision": 1,
+        "source_sha256": "e6754fab9303f2ab87452c7a65e1f272296b8515be0c924470907c4c0d48ea7a",
+        "archived_source_matches": true,
+        "model_operation": "9f8232b25663471fbc5534795d7192c3"
+      },
+      {
+        "revision": 2,
+        "source_sha256": "7f142f6c5c8c34b4ea8fda06aceebd661fa3eaf8a0c163fc3f602d83ec61bb55",
+        "archived_source_matches": true,
+        "model_operation": "798fe27a062a4d25b8919bc0c40b5792"
+      },
+      {
+        "revision": 3,
+        "source_sha256": "e79137bf12cfa6542878560d82bfea07d84e7e8613fc9138851444491da4223e",
+        "archived_source_matches": true,
+        "model_operation": "5b1e46822a094727a9201592ec785f39"
+      },
+      {
+        "revision": 4,
+        "source_sha256": "b429f30a2f79cdabd0678035dcb2b3451a60960ab08531400d6ec6cf5a5881e9",
+        "archived_source_matches": true,
+        "model_operation": "014989da2af14f11aff25c47599f933e"
+      },
+      {
+        "revision": 5,
+        "source_sha256": "fca7fddf5bffd84c3a15830feb2a5478e2cdb09977b8a1cd29d2c7848fd18d53",
+        "archived_source_matches": true,
+        "model_operation": "920627d3f5474d1a85819b46067f7231"
+      },
+      {
+        "revision": 6,
+        "source_sha256": "39cfcbce0be7314cf224d9b43ac0dc8828b52ef55287c9305fdb4f553a655b04",
+        "archived_source_matches": true,
+        "model_operation": "7aefd643367847d5817668031e8679e2"
+      },
+      {
+        "revision": 7,
+        "source_sha256": "44c63258a26aaf0f2fac641ab275d59d7702aa5fcd2958c6482a3ffe91277c55",
+        "archived_source_matches": true,
+        "model_operation": "7c24ea7e54d04ff7ad08f64c4c9a4677"
+      },
+      {
+        "revision": 8,
+        "source_sha256": "57a437f2ce2ae7d7bc9a57434a1ab290091cad8a8a121b88ac6824f7005d0903",
+        "archived_source_matches": true,
+        "model_operation": "539ea1b02036422b911286aca24f0957"
+      },
+      {
+        "revision": 9,
+        "source_sha256": "6fd34f4a924d46d58e69a719eafc00245b885f7a89f2ea8cc22ac954a847ca7c",
+        "archived_source_matches": true,
+        "model_operation": "8418eb44592246079e1e12b67ba7ab70"
+      },
+      {
+        "revision": 10,
+        "source_sha256": "385dc6755d92d3febb6fc196c6548e252ac9a2a3dd2730dd819126aed055a16a",
+        "archived_source_matches": true,
+        "model_operation": "ad38ec3ffa2a4269a9fb5ce1a586bfbd"
+      },
+      {
+        "revision": 11,
+        "source_sha256": "c99bf43f23181a173620a0792da4745cf3ca92e0864691496cc85dd0e5e31f1e",
+        "archived_source_matches": true,
+        "model_operation": "03235ca5d7d24a3db04c258c3b502519"
+      },
+      {
+        "revision": 12,
+        "source_sha256": "14703b77f67226894ffe6e4fd9f20428572a6f49a82e03162f2cd59c8d44074f",
+        "archived_source_matches": true,
+        "model_operation": "2642547c98a742cd878071e0ba771f16"
+      },
+      {
+        "revision": 13,
+        "source_sha256": "18f7de69c70ba4c332c20f6ff0f389e8cdf12260980b1e2cbfa4d16fd1e60de2",
+        "archived_source_matches": true,
+        "model_operation": "f242a858567d4d95b53e7a96c95642e7"
+      },
+      {
+        "revision": 14,
+        "source_sha256": "33682cad8f3d4431252621e5564e285e7aafeb449d80803ed50b76bbe26c6501",
+        "archived_source_matches": true,
+        "model_operation": "d34d2aa7f0f146c09ae77fafff006e32"
+      },
+      {
+        "revision": 15,
+        "source_sha256": "560dfc4d2a0488f0a059dc3f4d8f59f3452fe22580c64ac77783ae4e0b4529e2",
+        "archived_source_matches": true,
+        "model_operation": "086a51d78dfe4c1a83549d5deb60f25e"
+      },
+      {
+        "revision": 16,
+        "source_sha256": "7e10f3634a97041c615389e63ede95051f30b07188d82caccf7dc1342864a898",
+        "archived_source_matches": true,
+        "model_operation": "3720ab52b44a41868aa6082ea8306fa8"
+      },
+      {
+        "revision": 17,
+        "source_sha256": "caba1a29e1f331ebe4f2fe08bc7390285e65380116a893aee05bebb3075123d7",
+        "archived_source_matches": true,
+        "model_operation": "015aee1478284980b5784102cee856fa"
+      },
+      {
+        "revision": 18,
+        "source_sha256": "ce6cbaf0deab75812baf169b2eb82a0fded7671e29d536cd9103b104e4930be5",
+        "archived_source_matches": true,
+        "model_operation": "e8ef778564244495970de10fef6e92a0"
+      },
+      {
+        "revision": 19,
+        "source_sha256": "5c48723483fd6474dff2afd7d6e9bc39a907d886ce2e10e49173773781da0e5d",
+        "archived_source_matches": true,
+        "model_operation": "3814298b860941e0870e962107ef4157"
+      },
+      {
+        "revision": 20,
+        "source_sha256": "595e5320c67a2bcb0e7baf760519c6de0ab7b111d6d8fc1574be71e293230cc1",
+        "archived_source_matches": true,
+        "model_operation": "f2d77ac5505c462b907b51ee8b3a4585"
+      },
+      {
+        "revision": 21,
+        "source_sha256": "b53b736d60db17b9a66f5ce12c26db0c9f3218dc72cc731d41271d9a25e7ba5b",
+        "archived_source_matches": true,
+        "model_operation": "b708f5c6f48c4b8e924e6ddac83df0d1"
+      },
+      {
+        "revision": 22,
+        "source_sha256": "fbb47ca825622562bc3fe0b8cb831c04ec64fc1afc85c2ed275bd6357e40cecf",
+        "archived_source_matches": true,
+        "model_operation": "b0ffebcb24074865acfb0e5e0588b979"
+      },
+      {
+        "revision": 23,
+        "source_sha256": "8104dd09baef52d3c304f362a8b85e0c31e1ef13537a68e53695ac34e2d6ff65",
+        "archived_source_matches": true,
+        "model_operation": "9beb492f2f7d407ab5893906bb736fcb"
+      }
+    ]
+  },
+  {
+    "group": "geometry",
+    "case": "1-all2_towel-12",
+    "level": "L3",
+    "first_operation": "llm.chat",
+    "task": "put the carrot and the spoon on the blue towel",
+    "acb_id": "65ede106e8a447bf98a3c382a45b1ccd",
+    "status": "FAILED",
+    "revisions": 5,
+    "matched": 5,
+    "close_started": true,
+    "last_submitted": "robot.status",
+    "last_state": "failed",
+    "last_reason": "",
+    "official_task": "0/1",
+    "official_subgoals": "1/2",
+    "policy_provenance": [
+      {
+        "revision": 1,
+        "source_sha256": "f3fa9c3206e1f1288b12f401e7cab9346c28db2d4fa8a18162e47b76b2aafbd5",
+        "archived_source_matches": true,
+        "model_operation": "6a9d61be6587489fbb764fe55dc7bb53"
+      },
+      {
+        "revision": 2,
+        "source_sha256": "b9d98c6447d1e8dabab489cef87f3ff46b6df165f14d1a54ed447bad7bf9b004",
+        "archived_source_matches": true,
+        "model_operation": "b434fda655c64ac6b3cf466deefdde12"
+      },
+      {
+        "revision": 3,
+        "source_sha256": "a71196c4b47111b73e1fa032cc00fed9dd20514fe8ca93d1132da1ca62a7a4f7",
+        "archived_source_matches": true,
+        "model_operation": "2557d1b5c3e248feb47ae7719c7e26b7"
+      },
+      {
+        "revision": 4,
+        "source_sha256": "ca4a0a681a6b81f93edd0d33314db07012a84ef6dadceb117022d6c4df4cbf3c",
+        "archived_source_matches": true,
+        "model_operation": "6525af22473f4314b17c118eff808f02"
+      },
+      {
+        "revision": 5,
+        "source_sha256": "1e0c116af32ae247e843c239435a698b33d05f6dd3274996b4b6eec73181f20d",
+        "archived_source_matches": true,
+        "model_operation": "a4967ea6c4c74d6cbc1ffe5cd959d0ba"
+      }
+    ]
+  },
+  {
+    "group": "geometry",
+    "case": "1-split3-16",
+    "level": "L3",
+    "first_operation": "llm.chat",
+    "task": "put the carrot and the spoon on the plate and put the eggplant on the blue towel",
+    "acb_id": "2291ad0e25f141c88b5c09559cc4b8c2",
+    "status": "FAILED",
+    "revisions": 10,
+    "matched": 10,
+    "close_started": true,
+    "last_submitted": "llm.chat",
+    "last_state": "succeeded",
+    "last_reason": "",
+    "official_task": "0/1",
+    "official_subgoals": "1/3",
+    "policy_provenance": [
+      {
+        "revision": 1,
+        "source_sha256": "c69061ffff5612527d14d37cb35ed1dc71fd0ddd92c0dad20d7283f6e79e18ab",
+        "archived_source_matches": true,
+        "model_operation": "2a7a72c34ac943b38c2a86caf54e8f32"
+      },
+      {
+        "revision": 2,
+        "source_sha256": "3e804189ae40ed14fb6c5c49b88efe5f0510c2035897ab3b325e456e3eeb23d7",
+        "archived_source_matches": true,
+        "model_operation": "3ff2f931d1294606a8c20c970131bf67"
+      },
+      {
+        "revision": 3,
+        "source_sha256": "b9db5fc677989f639e44e71e6f42818b227a801ecb30b9c3fb51f19e4e68628f",
+        "archived_source_matches": true,
+        "model_operation": "f138c8dbc220464491f72be801f7f9e7"
+      },
+      {
+        "revision": 4,
+        "source_sha256": "d05203c144fe4108fd3093b0966db28f1f8f37231c54e9c0c60705503d1ffe0e",
+        "archived_source_matches": true,
+        "model_operation": "1adafb1a30564be6a2eed7313415c878"
+      },
+      {
+        "revision": 5,
+        "source_sha256": "f5ab04cc6dffdb3f98416deb61beaa1331eb12e804c8c0ede63282d0fc9eada8",
+        "archived_source_matches": true,
+        "model_operation": "12adeaf06692404c806c17c685fd2a03"
+      },
+      {
+        "revision": 6,
+        "source_sha256": "a22055f03089740aa2130ffb86aecce26f40ba305db75093d126ad74d6a8cc31",
+        "archived_source_matches": true,
+        "model_operation": "f7039a6fad8145ccb6b88e09be07a197"
+      },
+      {
+        "revision": 7,
+        "source_sha256": "10614fb9fe4f3de15db1cb687a892c216f8b3cf9a6c0d3d17b881f36cf78d7b0",
+        "archived_source_matches": true,
+        "model_operation": "4ab1fd32c472444d8cd6e0e861d1b371"
+      },
+      {
+        "revision": 8,
+        "source_sha256": "ca646d0be8a625c179a802228d2e7d382bfe4528ae3adc7ad7f2d7383dd3bd21",
+        "archived_source_matches": true,
+        "model_operation": "430df2d61c704ed094c3493748516085"
+      },
+      {
+        "revision": 9,
+        "source_sha256": "187c934cb5529748bebb509513cc5f5c83cea7a83accdcdf762152c004135f62",
+        "archived_source_matches": true,
+        "model_operation": "3c64e71b4a0f4be0b8fe44854b4cde05"
+      },
+      {
+        "revision": 10,
+        "source_sha256": "62952d09bdeb1217137219abe9044dc9e9e9a2992ffe055257cd321a428d05e8",
+        "archived_source_matches": true,
+        "model_operation": "6cc7b51ba92e4d8883316c8eaf973a4f"
+      }
+    ]
+  },
+  {
+    "group": "geometry",
+    "case": "2-all2_plate-6",
+    "level": "L3",
+    "first_operation": "llm.chat",
+    "task": "put the carrot and the spoon on the plate",
+    "acb_id": "752626e4f9da4d37ab2bd0bda0fdf77f",
+    "status": "FAILED",
+    "revisions": 12,
+    "matched": 12,
+    "close_started": true,
+    "last_submitted": "perception.locate",
+    "last_state": "succeeded",
+    "last_reason": "invalid_target_region",
+    "official_task": "0/1",
+    "official_subgoals": "0/2",
+    "policy_provenance": [
+      {
+        "revision": 1,
+        "source_sha256": "1f2bdf70d4f35365bd6ac219ca97b96dc4eb87d3cab3e78674ef075824681ba2",
+        "archived_source_matches": true,
+        "model_operation": "c6af852d5a984df8bf3ea7c4bd3e261f"
+      },
+      {
+        "revision": 2,
+        "source_sha256": "9d40112bec206104fd61ef589d7bb60d2a311c43fd19d04415b09085569f0400",
+        "archived_source_matches": true,
+        "model_operation": "01ab43ef3c6745459bf66971a8663bde"
+      },
+      {
+        "revision": 3,
+        "source_sha256": "15ac7d053dec6b4014b5b5b64e1cdb58abdd288298f3adf3e9a017e197653029",
+        "archived_source_matches": true,
+        "model_operation": "c02c6e9f23e64aa59493d5021922b7b7"
+      },
+      {
+        "revision": 4,
+        "source_sha256": "ff565e7566dc70858f1a2cf5605d0306703bee02653225596d26a877f03fdb49",
+        "archived_source_matches": true,
+        "model_operation": "2912ab647ec3475ba860ef90ef01c8c3"
+      },
+      {
+        "revision": 5,
+        "source_sha256": "4e9c2f7826b3e6e10ffdf508945db59fd98009ba7e8bc2d46395a97eb5e98892",
+        "archived_source_matches": true,
+        "model_operation": "0f1cda8b1d4e4986ba7608699d01b34a"
+      },
+      {
+        "revision": 6,
+        "source_sha256": "ea76c9c9867cdc80d50911283d2331ad24b7746d77726478af9ad9eb90fb6bf5",
+        "archived_source_matches": true,
+        "model_operation": "b06e514615b14ae2ab13c66548c30dde"
+      },
+      {
+        "revision": 7,
+        "source_sha256": "54c6457c3969c2f653018fe57df1dd32d492dfbd43be607d1927618aee9ff96c",
+        "archived_source_matches": true,
+        "model_operation": "280c02a3112a4809ab7296f25592d3bc"
+      },
+      {
+        "revision": 8,
+        "source_sha256": "a9e18ea025863f189289ceb22370f179764b67c0f75a11891779853e89037a89",
+        "archived_source_matches": true,
+        "model_operation": "46985970831649ba85c8c1776b10e9f5"
+      },
+      {
+        "revision": 9,
+        "source_sha256": "e449794f45e3f2b93c7adaf1545f805b0a85aaa7633afb7f7a042b247cb84a5d",
+        "archived_source_matches": true,
+        "model_operation": "2bc8402baf8040f18585dfc859aa4c5d"
+      },
+      {
+        "revision": 10,
+        "source_sha256": "aafed196a545884c919ee540e3b073b480c398188455a6e149eb33fc0a1f05a0",
+        "archived_source_matches": true,
+        "model_operation": "62a25dc372ae4bb4b403fa632068cf9a"
+      },
+      {
+        "revision": 11,
+        "source_sha256": "d1ea31705431ad95ff7f8e9c9e391d467544da8522ea2c5139f0f5c5d296e84d",
+        "archived_source_matches": true,
+        "model_operation": "05aa62f7dc0a4013879f64612170cb91"
+      },
+      {
+        "revision": 12,
+        "source_sha256": "9120706bc5ffee7cd64d4ec2a081f34e9688cff8765a3fd3bb510202db151449",
+        "archived_source_matches": true,
+        "model_operation": "acba08faf86944d0bd6af16e1ac904e6"
+      }
+    ]
+  },
+  {
+    "group": "geometry",
+    "case": "2-all2_towel-12",
+    "level": "L3",
+    "first_operation": "llm.chat",
+    "task": "put the carrot and the spoon on the blue towel",
+    "acb_id": "539579ad578f4b95ad33acb44666cd79",
+    "status": "FAILED",
+    "revisions": 13,
+    "matched": 13,
+    "close_started": true,
+    "last_submitted": "llm.chat",
+    "last_state": "succeeded",
+    "last_reason": "",
+    "official_task": "0/1",
+    "official_subgoals": "1/2",
+    "policy_provenance": [
+      {
+        "revision": 1,
+        "source_sha256": "4711b7e96d96d6e2e7212a5b3a7fbe6ddb40f236fdb78de6656bf120146b3a7e",
+        "archived_source_matches": true,
+        "model_operation": "fe4a4dfd3c0647a689e68efb6740104f"
+      },
+      {
+        "revision": 2,
+        "source_sha256": "67dedcaf8ed1552b77f268c44e088296bf51089723aa9d647f228960866e573d",
+        "archived_source_matches": true,
+        "model_operation": "da990c0ab2124d72897e6b5bbed94d5d"
+      },
+      {
+        "revision": 3,
+        "source_sha256": "11b2458a9901dae01409a5c6dedc31365e900fb0d937cb852496a645666b0a12",
+        "archived_source_matches": true,
+        "model_operation": "7ec1c6c46e364feb813a432a102ac188"
+      },
+      {
+        "revision": 4,
+        "source_sha256": "dc60039ab0e44536f6cea527ae69cc968f6f3cae363f4149cfd999ee7d2ce606",
+        "archived_source_matches": true,
+        "model_operation": "c1e7f4b2b3dc4046bce29a89f6b3072c"
+      },
+      {
+        "revision": 5,
+        "source_sha256": "ddb29af4326d054b529d5514a728320315b601bbad3aee1fcd1d4572f6d5c2f4",
+        "archived_source_matches": true,
+        "model_operation": "3ef196b049294578b1b870468bae275c"
+      },
+      {
+        "revision": 6,
+        "source_sha256": "ec4d1308222bdf03d66881e0c14ddc16b13458dcb8ea82b39c338e01f9fe09a8",
+        "archived_source_matches": true,
+        "model_operation": "e8f732ee88dc4f728238ac87fd79b9dc"
+      },
+      {
+        "revision": 7,
+        "source_sha256": "302bdc21ab5660999559c994f50caa766849ce7016c4a1b36d5738267e8c537f",
+        "archived_source_matches": true,
+        "model_operation": "f216b0eacfb645d18bfdc42524e0f8ed"
+      },
+      {
+        "revision": 8,
+        "source_sha256": "3fcc9f5552034a6a512e10f4111b0ae8a02c3e948660b5576e34572ba1b023d5",
+        "archived_source_matches": true,
+        "model_operation": "bc532ba9233540a799c53d12c94bbcab"
+      },
+      {
+        "revision": 9,
+        "source_sha256": "880500c94088926d6d9efd34a61704c8621990a140511536ed8d8229d54868c9",
+        "archived_source_matches": true,
+        "model_operation": "86e077cb96814ff788a15671d148a8e2"
+      },
+      {
+        "revision": 10,
+        "source_sha256": "7f51ad66f0bc9f1fe0d7a74b6489ce10ff4bdf1c76ab00637c6f35f4f0b9bce3",
+        "archived_source_matches": true,
+        "model_operation": "23041f2cca8f4d1f98a72a0c341903f4"
+      },
+      {
+        "revision": 11,
+        "source_sha256": "e2490fde59ba3ecd1ab96887b01a366a42ca8dc53b1d7803f7084b47a4b897df",
+        "archived_source_matches": true,
+        "model_operation": "03d05a8c7c184cc7adbe8de8669f0954"
+      },
+      {
+        "revision": 12,
+        "source_sha256": "30325cd2b192c4e367120700654d2a8fb520f49f43184fdf0ba282c56e831018",
+        "archived_source_matches": true,
+        "model_operation": "5026252c79b9492bac9f7795a1a1eca3"
+      },
+      {
+        "revision": 13,
+        "source_sha256": "0ec345835a51fd7c26a2f33f37421b527c2139e8588d18b6c1f49d41d821be56",
+        "archived_source_matches": true,
+        "model_operation": "87d21acdbe894bdd95235a9cf4e9d8c7"
+      }
+    ]
+  },
+  {
+    "group": "geometry",
+    "case": "2-split3-16",
+    "level": "L3",
+    "first_operation": "llm.chat",
+    "task": "put the carrot and the spoon on the plate and put the eggplant on the blue towel",
+    "acb_id": "c1ce4059381747fcbcb270d7259819c8",
+    "status": "FAILED",
+    "revisions": 10,
+    "matched": 10,
+    "close_started": true,
+    "last_submitted": "perception.locate",
+    "last_state": "succeeded",
+    "last_reason": "",
+    "official_task": "0/1",
+    "official_subgoals": "1/3",
+    "policy_provenance": [
+      {
+        "revision": 1,
+        "source_sha256": "69b2c60ab12459ac2fb745a4681cb5636a2978e4b961d7867296812945cdf336",
+        "archived_source_matches": true,
+        "model_operation": "c2cf6c006705475da61d1da2f65d694f"
+      },
+      {
+        "revision": 2,
+        "source_sha256": "e67ae82eeb10a4198a68797a9b074092300367df934c6a7479ea59c2a9cf0676",
+        "archived_source_matches": true,
+        "model_operation": "cd196100d69845ddb701145d3e5dcea3"
+      },
+      {
+        "revision": 3,
+        "source_sha256": "c6be0965ab88fb0e7991b15180649d8020b035e3004ec174f7f30ff696fa8bf0",
+        "archived_source_matches": true,
+        "model_operation": "cb10547da42049ee8b01e5c9317bd98c"
+      },
+      {
+        "revision": 4,
+        "source_sha256": "72af3f14091555f720fd131cd4363922552e58ee2709d3b4ed26336fe4fe6fc4",
+        "archived_source_matches": true,
+        "model_operation": "2376a07602d04207973fb20dbb327ae0"
+      },
+      {
+        "revision": 5,
+        "source_sha256": "03447599d1cb2b013a020c6d48431520cd8b7d5dd3c66c2de045a221c8f01d92",
+        "archived_source_matches": true,
+        "model_operation": "34d2b0d997d64a1683239930589453fd"
+      },
+      {
+        "revision": 6,
+        "source_sha256": "74236b845dbe338233f832f2fa346e0313b234822b5950a6deb6c9dc2b5746aa",
+        "archived_source_matches": true,
+        "model_operation": "a40385ab2b824fd5a88b3b0ff674e191"
+      },
+      {
+        "revision": 7,
+        "source_sha256": "27bbc164868596f629045e7bf27bb398b2fc3819bb2b84050c38f89d990806da",
+        "archived_source_matches": true,
+        "model_operation": "317bf329740f4187a6e2f8fbbffb50c7"
+      },
+      {
+        "revision": 8,
+        "source_sha256": "9c17dea60d9ee32e1a381b5980a88649b593df19a3941381415b9d0247710ea9",
+        "archived_source_matches": true,
+        "model_operation": "664a3cc741354904bfb45765ba40a7fc"
+      },
+      {
+        "revision": 9,
+        "source_sha256": "b1a19d5964adcb6fb3281e2d67ddfa4dfef24ca6a8408e4b476c2ee9fdf53ac4",
+        "archived_source_matches": true,
+        "model_operation": "c5e109655b564705971bdff5c7fcd038"
+      },
+      {
+        "revision": 10,
+        "source_sha256": "1e1f1ed3a7609b705476d379bd6b1de6f9f91ba110ab1985c05e2924ef04828d",
+        "archived_source_matches": true,
+        "model_operation": "5578c072108246be9567617ecc55c107"
+      }
+    ]
+  },
+  {
+    "group": "learned",
+    "case": "1-all2_plate-6",
+    "level": "L3",
+    "first_operation": "llm.chat",
+    "task": "put the carrot and the spoon on the plate",
+    "acb_id": "605ddd39a6724edda0b6d15444205cc6",
+    "status": "WAITING_HUMAN",
+    "revisions": 1,
+    "matched": 1,
+    "close_started": false,
+    "last_submitted": "llm.chat",
+    "last_state": "succeeded",
+    "last_reason": "",
+    "official_task": "0/1",
+    "official_subgoals": "0/2",
+    "policy_provenance": [
+      {
+        "revision": 1,
+        "source_sha256": "c7c2a497f4aab1ecd006d9d93a011b466753eac9b895e334f66f3acaf90b88c6",
+        "archived_source_matches": true,
+        "model_operation": "d057215c98ae402791b02243415004a9"
+      }
+    ]
+  },
+  {
+    "group": "learned",
+    "case": "1-all2_towel-12",
+    "level": "L3",
+    "first_operation": "llm.chat",
+    "task": "put the carrot and the spoon on the blue towel",
+    "acb_id": "8f59d22523704356991ba2763b58127c",
+    "status": "FAILED",
+    "revisions": 10,
+    "matched": 10,
+    "close_started": true,
+    "last_submitted": "llm.chat",
+    "last_state": "succeeded",
+    "last_reason": "",
+    "official_task": "0/1",
+    "official_subgoals": "1/2",
+    "policy_provenance": [
+      {
+        "revision": 1,
+        "source_sha256": "9fc3452947a84e52443038f0798a8fc97f0558d92826248c20522158f17f8f8f",
+        "archived_source_matches": true,
+        "model_operation": "37a4a582b6f34deb91d3de9257891621"
+      },
+      {
+        "revision": 2,
+        "source_sha256": "fa8ff9dfa5af4840d8b42c1322ccbc47fd966c0a61ec304a2c4d5d723fa1fe56",
+        "archived_source_matches": true,
+        "model_operation": "852de346b96a4eab8b8900368729b2cb"
+      },
+      {
+        "revision": 3,
+        "source_sha256": "c4b75e45034b2b7785741d29362f4027e43c5f75aecd0f4f13a43fb2186be335",
+        "archived_source_matches": true,
+        "model_operation": "05604ae46632452eadabbdcb3686b798"
+      },
+      {
+        "revision": 4,
+        "source_sha256": "847ff75f8d7b136b715468dcbdd954fc30d2fe027bfa4d997f26db3671ee6297",
+        "archived_source_matches": true,
+        "model_operation": "9d4cbd2079f84328b8f93bd6c2a8ee92"
+      },
+      {
+        "revision": 5,
+        "source_sha256": "5920b0ff2a51cb3f91c0a139ac3849ccd6505a555bf1cda44ae7089a1f707d7a",
+        "archived_source_matches": true,
+        "model_operation": "c902a3d206a34e87a15bba6a2b0a3d3e"
+      },
+      {
+        "revision": 6,
+        "source_sha256": "f9e9f8226b7d2341715a90e1ba608cd0a813ab64f54d673a427608502d1610a4",
+        "archived_source_matches": true,
+        "model_operation": "a9a68f3b98f44508946fc6359c824343"
+      },
+      {
+        "revision": 7,
+        "source_sha256": "b1ef6bb37367128dab4782e5243dd327b2c2870817f64ff7465282f59d50113e",
+        "archived_source_matches": true,
+        "model_operation": "a94b383a8079435d8759e9587a5ed58f"
+      },
+      {
+        "revision": 8,
+        "source_sha256": "8bad8196b3eb14bc9b46461d71bfb3a69b1a859d5b1a917707637aef6ea75280",
+        "archived_source_matches": true,
+        "model_operation": "275d89a6a58b423cb27382da01ee9b5f"
+      },
+      {
+        "revision": 9,
+        "source_sha256": "821616239475c8fed8804abd106c6de8ca864400f12fce7f12fccd11d524d567",
+        "archived_source_matches": true,
+        "model_operation": "59d70a4aa13043b18501eb0c8823bf97"
+      },
+      {
+        "revision": 10,
+        "source_sha256": "0b6718616faa485475acd06ead20208c20358521cd16ce0596454d96cc4172dc",
+        "archived_source_matches": true,
+        "model_operation": "f2226019586243b8a2ddbacdb4e5e458"
+      }
+    ]
+  },
+  {
+    "group": "learned",
+    "case": "1-split3-16",
+    "level": "L3",
+    "first_operation": "llm.chat",
+    "task": "put the carrot and the spoon on the plate and put the eggplant on the blue towel",
+    "acb_id": "99a3e01f4c0e4d289e3cbe2e3d078e9b",
+    "status": "WAITING_HUMAN",
+    "revisions": 11,
+    "matched": 11,
+    "close_started": true,
+    "last_submitted": "llm.chat",
+    "last_state": "succeeded",
+    "last_reason": "",
+    "official_task": "0/1",
+    "official_subgoals": "2/3",
+    "policy_provenance": [
+      {
+        "revision": 1,
+        "source_sha256": "26ba36a8faeccd3e65e09921a7621756aee1f3c77c49e9cf14716762d7423b29",
+        "archived_source_matches": true,
+        "model_operation": "3a1fc30dd7f24c77a89df9a6ba7e9f69"
+      },
+      {
+        "revision": 2,
+        "source_sha256": "343d7d5cbd1c729d8758658a3f634cc1888c1d78ca0d41fc1933d8406f2efa26",
+        "archived_source_matches": true,
+        "model_operation": "9e65aa7ed3f74b91b67983b4c7a7e34b"
+      },
+      {
+        "revision": 3,
+        "source_sha256": "f739cb30b4efd62a4ecd99fac9ce665d59c369f763cfbf0770f13b17e24f0a86",
+        "archived_source_matches": true,
+        "model_operation": "18851161104b49aab06316202ace5278"
+      },
+      {
+        "revision": 4,
+        "source_sha256": "4a96119e6b6240ae6d53b8bf34b190c4167e47764cf3ec484355bfbc74336234",
+        "archived_source_matches": true,
+        "model_operation": "7e18c5e3e3be4be79639390aba0a648e"
+      },
+      {
+        "revision": 5,
+        "source_sha256": "3e16256bb4cef48ae2f97a502b1c4e1f2c69ea41666dcad812ff58b3ddfcebef",
+        "archived_source_matches": true,
+        "model_operation": "5839f83aba044d058c55d56380dd8d63"
+      },
+      {
+        "revision": 6,
+        "source_sha256": "676ede6f6851e3ed7ac4c452fc9d340b432e80db0592458dfbeeb2204a4f9a10",
+        "archived_source_matches": true,
+        "model_operation": "20739aaac2924b3c99baed2ce6840b18"
+      },
+      {
+        "revision": 7,
+        "source_sha256": "b23682d6827ce4205bc9563817952adbde81a36f920ae4a2694c7cc3a9de1cd1",
+        "archived_source_matches": true,
+        "model_operation": "cc3fd9937a084b7f90051afab7907c40"
+      },
+      {
+        "revision": 8,
+        "source_sha256": "4a51cb0a1711438d82bf6d0083be905ce24252e474d6d5842ba4a27179dfdbc2",
+        "archived_source_matches": true,
+        "model_operation": "f589fc2de2a6452d9932a28b7bc0e2a1"
+      },
+      {
+        "revision": 9,
+        "source_sha256": "5177674ffcb6f672adcaf7605f8edb7b23b67ae694cc60bc92026ab7621f7815",
+        "archived_source_matches": true,
+        "model_operation": "55bc614a988b400d80ed30fd807a6d9a"
+      },
+      {
+        "revision": 10,
+        "source_sha256": "c51db1b020079b19f0be6efcb1aa81cd352e2f89733b1b2058fcf12399010c31",
+        "archived_source_matches": true,
+        "model_operation": "8b009f3f235c4704a8ec15db277d6f45"
+      },
+      {
+        "revision": 11,
+        "source_sha256": "19e01e45082c0d5ef10db083a9c69c47a0bc0eb8acead3fa86e587f2175b7662",
+        "archived_source_matches": true,
+        "model_operation": "b241c92ec7af41bda65927863207a110"
+      }
+    ]
+  },
+  {
+    "group": "learned",
+    "case": "2-all2_plate-6",
+    "level": "L3",
+    "first_operation": "llm.chat",
+    "task": "put the carrot and the spoon on the plate",
+    "acb_id": "8fbc4bc2db274f9fa9b108f17b4e954a",
+    "status": "WAITING_HUMAN",
+    "revisions": 5,
+    "matched": 5,
+    "close_started": false,
+    "last_submitted": "llm.chat",
+    "last_state": "succeeded",
+    "last_reason": "",
+    "official_task": "0/1",
+    "official_subgoals": "1/2",
+    "policy_provenance": [
+      {
+        "revision": 1,
+        "source_sha256": "653a7a959b654c2c9eeea9f73d6fce67da2d8b26022a99d90afff091f5bdf3c4",
+        "archived_source_matches": true,
+        "model_operation": "f30a9de6d8f34fd4abcd2c527cb0c6b9"
+      },
+      {
+        "revision": 2,
+        "source_sha256": "f37b26bc6db5ad512adcd807ab872e0a7969150375ae268500d7fc1d327c7140",
+        "archived_source_matches": true,
+        "model_operation": "ddafdd0af0aa4a159361ca78304b6220"
+      },
+      {
+        "revision": 3,
+        "source_sha256": "bad32bbd3e1321314753268370fedb170a8081f681ec4e5b47c9fbe12c03cb5d",
+        "archived_source_matches": true,
+        "model_operation": "997b4d95411244a48156ebcd74c955cd"
+      },
+      {
+        "revision": 4,
+        "source_sha256": "31945ace44af639a73b5e17a4a5b76b1b4cd2ccedea43d98b830f6ed46a7581d",
+        "archived_source_matches": true,
+        "model_operation": "d72955112f9a41378f3ee3a92977c4ea"
+      },
+      {
+        "revision": 5,
+        "source_sha256": "514b294082d63eef0641e6e951c9d1cf84180bba5cc4ef47167debbd956ce18c",
+        "archived_source_matches": true,
+        "model_operation": "0462f2f517bd4604b7907d23f5eea696"
+      }
+    ]
+  },
+  {
+    "group": "learned",
+    "case": "2-all2_towel-12",
+    "level": "L3",
+    "first_operation": "llm.chat",
+    "task": "put the carrot and the spoon on the blue towel",
+    "acb_id": "11cc4a5c87ba476895835108adc58fa2",
+    "status": "FAILED",
+    "revisions": 17,
+    "matched": 17,
+    "close_started": true,
+    "last_submitted": "skill.load",
+    "last_state": "succeeded",
+    "last_reason": "",
+    "official_task": "0/1",
+    "official_subgoals": "0/2",
+    "policy_provenance": [
+      {
+        "revision": 1,
+        "source_sha256": "e1489f563c0491e990d3bc564fc156adcb8887efee9801b0f9c7790d9612d687",
+        "archived_source_matches": true,
+        "model_operation": "ffc66df4ce9d40bc8ec25b8ca6619a2f"
+      },
+      {
+        "revision": 2,
+        "source_sha256": "64802370cf45828336d4b27a88c3e65ad51fb4183c40f9783a090f9757b8c145",
+        "archived_source_matches": true,
+        "model_operation": "028b456e88314dc396e0046aad1d5997"
+      },
+      {
+        "revision": 3,
+        "source_sha256": "6cbb1585b66008f7ddda7f64f78bc8b3a96cf2d322eb7ab4970cdb177d070b48",
+        "archived_source_matches": true,
+        "model_operation": "156a42bdda254afdb38c94382de6ba8d"
+      },
+      {
+        "revision": 4,
+        "source_sha256": "162f6909d65a05db6eb07f4794845b09f285d2bb9515ca7cf083e5b93f83ca37",
+        "archived_source_matches": true,
+        "model_operation": "6e2dd67a5df6435bb0827e2ab1088e65"
+      },
+      {
+        "revision": 5,
+        "source_sha256": "ce1881bf3cdf7c7390c4f1bfe4275316ec0da9ab2c7903aae2d61139e6cf235e",
+        "archived_source_matches": true,
+        "model_operation": "ae99b969d284494b9131a2a0e834a6c2"
+      },
+      {
+        "revision": 6,
+        "source_sha256": "9bd40e4f95aa15caa1a9e2a477c57852facd3679e10a158a111c7a9dfa78b6ec",
+        "archived_source_matches": true,
+        "model_operation": "a98ca278b85045bfbaea360106058307"
+      },
+      {
+        "revision": 7,
+        "source_sha256": "dbf7d0956438304f5c38e5891566b4dab7f1b6d09e2834c63e4259d6c38d0119",
+        "archived_source_matches": true,
+        "model_operation": "745fa90051fb47e9b00298700f90f2ed"
+      },
+      {
+        "revision": 8,
+        "source_sha256": "28cb6da4e63f9e01ac274b728f03b6c691023515c194c3930ec3d6b5d8ca70df",
+        "archived_source_matches": true,
+        "model_operation": "b5b9fa7516cd460b9de3c0cfbfb1813a"
+      },
+      {
+        "revision": 9,
+        "source_sha256": "87ed0648cf635e8387d5cb478142bd39dbd0e380f0db05a1c145d299d699fdbf",
+        "archived_source_matches": true,
+        "model_operation": "7f1aa6cb9c4f4f4db420a873abd2dc06"
+      },
+      {
+        "revision": 10,
+        "source_sha256": "f838a1f296e5f4777d80253b36a750d83f028455152d6b308d6597c3e2f98a03",
+        "archived_source_matches": true,
+        "model_operation": "ed32b0499f6e4bf6bb82d0b25a777039"
+      },
+      {
+        "revision": 11,
+        "source_sha256": "a8cd919788b130423d970824c982291cf30018bcca3cb7fa51449b7bf63bed88",
+        "archived_source_matches": true,
+        "model_operation": "95ed41540db74f599174100351cd1a0a"
+      },
+      {
+        "revision": 12,
+        "source_sha256": "da6e340f0b58e2b338245c7f7c26d4bef78ff204fc19daadb289046a40d28e23",
+        "archived_source_matches": true,
+        "model_operation": "ba09b1aba075491fb386077d91295899"
+      },
+      {
+        "revision": 13,
+        "source_sha256": "f14c794b07f6685cc584274e3477f40f030d31f1544466633c430c939616a666",
+        "archived_source_matches": true,
+        "model_operation": "74c959cfaa0b407c8c9cd010e7b8efc2"
+      },
+      {
+        "revision": 14,
+        "source_sha256": "9f6e5e54b088876d51829c2f4d5633d02da7a050a7ba7d82e085254f495c0bb7",
+        "archived_source_matches": true,
+        "model_operation": "0430b0adcba94db1901b2825e688f212"
+      },
+      {
+        "revision": 15,
+        "source_sha256": "e062aca6b8aa91907efa5beb19dcaeedbae49c268c2daf9035657e0d8ff0cc00",
+        "archived_source_matches": true,
+        "model_operation": "a444721deac84eafad235a7db049de61"
+      },
+      {
+        "revision": 16,
+        "source_sha256": "a8e91991fcc964d2fa3531cc02d8c3194dc34118ad235c7db6ffa81ee75b379d",
+        "archived_source_matches": true,
+        "model_operation": "220e77644b714512934a03e0c702f36f"
+      },
+      {
+        "revision": 17,
+        "source_sha256": "20d8d3ba68e94eb8b02d94443bc6ade6fe1f1072d48ff66b35cf7bb4e77ad8ef",
+        "archived_source_matches": true,
+        "model_operation": "8f4af7608b594816ad75200b5f6507c0"
+      }
+    ]
+  },
+  {
+    "group": "learned",
+    "case": "2-split3-16",
+    "level": "L3",
+    "first_operation": "llm.chat",
+    "task": "put the carrot and the spoon on the plate and put the eggplant on the blue towel",
+    "acb_id": "3f2bac29522f45b8b2521ff2749dcd48",
+    "status": "FAILED",
+    "revisions": 19,
+    "matched": 19,
+    "close_started": true,
+    "last_submitted": "llm.chat",
+    "last_state": "succeeded",
+    "last_reason": "",
+    "official_task": "0/1",
+    "official_subgoals": "1/3",
+    "policy_provenance": [
+      {
+        "revision": 1,
+        "source_sha256": "eb70b5cdad671f738289af968dc94c668e0df80148fc9ee7ba53f9bda3ffd75c",
+        "archived_source_matches": true,
+        "model_operation": "73270de8ceca47a0847173aad854cbe4"
+      },
+      {
+        "revision": 2,
+        "source_sha256": "eaf23d8f85f6d53a4c3be093bc908a476b0268b342113efe8fc44384b9d0bb79",
+        "archived_source_matches": true,
+        "model_operation": "ccc87cbdba644ac3a30ef6298e2583d6"
+      },
+      {
+        "revision": 3,
+        "source_sha256": "584fc0f058ef6f0856598359739971a0f62ec7f7487a46f47866815c3505cee6",
+        "archived_source_matches": true,
+        "model_operation": "a5b62679ef28460c8ca60681650168aa"
+      },
+      {
+        "revision": 4,
+        "source_sha256": "5fd3ece3955f7453f6723d80771bc13b6e25a81144e42e00f224110d290055af",
+        "archived_source_matches": true,
+        "model_operation": "3eda98dea7644c3da42e09d7c1117c9b"
+      },
+      {
+        "revision": 5,
+        "source_sha256": "ba6093eea0e9147fe84370670eae3eff43ca8904f280fdffb78d5a71b812f783",
+        "archived_source_matches": true,
+        "model_operation": "432a6a5e46c74e1296c53e5c7586e613"
+      },
+      {
+        "revision": 6,
+        "source_sha256": "c384f9ae5065229218c8b0368005f53c74ddf4a8e31f87d3f89f25077dbacf95",
+        "archived_source_matches": true,
+        "model_operation": "aed655e51e16484f8cecd927832cd6c9"
+      },
+      {
+        "revision": 7,
+        "source_sha256": "b534a8ef17fc8209a7b20427c16b630f64c47a7c4abb8b6db2a0dc908ab44057",
+        "archived_source_matches": true,
+        "model_operation": "3931baf48a354951be5a4256931047b7"
+      },
+      {
+        "revision": 8,
+        "source_sha256": "5e7a606011d64fefd736f2d5a69bfdaa15dbdd82160de20f301374b2ba77a2b5",
+        "archived_source_matches": true,
+        "model_operation": "2ffb81024ea24d3eaa7c8ebbc431a599"
+      },
+      {
+        "revision": 9,
+        "source_sha256": "67dd193a32d1a4c625010149aab2f0f2b9c7b073c4fbf892e2ae5f0d7de3a636",
+        "archived_source_matches": true,
+        "model_operation": "6b98ec0ed64945ebb77594016300a7f9"
+      },
+      {
+        "revision": 10,
+        "source_sha256": "d57c1c56913bad379ed1ff7dd8ad7baa82056c35f514038fb54d40c67b54b995",
+        "archived_source_matches": true,
+        "model_operation": "ee0c122ee7e442e0a2bdefbd0959933b"
+      },
+      {
+        "revision": 11,
+        "source_sha256": "c4a0ca222103cfe75ee364ccfca7774a794108cf78b0725b0b4c24877a783e8a",
+        "archived_source_matches": true,
+        "model_operation": "7bd01710c3ea4246800613e6e53a0735"
+      },
+      {
+        "revision": 12,
+        "source_sha256": "6b134b602b25e03bce2c97a4081c8e0ae6b4d407bd0c954fc333bfcd487a417c",
+        "archived_source_matches": true,
+        "model_operation": "878b55b56b1541c4a1c8e41a5f990426"
+      },
+      {
+        "revision": 13,
+        "source_sha256": "5e0ed0fdbe7f6eec6559ab2e02ed82ed296331cf7d02d0f3dd3954ef163bef9b",
+        "archived_source_matches": true,
+        "model_operation": "432601665a5340718c2bdc0923727fc3"
+      },
+      {
+        "revision": 14,
+        "source_sha256": "58e770cf55e44e444b5cfd78806ff82afa924ab30f11fc17119e32bb61b173b0",
+        "archived_source_matches": true,
+        "model_operation": "92201cdb33f94f03bc8a16b5a559badd"
+      },
+      {
+        "revision": 15,
+        "source_sha256": "e7d9e4e16685e3d6ed27f211b922fcc023978c32a3699ce646e63addb90d7adf",
+        "archived_source_matches": true,
+        "model_operation": "027d3cdf6b024bfa834f07cd371bb918"
+      },
+      {
+        "revision": 16,
+        "source_sha256": "2ecff597ac16e2777821a9ffece1eeefa7c475f80d212a4388d56c0e6698c8ac",
+        "archived_source_matches": true,
+        "model_operation": "dd8830d669ca44639180429bb431d719"
+      },
+      {
+        "revision": 17,
+        "source_sha256": "ac5dc6a80c63cba03d9ff68274b649c5176995b0db67c679543ad8c6554177c5",
+        "archived_source_matches": true,
+        "model_operation": "f0a60de3b8dd41669d55f7a599b427d1"
+      },
+      {
+        "revision": 18,
+        "source_sha256": "c6124f70c51543e07842cd61a621f727b692c3640c209a3eeeb39298647b7616",
+        "archived_source_matches": true,
+        "model_operation": "46409b8667564885b82a2c88fe12f6fa"
+      },
+      {
+        "revision": 19,
+        "source_sha256": "b11a0bc78ca10c48372783031f42dc24794793ee9d398ce9293b12307fdbfd63",
+        "archived_source_matches": true,
+        "model_operation": "2f99cab4730f40c981986573a5a85e01"
+      }
+    ]
+  },
+  {
+    "group": "pad",
+    "case": "D-spoon-1",
+    "level": "L2",
+    "first_operation": "robot.snapshot",
+    "task": "Controlled pick and place spoon",
+    "acb_id": "c626ad32bd4c4f1880713caa357ef79e",
+    "status": "QUEUED",
+    "revisions": 2,
+    "matched": 0,
+    "close_started": false,
+    "last_submitted": "robot.set_gripper",
+    "last_state": "failed",
+    "last_reason": "",
+    "official_task": "0/1",
+    "official_subgoals": "0/2",
+    "policy_provenance": [
+      {
+        "revision": 1,
+        "source_sha256": "a828ccf9e9c7106a736a163ae1b485e3b393d68148bc937a86925fe5fea5f7ad",
+        "archived_source_matches": true,
+        "model_operation": null
+      },
+      {
+        "revision": 2,
+        "source_sha256": "f099e7da8db8f2036e12a1e9c9558560863cdab234604a1c5e828beedfa4c0bd",
+        "archived_source_matches": true,
+        "model_operation": null
+      }
+    ]
+  },
+  {
+    "group": "pad",
+    "case": "E-spoon-2",
+    "level": "L2",
+    "first_operation": "robot.snapshot",
+    "task": "Controlled pick and place spoon",
+    "acb_id": "72909067bad14347b2e008c4638541d4",
+    "status": "QUEUED",
+    "revisions": 2,
+    "matched": 0,
+    "close_started": true,
+    "last_submitted": "perception.locate",
+    "last_state": "succeeded",
+    "last_reason": "sam3_no_semantic_mask_at_requested_region",
+    "official_task": "0/1",
+    "official_subgoals": "0/2",
+    "policy_provenance": [
+      {
+        "revision": 1,
+        "source_sha256": "a828ccf9e9c7106a736a163ae1b485e3b393d68148bc937a86925fe5fea5f7ad",
+        "archived_source_matches": true,
+        "model_operation": null
+      },
+      {
+        "revision": 2,
+        "source_sha256": "7fada4dfb5bc5cf63e65d9c0f8b7bbb9bf16fa12e8cb149c8c668c0e4a78cb7d",
+        "archived_source_matches": true,
+        "model_operation": null
+      }
+    ]
+  },
+  {
+    "group": "post_geometry",
+    "case": "1-all2_plate-17",
+    "level": "L3",
+    "first_operation": "llm.chat",
+    "task": "put the carrot and the spoon on the plate",
+    "acb_id": "a3d53280c2f74195a516d5411583eb35",
+    "status": "WAITING_HUMAN",
+    "revisions": 6,
+    "matched": 6,
+    "close_started": true,
+    "last_submitted": "llm.chat",
+    "last_state": "succeeded",
+    "last_reason": "",
+    "official_task": "1/1",
+    "official_subgoals": "2/2",
+    "policy_provenance": [
+      {
+        "revision": 1,
+        "source_sha256": "1e3c165f5f4da0e52b7e64b5aeb23777219f88b977dabed2c53fccb4e91f6e81",
+        "archived_source_matches": true,
+        "model_operation": "45286ff0c85f42d389ac06562873c4dc"
+      },
+      {
+        "revision": 2,
+        "source_sha256": "926d84f437a4f4c0350e2d9dada431a645025bb0c3cde6fbd9cfd1384d5a2a4f",
+        "archived_source_matches": true,
+        "model_operation": "423c6347e45a457582bbb47df99fde59"
+      },
+      {
+        "revision": 3,
+        "source_sha256": "a95240e67b60232413f464238629a20c36c4ae731c56fd7349df743e5ac6e2a1",
+        "archived_source_matches": true,
+        "model_operation": "1787c2fe6db34f558403a24d8ec29e00"
+      },
+      {
+        "revision": 4,
+        "source_sha256": "5ffe7aa3686106cdaf37fd35d82746bb07b614911b73d9d5de721c1fd2928968",
+        "archived_source_matches": true,
+        "model_operation": "8ff7dd52faa04b3ea540a2209a4be236"
+      },
+      {
+        "revision": 5,
+        "source_sha256": "d4731c43bbb0e1120ee462c3b4f3883ab9f650fbd540de92a8fb94c4d202216b",
+        "archived_source_matches": true,
+        "model_operation": "4bef23594a6e4ba9859a7c3dae33f02b"
+      },
+      {
+        "revision": 6,
+        "source_sha256": "9b489bb0c26073a4cc6c28044ad2e9ea5e26b9932b03293317b7b6e5d7d04b67",
+        "archived_source_matches": true,
+        "model_operation": "21417758fd5242d9a29deee8a2743e55"
+      }
+    ]
+  },
+  {
+    "group": "post_learned",
+    "case": "1-all2_plate-17",
+    "level": "L3",
+    "first_operation": "llm.chat",
+    "task": "put the carrot and the spoon on the plate",
+    "acb_id": "3cb34665052147708670ef3732cc5012",
+    "status": "WAITING_HUMAN",
+    "revisions": 11,
+    "matched": 11,
+    "close_started": true,
+    "last_submitted": "llm.chat",
+    "last_state": "succeeded",
+    "last_reason": "",
+    "official_task": "0/1",
+    "official_subgoals": "1/2",
+    "policy_provenance": [
+      {
+        "revision": 1,
+        "source_sha256": "d0c79a488ce7f2fba44aefb0400893a6a248f24b5e129498f9298826206fda90",
+        "archived_source_matches": true,
+        "model_operation": "edab98b430bf4ad19cd1e6f742c06604"
+      },
+      {
+        "revision": 2,
+        "source_sha256": "e059728c8e6d58b9d8840ed88a555ba5d96305463cddac306e765c6399275ec5",
+        "archived_source_matches": true,
+        "model_operation": "7a503adbcb9c429a8166d1f72497e366"
+      },
+      {
+        "revision": 3,
+        "source_sha256": "a11bce176da90832375292df157a89e4fe8f8ed2364cbe529c6978c142f99aa6",
+        "archived_source_matches": true,
+        "model_operation": "973fe58ad0504df3aed98f17fc467bdb"
+      },
+      {
+        "revision": 4,
+        "source_sha256": "7e9df42ea911c1d865280342aec25dbc4d6c5804fe0752508821dd354d30f8f1",
+        "archived_source_matches": true,
+        "model_operation": "f0063e1b5eb04309a1a009a5bf02f268"
+      },
+      {
+        "revision": 5,
+        "source_sha256": "3e91217c76cc41ab97453c3aa03e5a7d756ff2ec1a598d54a8eba8f6020527c2",
+        "archived_source_matches": true,
+        "model_operation": "9e3a0357dba24633b240603ad1d64548"
+      },
+      {
+        "revision": 6,
+        "source_sha256": "897210b0e95ec7c61cdc1719c0ad917b19c562b9c69ae3944fb01d9e752b51be",
+        "archived_source_matches": true,
+        "model_operation": "d06ccbc223564cf396c79fcf1c6d4512"
+      },
+      {
+        "revision": 7,
+        "source_sha256": "86b4d2f990ccc85c4c44a6a5792b36c2474633e106fa1469b34344e0ea9f6b77",
+        "archived_source_matches": true,
+        "model_operation": "84a4c6347b5040c89b35ff761b24e471"
+      },
+      {
+        "revision": 8,
+        "source_sha256": "10916584166d798d6c73c576c4c0a8c8a936a654fe455f2726b2bdae274c9b1d",
+        "archived_source_matches": true,
+        "model_operation": "67c41b3f55fa40aeb574c8f1e672bc8c"
+      },
+      {
+        "revision": 9,
+        "source_sha256": "feadb5057d5de702fe4e3ead2ef93411caf0091efd33c0ac0996a969e7b1380c",
+        "archived_source_matches": true,
+        "model_operation": "e015e5cf60bf4c1aa33c84206d8fe672"
+      },
+      {
+        "revision": 10,
+        "source_sha256": "551307c869617837baf67dec3e646d7ceb82387b260863ed75acae3857a51020",
+        "archived_source_matches": true,
+        "model_operation": "a451294a21dc44c282342dd8ddb9b194"
+      },
+      {
+        "revision": 11,
+        "source_sha256": "4fb91e73c6aa47329a39adb19b23907e2d733a890ffa29ebd3786088df3263ec",
+        "archived_source_matches": true,
+        "model_operation": "9eb2a1aa174d4632a24427769ced141a"
+      }
+    ]
+  },
+  {
+    "group": "probe",
+    "case": "D-spoon-1",
+    "level": "L2",
+    "first_operation": "robot.snapshot",
+    "task": "Controlled pick and place spoon",
+    "acb_id": "c65ed2e1721842b6852586e7fd8eb9b8",
+    "status": "QUEUED",
+    "revisions": 1,
+    "matched": 0,
+    "close_started": false,
+    "last_submitted": "perception.locate",
+    "last_state": "timed_out",
+    "last_reason": "",
+    "official_task": "0/1",
+    "official_subgoals": "0/2",
+    "policy_provenance": [
+      {
+        "revision": 1,
+        "source_sha256": "a828ccf9e9c7106a736a163ae1b485e3b393d68148bc937a86925fe5fea5f7ad",
+        "archived_source_matches": true,
+        "model_operation": null
+      }
+    ]
+  },
+  {
+    "group": "probe",
+    "case": "E-spoon-2",
+    "level": "L2",
+    "first_operation": "robot.snapshot",
+    "task": "Controlled pick and place spoon",
+    "acb_id": "811ff4c58f2c4aab88953d20cb651737",
+    "status": "QUEUED",
+    "revisions": 2,
+    "matched": 0,
+    "close_started": true,
+    "last_submitted": "perception.locate",
+    "last_state": "succeeded",
+    "last_reason": "sam3_no_semantic_mask_at_requested_region",
+    "official_task": "0/1",
+    "official_subgoals": "0/2",
+    "policy_provenance": [
+      {
+        "revision": 1,
+        "source_sha256": "a828ccf9e9c7106a736a163ae1b485e3b393d68148bc937a86925fe5fea5f7ad",
+        "archived_source_matches": true,
+        "model_operation": null
+      },
+      {
+        "revision": 2,
+        "source_sha256": "d71f6f5132f772223dc2e20716126c75a21e19a1fa956bede1046531b0d49c2b",
+        "archived_source_matches": true,
+        "model_operation": null
+      }
+    ]
+  },
+  {
+    "group": "Ultron-持物验证等待结果",
+    "case": "布局4-勺子重试复测",
+    "level": "L2",
+    "first_operation": "robot.snapshot",
+    "task": "Controlled pick and place spoon",
+    "acb_id": "8f2488c2c2b649679ded71d23fa9b750",
+    "status": "QUEUED",
+    "revisions": 2,
+    "matched": 0,
+    "close_started": true,
+    "last_submitted": "perception.locate",
+    "last_state": "succeeded",
+    "last_reason": "scene_changed_since_observation",
+    "official_task": "0/1",
+    "official_subgoals": "0/2",
+    "policy_provenance": [
+      {
+        "revision": 1,
+        "source_sha256": "a828ccf9e9c7106a736a163ae1b485e3b393d68148bc937a86925fe5fea5f7ad",
+        "archived_source_matches": true,
+        "model_operation": null
+      },
+      {
+        "revision": 2,
+        "source_sha256": "9474074cf5ebf1cc8d4de986c6dd4b7d0828c484725929cc3a3692f27a6f31a9",
+        "archived_source_matches": true,
+        "model_operation": null
+      }
+    ]
+  },
+  {
+    "group": "Ultron-评测分层-163605",
+    "case": "L3-layout4",
+    "level": "L3",
+    "first_operation": "llm.chat",
+    "task": "put the carrot and the spoon on the plate",
+    "acb_id": "9f17beffa37a4fdc86a61f4f6491d59f",
+    "status": "WAITING_HUMAN",
+    "revisions": 9,
+    "matched": 9,
+    "close_started": true,
+    "last_submitted": "llm.chat",
+    "last_state": "succeeded",
+    "last_reason": "",
+    "official_task": "0/1",
+    "official_subgoals": "1/2",
+    "policy_provenance": [
+      {
+        "revision": 1,
+        "source_sha256": "c63ac07dc28ef33c8291ffa8e815b58c47d7fa3da49fca1411f9b435f1e80fba",
+        "archived_source_matches": true,
+        "model_operation": "afa9e6462ed14d889d66199d3575397b"
+      },
+      {
+        "revision": 2,
+        "source_sha256": "de9ce1259ff3af07ff448bc0a475cf4148ec5cca8d3a3ec848f152fb10422de6",
+        "archived_source_matches": true,
+        "model_operation": "29d0028db23240e28b31f6b4fe455278"
+      },
+      {
+        "revision": 3,
+        "source_sha256": "4506ccc2880866217be750a472e7cdb6b9470e7d7c86730bee5a12c3ae736713",
+        "archived_source_matches": true,
+        "model_operation": "d9ab43a68932457fae63fa11da8a4f51"
+      },
+      {
+        "revision": 4,
+        "source_sha256": "3a840d616f8ed247836bc63ee8fb89d168b9e72df369459d31572dc15a7f0992",
+        "archived_source_matches": true,
+        "model_operation": "1c1963c318304c62ba525083c0d4e123"
+      },
+      {
+        "revision": 5,
+        "source_sha256": "2c59bd663e152896e454d47f0d1f0419cc96b15add3b61664db4075ebd77295c",
+        "archived_source_matches": true,
+        "model_operation": "24dd1a0fbe124fc08160acc213f048f1"
+      },
+      {
+        "revision": 6,
+        "source_sha256": "c246abda34120b1480d3dbd1d8f2df216a59e050e8e5854c8715e952d422ae2c",
+        "archived_source_matches": true,
+        "model_operation": "e3d6cd6ec251471a98e1c1715b2da4b7"
+      },
+      {
+        "revision": 7,
+        "source_sha256": "fee3285fd26f2db6612fefa566adb1733360fa0cddb61acf25aa8fd063663493",
+        "archived_source_matches": true,
+        "model_operation": "be7b3cfe381e40ee956590642a870e7c"
+      },
+      {
+        "revision": 8,
+        "source_sha256": "04278ebcdc942e7da69ba80c56af2ab95306a1591c0518ef763a3538399fba3d",
+        "archived_source_matches": true,
+        "model_operation": "04edbb3b5e68462e8e62c2d32beba3a9"
+      },
+      {
+        "revision": 9,
+        "source_sha256": "a0081afbdb45b6c591e02655c46c9ee87244613a177087d74243b8441f0d6680",
+        "archived_source_matches": true,
+        "model_operation": "1eea6740811c42538cd550576925e5f7"
+      }
+    ]
+  }
+]

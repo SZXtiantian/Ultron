@@ -1,0 +1,807 @@
+{
+  "cases_scanned": 41,
+  "queries": [
+    {
+      "episode": "ablation/A-carrot-1",
+      "query": "0c009612733f43618a712c91d6309ce6",
+      "observed_relation": "UNKNOWN",
+      "reason": "object_track_unresolved",
+      "target": "carrot",
+      "source_frame": "4cca647aa1e6430c944781f77f23efd2",
+      "current_frame": "8991b958480d4971a689a463fb70dedc",
+      "step": 59,
+      "rgb_sha256": "60ef4e50b33143ea1e57c0efe2f785d2a9cf72e556df5b2d55b4608562bf0b77",
+      "baseline": {
+        "status": "unresolved",
+        "reason": "object_track_unresolved"
+      },
+      "prior": {
+        "center": [
+          0.46365815389505965,
+          0.1493734083125547,
+          0.022921871683571664
+        ],
+        "evidence": [
+          "f21ba368ca4545bcb312e55d0fdfa1a1",
+          "3f4e1fd2505944beb872afa27ef3c50d",
+          "6527c9e230214d088bfb2d3c4b0e292d",
+          "aa97fba821eb4a08a378226db97b481d",
+          "05ab28559a724564ba903ef3692a92ef"
+        ]
+      },
+      "with_history": {
+        "status": "matched",
+        "pixel": [
+          301,
+          78
+        ],
+        "bounds": [
+          222,
+          52,
+          338,
+          147
+        ],
+        "match": {
+          "appearance_overlap": 0.7193515291507391,
+          "shape_agreement": [
+            0.5148964866792228,
+            0.5879569741577918
+          ],
+          "distance_m": 0.011999621260472267,
+          "flow_inliers": 0
+        }
+      },
+      "reversed_displacement": {
+        "status": "unresolved",
+        "reason": "object_track_unresolved"
+      },
+      "missing_depth": {
+        "status": "unresolved",
+        "reason": "object_track_unresolved"
+      },
+      "wrong_identity_blocked": true,
+      "without_hold_blocked": true,
+      "review_image": "0c009612733f43618a712c91d6309ce6.jpg"
+    },
+    {
+      "episode": "ablation/A-carrot-2",
+      "query": "ac9f545956fc4016815f512d7ea2cbba",
+      "observed_relation": "UNKNOWN",
+      "reason": "object_track_unresolved",
+      "target": "carrot",
+      "source_frame": "dbd3fbaa6d254e7d9865741f7cde3460",
+      "current_frame": "1bcf39357d2444de8e426789dd37faed",
+      "step": 59,
+      "rgb_sha256": "60ef4e50b33143ea1e57c0efe2f785d2a9cf72e556df5b2d55b4608562bf0b77",
+      "baseline": {
+        "status": "unresolved",
+        "reason": "object_track_unresolved"
+      },
+      "prior": {
+        "center": [
+          0.46365815389505965,
+          0.1493734083125547,
+          0.022921871683571664
+        ],
+        "evidence": [
+          "cf4662c6888e4d29a47776fedf9b124d",
+          "ba7611da95f74e858b0a8005aaed1c52",
+          "3b47ffcc0ce240b08a114bf6abc19d3f",
+          "961b8ad700554774945d181a3a8dae8a",
+          "f82b4db591e048df936281cfe37a9bdd"
+        ]
+      },
+      "with_history": {
+        "status": "matched",
+        "pixel": [
+          301,
+          78
+        ],
+        "bounds": [
+          222,
+          52,
+          338,
+          147
+        ],
+        "match": {
+          "appearance_overlap": 0.7193515291507391,
+          "shape_agreement": [
+            0.5148964866792228,
+            0.5879569741577918
+          ],
+          "distance_m": 0.011999621260472267,
+          "flow_inliers": 0
+        }
+      },
+      "reversed_displacement": {
+        "status": "unresolved",
+        "reason": "object_track_unresolved"
+      },
+      "missing_depth": {
+        "status": "unresolved",
+        "reason": "object_track_unresolved"
+      },
+      "wrong_identity_blocked": true,
+      "without_hold_blocked": true,
+      "review_image": "ac9f545956fc4016815f512d7ea2cbba.jpg"
+    },
+    {
+      "episode": "ablation/B-carrot-2",
+      "query": "47871cd20ce4482c98dfda595c8123b6",
+      "observed_relation": "UNKNOWN",
+      "reason": "object_track_unresolved",
+      "target": "carrot",
+      "source_frame": "f475c20922c64412813293a36ec2a35a",
+      "current_frame": "f32dce9f861645d3bdb08805a4dd8ed3",
+      "step": 66,
+      "rgb_sha256": "2beefbe51519bf6f0f0316f4a77e11d4f530acfced8583d277c877142e2100ae",
+      "baseline": {
+        "status": "unresolved",
+        "reason": "object_track_unresolved"
+      },
+      "prior": {
+        "center": [
+          0.41812787468322904,
+          0.1452119894490609,
+          0.023331091136444077
+        ],
+        "evidence": [
+          "7cdd8722e25247028d5c7bac85aedaa1",
+          "75952b593ff14b8c8c08c4bd925fd3e5",
+          "3b6d792725b04a6e98aed4aa64c0150e",
+          "d6dd1758ec0547ec97e93a454adc4f49",
+          "c18eaa114d394897912e74c60cc6a12a"
+        ]
+      },
+      "with_history": {
+        "status": "matched",
+        "pixel": [
+          239,
+          126
+        ],
+        "bounds": [
+          184,
+          68,
+          344,
+          186
+        ],
+        "match": {
+          "appearance_overlap": 0.7681111780207395,
+          "shape_agreement": [
+            0.387106262205094,
+            0.5498537898156576
+          ],
+          "distance_m": 0.01929430492401038,
+          "flow_inliers": 0
+        }
+      },
+      "reversed_displacement": {
+        "status": "unresolved",
+        "reason": "object_track_unresolved"
+      },
+      "missing_depth": {
+        "status": "unresolved",
+        "reason": "object_track_unresolved"
+      },
+      "wrong_identity_blocked": true,
+      "without_hold_blocked": true,
+      "review_image": "47871cd20ce4482c98dfda595c8123b6.jpg"
+    },
+    {
+      "episode": "ablation/C-carrot-2",
+      "query": "12a0d6306a374a8bb8f3cd15b3a8365d",
+      "observed_relation": "UNKNOWN",
+      "reason": "object_track_unresolved",
+      "target": "carrot",
+      "source_frame": "f892bbcc5df8421e94b743d94a3cc18a",
+      "current_frame": "9bc323f65cd5438f9a63fd13fca5fed8",
+      "step": 82,
+      "rgb_sha256": "0c3fe3c9fad0960d7c068e88f66399f5d64a7588a085d1bbd05a6e6ecd1555b8",
+      "baseline": {
+        "status": "unresolved",
+        "reason": "object_track_unresolved"
+      },
+      "prior": {
+        "center": [
+          0.4180102642343756,
+          0.1448215489485913,
+          0.023225070184079426
+        ],
+        "evidence": [
+          "df2e4605b62841caa1823ca2f261c629",
+          "21901c99ad334038a38b028d3b272ccf",
+          "2c8b3037cc07434395299db9e2e065c0",
+          "d7f06acc079740a6ae67157797ad06f4",
+          "9c5c2539ae5a40c2831e7cc9b48af823"
+        ]
+      },
+      "with_history": {
+        "status": "matched",
+        "pixel": [
+          243,
+          124
+        ],
+        "bounds": [
+          182,
+          71,
+          344,
+          187
+        ],
+        "match": {
+          "appearance_overlap": 0.7708183633825212,
+          "shape_agreement": [
+            0.3895607832908744,
+            0.6401100024919055
+          ],
+          "distance_m": 0.021940951208044783,
+          "flow_inliers": 0
+        }
+      },
+      "reversed_displacement": {
+        "status": "unresolved",
+        "reason": "object_track_unresolved"
+      },
+      "missing_depth": {
+        "status": "unresolved",
+        "reason": "object_track_unresolved"
+      },
+      "wrong_identity_blocked": true,
+      "without_hold_blocked": true,
+      "review_image": "12a0d6306a374a8bb8f3cd15b3a8365d.jpg"
+    },
+    {
+      "episode": "ablation/D-carrot-2",
+      "query": "be05809711ca4ae898233ec3a0628e06",
+      "observed_relation": "UNKNOWN",
+      "reason": "object_track_unresolved",
+      "target": "carrot",
+      "source_frame": "66398ef8453c49b98ecebc6dcf0b9498",
+      "current_frame": "6478a927ed08456dbe7ee4d355fe67ed",
+      "step": 82,
+      "rgb_sha256": "0c3fe3c9fad0960d7c068e88f66399f5d64a7588a085d1bbd05a6e6ecd1555b8",
+      "baseline": {
+        "status": "unresolved",
+        "reason": "object_track_unresolved"
+      },
+      "prior": {
+        "center": [
+          0.4180102642343756,
+          0.1448215489485913,
+          0.023225070184079426
+        ],
+        "evidence": [
+          "def087a2193a45378a5b8588b480a1db",
+          "fd3fefa054424db88a7efa3ced48cc91",
+          "0ec80edd33c043e98c3432f14e414e9d",
+          "2b72836cf42e476283b3bc936905543b",
+          "1bdac4f0285a4f65b90e20f3fc1cd36b"
+        ]
+      },
+      "with_history": {
+        "status": "matched",
+        "pixel": [
+          243,
+          124
+        ],
+        "bounds": [
+          182,
+          71,
+          344,
+          187
+        ],
+        "match": {
+          "appearance_overlap": 0.7708183633825212,
+          "shape_agreement": [
+            0.3895607832908744,
+            0.6401100024919055
+          ],
+          "distance_m": 0.021940951208044783,
+          "flow_inliers": 0
+        }
+      },
+      "reversed_displacement": {
+        "status": "unresolved",
+        "reason": "object_track_unresolved"
+      },
+      "missing_depth": {
+        "status": "unresolved",
+        "reason": "object_track_unresolved"
+      },
+      "wrong_identity_blocked": true,
+      "without_hold_blocked": true,
+      "review_image": "be05809711ca4ae898233ec3a0628e06.jpg"
+    },
+    {
+      "episode": "ablation/E-carrot-2",
+      "query": "2942cbaf25684f58a5406a1ace3c1005",
+      "observed_relation": "UNKNOWN",
+      "reason": "object_track_unresolved",
+      "target": "carrot",
+      "source_frame": "86bf9676bdd8433a9c47b00bf544f7c9",
+      "current_frame": "37939f953a1243259bdd47719b7141df",
+      "step": 82,
+      "rgb_sha256": "0c3fe3c9fad0960d7c068e88f66399f5d64a7588a085d1bbd05a6e6ecd1555b8",
+      "baseline": {
+        "status": "unresolved",
+        "reason": "object_track_unresolved"
+      },
+      "prior": {
+        "center": [
+          0.4180102642343756,
+          0.1448215489485913,
+          0.023225070184079426
+        ],
+        "evidence": [
+          "1b8a5e84b1244a3bae9cbd9dddbaa30f",
+          "7090b611230442fcb9b3b18523927137",
+          "d0c4262eb8834ca9b1272e93e6bdd56e",
+          "8b9947906c7b43f8bf73bba7ae37826f",
+          "c0b69d8bc16449368f0adabf81482cc2"
+        ]
+      },
+      "with_history": {
+        "status": "matched",
+        "pixel": [
+          243,
+          124
+        ],
+        "bounds": [
+          182,
+          71,
+          344,
+          187
+        ],
+        "match": {
+          "appearance_overlap": 0.7708183633825212,
+          "shape_agreement": [
+            0.3895607832908744,
+            0.6401100024919055
+          ],
+          "distance_m": 0.021940951208044783,
+          "flow_inliers": 0
+        }
+      },
+      "reversed_displacement": {
+        "status": "unresolved",
+        "reason": "object_track_unresolved"
+      },
+      "missing_depth": {
+        "status": "unresolved",
+        "reason": "object_track_unresolved"
+      },
+      "wrong_identity_blocked": true,
+      "without_hold_blocked": true,
+      "review_image": "2942cbaf25684f58a5406a1ace3c1005.jpg"
+    },
+    {
+      "episode": "geometry/1-split3-16",
+      "query": "6e72a79c6ed349748603af3ac47d9f14",
+      "observed_relation": "UNKNOWN",
+      "reason": "object_track_unresolved",
+      "target": "carrot",
+      "source_frame": "08de93dfc57d4b9580504e999705c99d",
+      "current_frame": "f48d3d8526d54dbcb2a1123e1ce55330",
+      "step": 85,
+      "rgb_sha256": "bde2d670d481ef44bc0883463bfaf9914d1584416619c5d5fd863e70ee888e58",
+      "baseline": {
+        "status": "unresolved",
+        "reason": "object_track_unresolved"
+      },
+      "prior": {
+        "center": [
+          0.3684347112252886,
+          -0.11483556741348959,
+          0.04072105033169692
+        ],
+        "evidence": [
+          "223ffb29ff8346bb8cbd0cbfcdd8b9ec",
+          "e431605d296e43039b2056cd43d00542",
+          "024c78f42eca4e15ab766a1e690d74ba",
+          "875b6de0e3b74914b633adbe91fac7f1",
+          "8ac8b36eab9b42eaaf307f446a6cd5a5"
+        ]
+      },
+      "with_history": {
+        "status": "matched",
+        "pixel": [
+          504,
+          236
+        ],
+        "bounds": [
+          464,
+          197,
+          540,
+          308
+        ],
+        "match": {
+          "appearance_overlap": 0.7763387891307801,
+          "shape_agreement": [
+            0.849519908990652,
+            0.955445485681938
+          ],
+          "distance_m": 0.012371531745868096,
+          "flow_inliers": 0
+        }
+      },
+      "reversed_displacement": {
+        "status": "unresolved",
+        "reason": "object_track_unresolved"
+      },
+      "missing_depth": {
+        "status": "unresolved",
+        "reason": "object_track_unresolved"
+      },
+      "wrong_identity_blocked": true,
+      "without_hold_blocked": true,
+      "review_image": "6e72a79c6ed349748603af3ac47d9f14.jpg"
+    },
+    {
+      "episode": "geometry/2-all2_towel-12",
+      "query": "8770e3ad989e44549ed011a4b5d01b78",
+      "observed_relation": "UNKNOWN",
+      "reason": "object_track_unresolved",
+      "target": "carrot",
+      "source_frame": "0aa59b142ab944138ec95bb650442a8e",
+      "current_frame": "690364117ffd4b93adb7f7ddea9b6b0c",
+      "step": 85,
+      "rgb_sha256": "7d8f78b350d48a7376e8975f3250be7b66e257690fa45657cecb2b814962821f",
+      "baseline": {
+        "status": "unresolved",
+        "reason": "object_track_unresolved"
+      },
+      "prior": {
+        "center": [
+          0.3299539742560964,
+          -0.12566997962875645,
+          0.03339677659385823
+        ],
+        "evidence": [
+          "60d345c496de41628a957dc849886303",
+          "527b373c0f5942ffa24f5b87ca30b2e7",
+          "94c8fc2f2cf9464cb5e598572d008187",
+          "16a358cffb1a4874b1138e0df274b8d8",
+          "1c8c94a5c2bd4185ab1810977e2088d9"
+        ]
+      },
+      "with_history": {
+        "status": "matched",
+        "pixel": [
+          495,
+          279
+        ],
+        "bounds": [
+          443,
+          204,
+          550,
+          364
+        ],
+        "match": {
+          "appearance_overlap": 0.7775111148807416,
+          "shape_agreement": [
+            0.978537042401031,
+            0.891269790839865
+          ],
+          "distance_m": 0.012167542151135307,
+          "flow_inliers": 0
+        }
+      },
+      "reversed_displacement": {
+        "status": "unresolved",
+        "reason": "object_track_unresolved"
+      },
+      "missing_depth": {
+        "status": "unresolved",
+        "reason": "object_track_unresolved"
+      },
+      "wrong_identity_blocked": true,
+      "without_hold_blocked": true,
+      "review_image": "8770e3ad989e44549ed011a4b5d01b78.jpg"
+    },
+    {
+      "episode": "geometry/2-all2_towel-12",
+      "query": "6ec4d29942a144369065ba1f7e2bb3da",
+      "observed_relation": "UNKNOWN",
+      "reason": "observed_footprint_and_surface_gap",
+      "ineligible": "already_in_current_frame"
+    },
+    {
+      "episode": "geometry/2-all2_towel-12",
+      "query": "3fcb7bd250574567a6175b7eebfcfd7f",
+      "observed_relation": "UNKNOWN",
+      "reason": "observed_footprint_and_surface_gap",
+      "ineligible": "already_in_current_frame"
+    },
+    {
+      "episode": "geometry/2-split3-16",
+      "query": "32c8eb7043b9484096e67ee1f05d4436",
+      "observed_relation": "UNKNOWN",
+      "reason": "object_track_unresolved",
+      "target": "carrot",
+      "source_frame": "ccf36c83e29b4915bf8578525790ec97",
+      "current_frame": "f571c8bde67f46e28186ab5609dc2e8a",
+      "step": 95,
+      "rgb_sha256": "badb62dcda82f8b6dcca1558538fdcfcc52e90931a10ea32d5710ebb8e142ebf",
+      "baseline": {
+        "status": "unresolved",
+        "reason": "object_track_unresolved"
+      },
+      "prior": {
+        "center": [
+          0.3685391982750025,
+          -0.1149108299746357,
+          0.031211110174097605
+        ],
+        "evidence": [
+          "2d8eabba2d6149b482d56a822669f51f",
+          "0c95604d2b574e67bda97a6d397390df",
+          "b4196744c5c041cd8260d2f7fa6ead72",
+          "c9d99aafa301408c9be8928fb42385e0",
+          "0dbe82af807e49ab8f5e44c0ee053136"
+        ]
+      },
+      "with_history": {
+        "status": "matched",
+        "pixel": [
+          504,
+          238
+        ],
+        "bounds": [
+          464,
+          190,
+          542,
+          312
+        ],
+        "match": {
+          "appearance_overlap": 0.7762467148271901,
+          "shape_agreement": [
+            0.8996132287293324,
+            0.954026351738245
+          ],
+          "distance_m": 0.010570990517956258,
+          "flow_inliers": 0
+        }
+      },
+      "reversed_displacement": {
+        "status": "unresolved",
+        "reason": "object_track_unresolved"
+      },
+      "missing_depth": {
+        "status": "unresolved",
+        "reason": "object_track_unresolved"
+      },
+      "wrong_identity_blocked": true,
+      "without_hold_blocked": true,
+      "review_image": "32c8eb7043b9484096e67ee1f05d4436.jpg"
+    },
+    {
+      "episode": "geometry/2-split3-16",
+      "query": "5b5088546d1445169516310276a09e67",
+      "observed_relation": "UNKNOWN",
+      "reason": "observed_footprint_and_surface_gap",
+      "ineligible": "already_in_current_frame"
+    },
+    {
+      "episode": "learned/1-all2_towel-12",
+      "query": "6844f16f05a8474c9f81f31408ffdf3d",
+      "observed_relation": "UNKNOWN",
+      "reason": "object_track_unresolved",
+      "target": "carrot",
+      "source_frame": "3e52542e468443c58c00b10b69e7e4b4",
+      "current_frame": "8105b180faae499b927fb3ce7a939837",
+      "step": 112,
+      "rgb_sha256": "eb601245cb03a263c41d20febb5db941460e6ccd424d56e6b661018b70f48e5f",
+      "baseline": {
+        "status": "unresolved",
+        "reason": "object_track_unresolved"
+      },
+      "prior": {
+        "center": [
+          0.329346737270234,
+          -0.13810146083570385,
+          0.03210127529204554
+        ],
+        "evidence": [
+          "015bd915766f4f88912ebd6e0566a0b5",
+          "1e9d359e8cba4bb19ef90752675ec216",
+          "57c9a7de5f3d4d74b0e2bf9b69168691",
+          "321b9b08ee8047b3a25cfd7c1fbe8471",
+          "9faf70f1a272453e8da2e91fb8b422cf"
+        ]
+      },
+      "with_history": {
+        "status": "matched",
+        "pixel": [
+          508,
+          286
+        ],
+        "bounds": [
+          464,
+          206,
+          552,
+          382
+        ],
+        "match": {
+          "appearance_overlap": 0.7613384257180438,
+          "shape_agreement": [
+            0.9782421826219109,
+            0.8878200278270016
+          ],
+          "distance_m": 0.015117663815450048,
+          "flow_inliers": 0
+        }
+      },
+      "reversed_displacement": {
+        "status": "unresolved",
+        "reason": "object_track_unresolved"
+      },
+      "missing_depth": {
+        "status": "unresolved",
+        "reason": "object_track_unresolved"
+      },
+      "wrong_identity_blocked": true,
+      "without_hold_blocked": true,
+      "review_image": "6844f16f05a8474c9f81f31408ffdf3d.jpg"
+    },
+    {
+      "episode": "learned/1-all2_towel-12",
+      "query": "11d66405b12b48abb658c5851763103a",
+      "observed_relation": "UNKNOWN",
+      "reason": "observed_footprint_and_surface_gap",
+      "ineligible": "already_in_current_frame"
+    },
+    {
+      "episode": "learned/2-all2_plate-6",
+      "query": "ffdcc7a1178644f69fc9095c78f8e8d9",
+      "observed_relation": "UNKNOWN",
+      "reason": "object_track_unresolved",
+      "target": "carrot",
+      "source_frame": "9ebd58af4d314d0094ca69178de3199e",
+      "current_frame": "781151bd53104d3c9356932135ae0c0b",
+      "step": 100,
+      "rgb_sha256": "5b084afdb183f0cf5f83a31055e7a71a361c2c2648bf1bcf85f6c8cf5228a978",
+      "baseline": {
+        "status": "unresolved",
+        "reason": "object_track_unresolved"
+      },
+      "ineligible": "no_measured_closure"
+    },
+    {
+      "episode": "post_learned/1-all2_plate-17",
+      "query": "e1b8242ec631477e8c86c81eb869650f",
+      "observed_relation": "UNKNOWN",
+      "reason": "object_track_unresolved",
+      "target": "carrot",
+      "source_frame": "6f5a2b87a6984feaafae74ccaf52c29d",
+      "current_frame": "7717472f919f470ea56da9bd490bab9a",
+      "step": 84,
+      "rgb_sha256": "b4839bf2e6783839f429999b003d2403b98aff773f85698372e3551ebb42bebe",
+      "baseline": {
+        "status": "unresolved",
+        "reason": "object_track_unresolved"
+      },
+      "prior": {
+        "center": [
+          0.37438441535923556,
+          0.0006485415083294175,
+          0.03456704628545682
+        ],
+        "evidence": [
+          "7ee40f2901f74b488dcf41ba0f2787f8",
+          "17a457d86fd2470ab71d9bb29cd9ccc7",
+          "99749674eb58450ab47e57758da31c33",
+          "d2dd07f52037480ab4ca4e920162215a",
+          "ea94690b3fca4aa0ad4d4e23bf4b2b79"
+        ]
+      },
+      "with_history": {
+        "status": "matched",
+        "pixel": [
+          356,
+          190
+        ],
+        "bounds": [
+          306,
+          131,
+          406,
+          254
+        ],
+        "match": {
+          "appearance_overlap": 0.8680821621703257,
+          "shape_agreement": [
+            0.9761435276320649,
+            0.8658677518337625
+          ],
+          "distance_m": 0.013530724158843082,
+          "flow_inliers": 0
+        }
+      },
+      "reversed_displacement": {
+        "status": "unresolved",
+        "reason": "object_track_unresolved"
+      },
+      "missing_depth": {
+        "status": "unresolved",
+        "reason": "object_track_unresolved"
+      },
+      "wrong_identity_blocked": true,
+      "without_hold_blocked": true,
+      "review_image": "e1b8242ec631477e8c86c81eb869650f.jpg"
+    },
+    {
+      "episode": "post_learned/1-all2_plate-17",
+      "query": "b27e3a9228644b85be78fcc89d9b315f",
+      "observed_relation": "UNKNOWN",
+      "reason": "observed_footprint_and_surface_gap",
+      "ineligible": "already_in_current_frame"
+    },
+    {
+      "episode": "post_learned/1-all2_plate-17",
+      "query": "beccd3e496a24fcb8745f9b4c3715610",
+      "observed_relation": "UNKNOWN",
+      "reason": "observed_footprint_and_surface_gap",
+      "ineligible": "already_in_current_frame"
+    },
+    {
+      "episode": "current/layout4",
+      "query": "441cc3d84a394c5abb74473d335eb1d8",
+      "observed_relation": "UNKNOWN",
+      "reason": "object_track_unresolved",
+      "target": "carrot",
+      "source_frame": "acce67120be64be39fc10b0ba0d6f56a",
+      "current_frame": "71ef06ae71a44d0b8c9bd98b9c8f7876",
+      "step": 95,
+      "rgb_sha256": "c4b6634dfed0768c6c77ef91d1a7c8e03ed669f02fbb5de77779d9b602d9d25d",
+      "baseline": {
+        "status": "unresolved",
+        "reason": "object_track_unresolved"
+      },
+      "prior": {
+        "center": [
+          0.4127542661327921,
+          0.1368328508531346,
+          0.047628421783159985
+        ],
+        "evidence": [
+          "adb4c0d760e245899fe74da6b7c243b4",
+          "4cc5c03518634ceaa3ae4e56e0932cbe",
+          "afb57f0a89ae43e39e66dcf99958e9a3",
+          "ff728c56362b421f89c55cbefd2407ce",
+          "71c4299a183345be9fd02a3fbd837497"
+        ]
+      },
+      "with_history": {
+        "status": "matched",
+        "pixel": [
+          257,
+          128
+        ],
+        "bounds": [
+          196,
+          76,
+          342,
+          187
+        ],
+        "match": {
+          "appearance_overlap": 0.7900462009810421,
+          "shape_agreement": [
+            0.3890637232926984,
+            0.5261471512175807
+          ],
+          "distance_m": 0.021286886820176622,
+          "flow_inliers": 0
+        }
+      },
+      "reversed_displacement": {
+        "status": "unresolved",
+        "reason": "object_track_unresolved"
+      },
+      "missing_depth": {
+        "status": "unresolved",
+        "reason": "object_track_unresolved"
+      },
+      "wrong_identity_blocked": true,
+      "without_hold_blocked": true,
+      "review_image": "441cc3d84a394c5abb74473d335eb1d8.jpg"
+    }
+  ]
+}

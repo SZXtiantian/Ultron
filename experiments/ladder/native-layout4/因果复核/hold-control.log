@@ -1,0 +1,7 @@
+frame {'step': 0, 'artifact_id': '899adb57fdbd434b8e3359e978de1c79', 'matched_original_rgb': True}
+frame {'step': 45, 'artifact_id': '7e291914559a4f339dc61e109ee9d9f2', 'matched_original_rgb': True}
+carrot PASS source_vacated_and_instance_moved_with_tip
+frame {'step': 95, 'artifact_id': 'e0caab8e9a1f41f3a49fe249bbccd109', 'matched_original_rgb': True}
+frame {'step': 142, 'artifact_id': 'ded6ed50ff994b07979a44b147d6ae4c', 'matched_original_rgb': True}
+spoon UNKNOWN insufficient_requested_evidence
+frame {'step': 153, 'artifact_id': 'c5ee2a20e7144b53a025f82c528f2452', 'matched_original_rgb': None}

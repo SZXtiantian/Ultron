@@ -1,0 +1,327 @@
+[
+  {
+    "model_step": 1,
+    "name": "move_eef_chunk",
+    "args": {
+      "poses": [
+        {
+          "pose_xyzquat": [
+            0.287932,
+            -0.022268,
+            0.085,
+            1,
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "pose_xyzquat": [
+            0.287932,
+            -0.022268,
+            0.014,
+            1,
+            0,
+            0,
+            0
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "model_step": 2,
+    "name": "set_gripper",
+    "args": {
+      "gripper": 0
+    }
+  },
+  {
+    "model_step": 3,
+    "name": "move_to",
+    "args": {
+      "target": {
+        "pose_xyzquat": [
+          0.287932,
+          -0.022268,
+          0.115,
+          1,
+          0,
+          0,
+          0
+        ]
+      }
+    }
+  },
+  {
+    "model_step": 5,
+    "name": "move_eef_chunk",
+    "args": {
+      "poses": [
+        {
+          "pose_xyzquat": [
+            0.425,
+            0.142,
+            0.115,
+            1,
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "pose_xyzquat": [
+            0.425,
+            0.142,
+            0.015,
+            1,
+            0,
+            0,
+            0
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "model_step": 6,
+    "name": "set_gripper",
+    "args": {
+      "gripper": 1
+    }
+  },
+  {
+    "model_step": 7,
+    "name": "move_eef_chunk",
+    "args": {
+      "poses": [
+        {
+          "pose_xyzquat": [
+            0.425,
+            0.142,
+            0.115,
+            1,
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "pose_xyzquat": [
+            0.351714,
+            0.040883,
+            0.085,
+            1,
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "pose_xyzquat": [
+            0.351714,
+            0.040883,
+            0.0045,
+            1,
+            0,
+            0,
+            0
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "model_step": 8,
+    "name": "set_gripper",
+    "args": {
+      "gripper": 0
+    }
+  },
+  {
+    "model_step": 9,
+    "name": "move_to",
+    "args": {
+      "target": {
+        "pose_xyzquat": [
+          0.351714,
+          0.040883,
+          0.115,
+          1,
+          0,
+          0,
+          0
+        ]
+      }
+    }
+  },
+  {
+    "model_step": 11,
+    "name": "set_gripper",
+    "args": {
+      "gripper": 1
+    }
+  },
+  {
+    "model_step": 12,
+    "name": "move_eef_chunk",
+    "args": {
+      "poses": [
+        {
+          "pose_xyzquat": [
+            0.279717,
+            0.021987,
+            0.09,
+            1,
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "pose_xyzquat": [
+            0.279717,
+            0.021987,
+            0.012,
+            1,
+            0,
+            0,
+            0
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "model_step": 13,
+    "name": "set_gripper",
+    "args": {
+      "gripper": 0
+    }
+  },
+  {
+    "model_step": 14,
+    "name": "move_to",
+    "args": {
+      "target": {
+        "pose_xyzquat": [
+          0.279717,
+          0.021987,
+          0.115,
+          1,
+          0,
+          0,
+          0
+        ]
+      }
+    }
+  },
+  {
+    "model_step": 16,
+    "name": "move_eef_chunk",
+    "args": {
+      "poses": [
+        {
+          "pose_xyzquat": [
+            0.389421,
+            0.140136,
+            0.115,
+            1,
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "pose_xyzquat": [
+            0.389421,
+            0.140136,
+            0.016,
+            1,
+            0,
+            0,
+            0
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "model_step": 17,
+    "name": "move_to",
+    "args": {
+      "target": {
+        "pose_xyzquat": [
+          0.389421,
+          0.140136,
+          0.13,
+          1,
+          0,
+          0,
+          0
+        ]
+      }
+    }
+  },
+  {
+    "model_step": 19,
+    "name": "set_gripper",
+    "args": {
+      "gripper": 1
+    }
+  },
+  {
+    "model_step": 20,
+    "name": "move_eef_chunk",
+    "args": {
+      "poses": [
+        {
+          "pose_xyzquat": [
+            0.341295,
+            0.070092,
+            0.1,
+            1,
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "pose_xyzquat": [
+            0.341295,
+            0.070092,
+            0.01,
+            1,
+            0,
+            0,
+            0
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "model_step": 21,
+    "name": "set_gripper",
+    "args": {
+      "gripper": 0
+    }
+  },
+  {
+    "model_step": 22,
+    "name": "move_to",
+    "args": {
+      "target": {
+        "pose_xyzquat": [
+          0.341295,
+          0.070092,
+          0.09,
+          1,
+          0,
+          0,
+          0
+        ]
+      }
+    }
+  }
+]

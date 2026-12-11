@@ -1,0 +1,18 @@
+{
+  "source_commit": "16349a5c5d5cea1da6c3b0541d60c8312f0b0db6",
+  "weights_commit": "7c834043c11a11417e31d6d5ea9355801e40a2c1",
+  "weights": {
+    "release/dis/config.yaml": "43cf8ea0ade67d938040bde0df318b3f4c9c19e4f88d97052dc175df2c28c8e7",
+    "release/dis/epoch_1056.pth": "cbf3f3bdb2e4c03fca8486ed24de0e6a8a859e6bd22bce2f1434a610335abd3e",
+    "release/gen/config.yaml": "16aedbdc23441a1db818261b865f55bd71451d6224fc514615e0d1ab744b7dcb",
+    "release/gen/epoch_736.pth": "8b55f31cdb8340a573b4df27b027c15cff326bd6debcb389bf631d2aaab7ac44"
+  },
+  "alternatives": {
+    "GraspGen": "2dd8852e1be60f5f9d277fafcc621835cdf59110",
+    "contact_graspnet": "721706067cc7f7889c32afe7b4f7955eb90bd866",
+    "graspnet-baseline": "280c215129f759ed8649cb4e89fc5dfee55f4f80"
+  },
+  "urdf_sha256": "1e8a73f270804dbcc32603d68a8fb5d34f57d109b30cc325ad89b36eecbb8506",
+  "source_license": "Apache-2.0",
+  "weight_license": "NVIDIA Open Model License"
+}

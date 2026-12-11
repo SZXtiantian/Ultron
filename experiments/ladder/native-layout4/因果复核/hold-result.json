@@ -1,0 +1,40 @@
+[
+  {
+    "step": 0,
+    "artifact_id": "899adb57fdbd434b8e3359e978de1c79",
+    "matched_original_rgb": true
+  },
+  {
+    "step": 45,
+    "artifact_id": "7e291914559a4f339dc61e109ee9d9f2",
+    "matched_original_rgb": true
+  },
+  {
+    "step": 95,
+    "artifact_id": "e0caab8e9a1f41f3a49fe249bbccd109",
+    "matched_original_rgb": true
+  },
+  {
+    "step": 142,
+    "artifact_id": "ded6ed50ff994b07979a44b147d6ae4c",
+    "matched_original_rgb": true
+  },
+  {
+    "intervention": {
+      "backend": "ladder",
+      "simulated": true,
+      "opening": 0.0,
+      "acquired_at": 1797008253.3908992,
+      "command_completed": true,
+      "target_opening": 0.0,
+      "stable": true,
+      "steps_used": 11,
+      "target_reached": true
+    }
+  },
+  {
+    "step": 153,
+    "artifact_id": "c5ee2a20e7144b53a025f82c528f2452",
+    "matched_original_rgb": null
+  }
+]

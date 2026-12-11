@@ -1,0 +1,223 @@
+[
+  {
+    "turn": 1,
+    "operation_id": "b728f1d38ac5436b93d9719fb90d259d",
+    "action": "SYSTEM_CALL",
+    "model_s": 1.4410006999969482,
+    "submitted_revision": null,
+    "response_error": null
+  },
+  {
+    "turn": 2,
+    "operation_id": "0210480a46c54be6bcae5c1607299ae1",
+    "action": "SYSTEM_CALL",
+    "model_s": 2.0782456398010254,
+    "submitted_revision": null,
+    "response_error": null
+  },
+  {
+    "turn": 3,
+    "operation_id": "afa9e6462ed14d889d66199d3575397b",
+    "action": "POLICY_SUBMIT",
+    "model_s": 4.398675203323364,
+    "submitted_revision": 1,
+    "response_error": null
+  },
+  {
+    "turn": 4,
+    "operation_id": "29d0028db23240e28b31f6b4fe455278",
+    "action": "POLICY_SUBMIT",
+    "model_s": 10.193887948989868,
+    "submitted_revision": 2,
+    "response_error": null,
+    "node_errors": {
+      "n61": {
+        "code": "evidence",
+        "message": "Expected an image owned by the calling ACB"
+      }
+    }
+  },
+  {
+    "turn": 5,
+    "operation_id": "d9ab43a68932457fae63fa11da8a4f51",
+    "action": "POLICY_SUBMIT",
+    "model_s": 11.421821117401123,
+    "submitted_revision": 3,
+    "response_error": null,
+    "node_errors": {
+      "n19": {
+        "code": "arguments",
+        "message": "$.speed_scale: below minimum"
+      }
+    }
+  },
+  {
+    "turn": 6,
+    "operation_id": "1c1963c318304c62ba525083c0d4e123",
+    "action": "POLICY_SUBMIT",
+    "model_s": 10.43351411819458,
+    "submitted_revision": 4,
+    "response_error": null
+  },
+  {
+    "turn": 7,
+    "operation_id": "24dd1a0fbe124fc08160acc213f048f1",
+    "action": "POLICY_SUBMIT",
+    "model_s": 4.805022478103638,
+    "submitted_revision": 5,
+    "response_error": null
+  },
+  {
+    "turn": 8,
+    "operation_id": "b7457a3447b343caaefd8545623299ad",
+    "action": "POLICY_SUBMIT",
+    "model_s": 7.881900310516357,
+    "submitted_revision": null,
+    "response_error": {
+      "code": "policy",
+      "message": "Undefined or possibly unassigned variable: v1",
+      "details": {
+        "line": 20,
+        "column": 62,
+        "name": "v1",
+        "stage": "static_bindings"
+      }
+    }
+  },
+  {
+    "turn": 9,
+    "operation_id": "e3d6cd6ec251471a98e1c1715b2da4b7",
+    "action": "POLICY_SUBMIT",
+    "model_s": 3.111072301864624,
+    "submitted_revision": 6,
+    "response_error": null
+  },
+  {
+    "turn": 10,
+    "operation_id": "be7b3cfe381e40ee956590642a870e7c",
+    "action": "POLICY_SUBMIT",
+    "model_s": 5.935476064682007,
+    "submitted_revision": 7,
+    "response_error": null
+  },
+  {
+    "turn": 11,
+    "operation_id": "0b23410ed83643d1a01e457e780f41fe",
+    "action": "SYSTEM_CALL",
+    "model_s": 5.6198999881744385,
+    "submitted_revision": null,
+    "response_error": null
+  },
+  {
+    "turn": 12,
+    "operation_id": "196857a6e16a43809067b4979cd0865a",
+    "action": "POLICY_SUBMIT",
+    "model_s": 15.562175273895264,
+    "submitted_revision": null,
+    "response_error": {
+      "code": "stale_evidence",
+      "message": "Re-observe or replace the stale input before dispatch",
+      "details": {
+        "node": "n18",
+        "historical_inputs": [
+          "n3"
+        ]
+      }
+    }
+  },
+  {
+    "turn": 13,
+    "operation_id": "0f35b8e2a09347a3be4a916e292f65a7",
+    "action": "POLICY_SUBMIT",
+    "model_s": 1.9663548469543457,
+    "submitted_revision": null,
+    "response_error": {
+      "code": "stale_evidence",
+      "message": "Re-observe or replace the stale input before dispatch",
+      "details": {
+        "node": "n17",
+        "historical_inputs": [
+          "n3"
+        ]
+      }
+    }
+  },
+  {
+    "turn": 14,
+    "operation_id": "8b0617f5dac3436e85034aa11efb10f4",
+    "action": "POLICY_REVISE",
+    "model_s": 9.706588983535767,
+    "submitted_revision": null,
+    "response_error": {
+      "code": "graph_revision",
+      "message": "Invalidated node ID is not present in the base revision"
+    }
+  },
+  {
+    "turn": 15,
+    "operation_id": "75f630c9daab44c1bbc33a10c1001e32",
+    "action": "POLICY_REVISE",
+    "model_s": 6.494131803512573,
+    "submitted_revision": null,
+    "response_error": {
+      "code": "stale_evidence",
+      "message": "Re-observe or replace the stale input before dispatch",
+      "details": {
+        "node": "n17",
+        "historical_inputs": [
+          "n3"
+        ]
+      }
+    }
+  },
+  {
+    "turn": 16,
+    "operation_id": "04edbb3b5e68462e8e62c2d32beba3a9",
+    "action": "POLICY_SUBMIT",
+    "model_s": 1.8770034313201904,
+    "submitted_revision": 8,
+    "response_error": null
+  },
+  {
+    "turn": 17,
+    "operation_id": "1eea6740811c42538cd550576925e5f7",
+    "action": "POLICY_SUBMIT",
+    "model_s": 12.46260666847229,
+    "submitted_revision": 9,
+    "response_error": null,
+    "node_errors": {
+      "n114": {
+        "code": "device_offline",
+        "message": "Episode ended before device acknowledged the operation",
+        "details": {
+          "command_may_have_been_sent": true,
+          "stage": "backend_failure_unknown"
+        }
+      }
+    }
+  },
+  {
+    "turn": 18,
+    "operation_id": "e717fe08f0304ffe9a09c0710127ee35",
+    "action": "SYSTEM_CALL",
+    "model_s": 8.334328651428223,
+    "submitted_revision": null,
+    "response_error": null
+  },
+  {
+    "turn": 19,
+    "operation_id": "749383e81bf14ec4ac2a8bf599ec5e1f",
+    "action": "SYSTEM_CALL",
+    "model_s": 1.9911787509918213,
+    "submitted_revision": null,
+    "response_error": null
+  },
+  {
+    "turn": 20,
+    "operation_id": "44ea3c26a16c44b0ae76bd04099b2c0d",
+    "action": "ASK_USER",
+    "model_s": 3.416510820388794,
+    "submitted_revision": null,
+    "response_error": null
+  }
+]

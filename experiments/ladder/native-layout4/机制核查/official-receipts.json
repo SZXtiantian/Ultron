@@ -1,0 +1,155 @@
+[
+  {
+    "step": 0,
+    "artifact_id": "932554c7149b421280126826d1a1e360",
+    "matched_original_rgb": true
+  },
+  {
+    "step": 45,
+    "artifact_id": "42a01ac8d60848dcb9aa6edc9f7b3781",
+    "matched_original_rgb": true
+  },
+  {
+    "effect": "PASS",
+    "reason": "source_vacated_and_instance_moved_with_tip"
+  },
+  {
+    "step": 95,
+    "artifact_id": "07c6866784af458780c40c006124a066",
+    "matched_original_rgb": true
+  },
+  {
+    "capability": "robot.move_tip",
+    "receipt": {
+      "simulated": true,
+      "frame_id": "base",
+      "position_m": [
+        0.2750519067991777,
+        0.05128643569347566,
+        0.0871072773808619
+      ],
+      "orientation_xyzw": [
+        0.9761063388659268,
+        0.21390044211151366,
+        0.030018838091670372,
+        0.023704123056578832
+      ],
+      "target_reached": true,
+      "command_completed": true,
+      "command_may_have_been_sent": true,
+      "target_position_m": [
+        0.2750652354057184,
+        0.051128822313661296,
+        0.0870856462670048
+      ],
+      "translation_error_m": 0.00015964815794591178,
+      "rotation_error_rad": 0.00020847244426696923,
+      "steps_used": 12,
+      "elapsed_s": 4.234542079037055,
+      "termination_reason": "reached"
+    }
+  },
+  {
+    "capability": "robot.move_tip",
+    "receipt": {
+      "simulated": true,
+      "frame_id": "base",
+      "position_m": [
+        0.2804352523647525,
+        0.04852359459093867,
+        0.012671665460098857
+      ],
+      "orientation_xyzw": [
+        0.9761184467459159,
+        0.21373943322621905,
+        0.0306289991418366,
+        0.02387670450553975
+      ],
+      "target_reached": true,
+      "command_completed": true,
+      "command_may_have_been_sent": true,
+      "target_position_m": [
+        0.280206830597972,
+        0.0486248494405696,
+        0.012304013843603932
+      ],
+      "translation_error_m": 0.0004445185701680147,
+      "rotation_error_rad": 0.0014811878916916323,
+      "steps_used": 8,
+      "elapsed_s": 3.650384684908204,
+      "termination_reason": "reached"
+    }
+  },
+  {
+    "capability": "robot.set_gripper",
+    "receipt": {
+      "backend": "ladder",
+      "simulated": true,
+      "opening": 0.3125506341457367,
+      "acquired_at": 1797009091.1066937,
+      "command_completed": true,
+      "target_opening": 0.0,
+      "stable": true,
+      "steps_used": 5,
+      "target_reached": false
+    }
+  },
+  {
+    "capability": "robot.move_tip",
+    "receipt": {
+      "simulated": true,
+      "frame_id": "base",
+      "position_m": [
+        0.2801853043392554,
+        0.04862258113706719,
+        0.08721810863042304
+      ],
+      "orientation_xyzw": [
+        0.9761227763757044,
+        0.2138594687595573,
+        0.029807767421587358,
+        0.023663264014222602
+      ],
+      "target_reached": true,
+      "command_completed": true,
+      "command_may_have_been_sent": true,
+      "target_position_m": [
+        0.280206830597972,
+        0.0486248494405696,
+        0.08730401384360392
+      ],
+      "translation_error_m": 8.859024024556292e-05,
+      "rotation_error_rad": 0.0002493826642206563,
+      "steps_used": 8,
+      "elapsed_s": 3.134067843086086,
+      "termination_reason": "reached"
+    }
+  },
+  {
+    "step": 128,
+    "artifact_id": "6f4153cc5d7b4ac8a4a1046de045750e",
+    "matched_original_rgb": null
+  },
+  {
+    "effect": "FAIL",
+    "reason": "target_remains_at_source_after_inspection"
+  },
+  {
+    "intervention": {
+      "backend": "ladder",
+      "simulated": true,
+      "opening": 0.0,
+      "acquired_at": 1797009095.8451517,
+      "command_completed": true,
+      "target_opening": 0.0,
+      "stable": true,
+      "steps_used": 3,
+      "target_reached": true
+    }
+  },
+  {
+    "step": 131,
+    "artifact_id": "31e5b8416a054522b28817bb710227aa",
+    "matched_original_rgb": null
+  }
+]

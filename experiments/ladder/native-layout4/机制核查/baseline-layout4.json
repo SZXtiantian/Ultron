@@ -1,0 +1,694 @@
+{
+  "upstream": "0cdc3f25bba9a7c64d16ac0282149f404a1662ac",
+  "archive_episode": "/root/1_ladder_sota/runs/ladder/20261203T133135245191240Z-gpt_policy-all2_plate/simpler/none/gpt_policy_c1/scripted/all2_plate",
+  "layout_index": 4,
+  "batch": 5,
+  "baseline_success": true,
+  "baseline_num_steps": 168,
+  "baseline_goal_trace": [
+    [
+      1,
+      [
+        false,
+        false
+      ]
+    ],
+    [
+      36,
+      [
+        true,
+        false
+      ]
+    ],
+    [
+      117,
+      [
+        false,
+        false
+      ]
+    ],
+    [
+      118,
+      [
+        true,
+        false
+      ]
+    ],
+    [
+      167,
+      [
+        false,
+        false
+      ]
+    ],
+    [
+      168,
+      [
+        true,
+        true
+      ]
+    ]
+  ],
+  "baseline_held_trace": [
+    [
+      0,
+      []
+    ],
+    [
+      11,
+      [
+        "bridge_carrot_generated_modified"
+      ]
+    ],
+    [
+      40,
+      []
+    ],
+    [
+      61,
+      [
+        "bridge_spoon_generated_modified"
+      ]
+    ],
+    [
+      69,
+      []
+    ],
+    [
+      93,
+      [
+        "bridge_spoon_generated_modified"
+      ]
+    ],
+    [
+      111,
+      []
+    ],
+    [
+      149,
+      [
+        "bridge_spoon_generated_modified"
+      ]
+    ]
+  ],
+  "replayed_through": 162,
+  "shared_motion_trace_entries": 88,
+  "identical_archived_motion_trace": true,
+  "baseline_segments": [
+    {
+      "model_step": 1,
+      "command": "move_eef_chunk",
+      "start": 0,
+      "end": 10,
+      "parts": [
+        {
+          "start": 0,
+          "end": 1,
+          "steps": 1
+        },
+        {
+          "start": 1,
+          "end": 10,
+          "steps": 9
+        }
+      ],
+      "feedback": {
+        "target_tcp_xyzrpy": [
+          0.287932,
+          -0.022268,
+          0.014,
+          3.141592653589793,
+          -0.0,
+          0.0
+        ],
+        "measured_tcp_xyzrpy": [
+          0.28797060136855984,
+          -0.022237097914923155,
+          0.014130447608747161,
+          3.141574115267025,
+          -0.0004134365534816696,
+          5.7145283783476145e-05
+        ],
+        "tcp_error_xyz_m": [
+          -3.860136855982077e-05,
+          -3.0902085076844193e-05,
+          -0.00013044760874716087
+        ],
+        "tcp_translation_error_m": 0.00013950477821436796,
+        "tcp_rotation_error_rad": 0.00041777816907925146,
+        "gripper_measured_normalized": 1.0,
+        "settle": {
+          "settled": true
+        }
+      }
+    },
+    {
+      "model_step": 2,
+      "command": "set_gripper",
+      "start": 10,
+      "end": 16,
+      "parts": [],
+      "feedback": {
+        "gripper_requested_normalized": 0.0,
+        "gripper_submitted_normalized": 0.0,
+        "gripper_measured_normalized": 0.42304638028144836,
+        "gripper_residual_normalized": 0.42304638028144836,
+        "steps_used": 6
+      }
+    },
+    {
+      "model_step": 3,
+      "command": "move_to",
+      "start": 16,
+      "end": 25,
+      "parts": [
+        {
+          "start": 16,
+          "end": 25,
+          "steps": 9
+        }
+      ],
+      "feedback": {
+        "target_tcp_xyzrpy": [
+          0.287932,
+          -0.022268,
+          0.115,
+          3.141592653589793,
+          -0.0,
+          0.0
+        ],
+        "measured_tcp_xyzrpy": [
+          0.2878663770688162,
+          -0.02226209484533455,
+          0.11480859521925377,
+          -3.1415408713337003,
+          0.0006877320921725495,
+          -5.576333903697406e-06
+        ],
+        "tcp_error_xyz_m": [
+          6.562293118383966e-05,
+          -5.905154665451079e-06,
+          0.00019140478074623768
+        ],
+        "tcp_translation_error_m": 0.00020242783909654613,
+        "tcp_rotation_error_rad": 0.0006897014766341976,
+        "gripper_measured_normalized": 0.4147116243839264,
+        "settle": {
+          "settled": true
+        }
+      }
+    },
+    {
+      "model_step": 5,
+      "command": "move_eef_chunk",
+      "start": 25,
+      "end": 39,
+      "parts": [
+        {
+          "start": 25,
+          "end": 31,
+          "steps": 6
+        },
+        {
+          "start": 31,
+          "end": 39,
+          "steps": 8
+        }
+      ],
+      "feedback": {
+        "target_tcp_xyzrpy": [
+          0.425,
+          0.142,
+          0.015,
+          3.141592653589793,
+          -0.0,
+          0.0
+        ],
+        "measured_tcp_xyzrpy": [
+          0.42569952209744216,
+          0.14191510403798802,
+          0.01854091836646826,
+          -3.1400455649599954,
+          -0.007289698571146,
+          -9.668728214264619e-05
+        ],
+        "tcp_error_xyz_m": [
+          -0.0006995220974421734,
+          8.489596201197158e-05,
+          -0.003540918366468259
+        ],
+        "tcp_translation_error_m": 0.0036103519727539142,
+        "tcp_rotation_error_rad": 0.007452612686414547,
+        "gripper_measured_normalized": 0.3943712115287781,
+        "settle": {
+          "settled": true
+        }
+      }
+    },
+    {
+      "model_step": 6,
+      "command": "set_gripper",
+      "start": 39,
+      "end": 45,
+      "parts": [],
+      "feedback": {
+        "gripper_requested_normalized": 1.0,
+        "gripper_submitted_normalized": 1.0,
+        "gripper_measured_normalized": 1.0,
+        "gripper_residual_normalized": 0.0,
+        "steps_used": 6
+      }
+    },
+    {
+      "model_step": 7,
+      "command": "move_eef_chunk",
+      "start": 45,
+      "end": 60,
+      "parts": [
+        {
+          "start": 45,
+          "end": 48,
+          "steps": 3
+        },
+        {
+          "start": 48,
+          "end": 52,
+          "steps": 4
+        },
+        {
+          "start": 52,
+          "end": 60,
+          "steps": 8
+        }
+      ],
+      "feedback": {
+        "target_tcp_xyzrpy": [
+          0.351714,
+          0.040883,
+          0.0045,
+          3.141592653589793,
+          -0.0,
+          0.0
+        ],
+        "measured_tcp_xyzrpy": [
+          0.35172996039751026,
+          0.04099755889611442,
+          0.004625949917263193,
+          -3.1415576737711284,
+          -0.000288785546321167,
+          0.00014525949389658223
+        ],
+        "tcp_error_xyz_m": [
+          -1.5960397510228486e-05,
+          -0.0001145588961144195,
+          -0.00012594991726319355
+        ],
+        "tcp_translation_error_m": 0.00017100250473675574,
+        "tcp_rotation_error_rad": 0.00032514991506755157,
+        "gripper_measured_normalized": 1.0,
+        "settle": {
+          "settled": true
+        }
+      }
+    },
+    {
+      "model_step": 8,
+      "command": "set_gripper",
+      "start": 60,
+      "end": 66,
+      "parts": [],
+      "feedback": {
+        "gripper_requested_normalized": 0.0,
+        "gripper_submitted_normalized": 0.0,
+        "gripper_measured_normalized": 0.47554317116737366,
+        "gripper_residual_normalized": 0.47554317116737366,
+        "steps_used": 6
+      }
+    },
+    {
+      "model_step": 9,
+      "command": "move_to",
+      "start": 66,
+      "end": 75,
+      "parts": [
+        {
+          "start": 66,
+          "end": 75,
+          "steps": 9
+        }
+      ],
+      "feedback": {
+        "target_tcp_xyzrpy": [
+          0.351714,
+          0.040883,
+          0.115,
+          3.141592653589793,
+          -0.0,
+          0.0
+        ],
+        "measured_tcp_xyzrpy": [
+          0.35169360532346466,
+          0.040883420068084646,
+          0.1149394837011153,
+          3.1415776408309855,
+          0.00014683880243525138,
+          2.090323398737486e-05
+        ],
+        "tcp_error_xyz_m": [
+          2.039467653536242e-05,
+          -4.20068084643066e-07,
+          6.051629888470522e-05
+        ],
+        "tcp_translation_error_m": 6.386189567246476e-05,
+        "tcp_rotation_error_rad": 0.00014907718808862736,
+        "gripper_measured_normalized": 0.0,
+        "settle": {
+          "settled": true
+        }
+      }
+    },
+    {
+      "model_step": 11,
+      "command": "set_gripper",
+      "start": 75,
+      "end": 82,
+      "parts": [],
+      "feedback": {
+        "gripper_requested_normalized": 1.0,
+        "gripper_submitted_normalized": 1.0,
+        "gripper_measured_normalized": 1.0,
+        "gripper_residual_normalized": 0.0,
+        "steps_used": 7
+      }
+    },
+    {
+      "model_step": 12,
+      "command": "move_eef_chunk",
+      "start": 82,
+      "end": 92,
+      "parts": [
+        {
+          "start": 82,
+          "end": 84,
+          "steps": 2
+        },
+        {
+          "start": 84,
+          "end": 92,
+          "steps": 8
+        }
+      ],
+      "feedback": {
+        "target_tcp_xyzrpy": [
+          0.279717,
+          0.021987,
+          0.012,
+          3.141592653589793,
+          -0.0,
+          0.0
+        ],
+        "measured_tcp_xyzrpy": [
+          0.27976273048563205,
+          0.022017708628613002,
+          0.012123439895059415,
+          -3.1415574774829267,
+          -0.00041633499637627443,
+          4.204815716145913e-05
+        ],
+        "tcp_error_xyz_m": [
+          -4.573048563205617e-05,
+          -3.070862861300275e-05,
+          -0.00012343989505941497
+        ],
+        "tcp_translation_error_m": 0.00013517287035390795,
+        "tcp_rotation_error_rad": 0.0004199295788359215,
+        "gripper_measured_normalized": 1.0,
+        "settle": {
+          "settled": true
+        }
+      }
+    },
+    {
+      "model_step": 13,
+      "command": "set_gripper",
+      "start": 92,
+      "end": 98,
+      "parts": [],
+      "feedback": {
+        "gripper_requested_normalized": 0.0,
+        "gripper_submitted_normalized": 0.0,
+        "gripper_measured_normalized": 0.27997899055480957,
+        "gripper_residual_normalized": 0.27997899055480957,
+        "steps_used": 6
+      }
+    },
+    {
+      "model_step": 14,
+      "command": "move_to",
+      "start": 98,
+      "end": 107,
+      "parts": [
+        {
+          "start": 98,
+          "end": 107,
+          "steps": 9
+        }
+      ],
+      "feedback": {
+        "target_tcp_xyzrpy": [
+          0.279717,
+          0.021987,
+          0.115,
+          3.141592653589793,
+          -0.0,
+          0.0
+        ],
+        "measured_tcp_xyzrpy": [
+          0.27963028680982954,
+          0.0219829792808332,
+          0.11476711304655825,
+          3.1415330685061034,
+          0.0008690263805512628,
+          4.9210176631696414e-06
+        ],
+        "tcp_error_xyz_m": [
+          8.671319017045098e-05,
+          4.020719166799441e-06,
+          0.0002328869534417577
+        ],
+        "tcp_translation_error_m": 0.00024853908468395564,
+        "tcp_rotation_error_rad": 0.0008710807673601705,
+        "gripper_measured_normalized": 0.2638663351535797,
+        "settle": {
+          "settled": true
+        }
+      }
+    },
+    {
+      "model_step": 16,
+      "command": "move_eef_chunk",
+      "start": 107,
+      "end": 120,
+      "parts": [
+        {
+          "start": 107,
+          "end": 112,
+          "steps": 5
+        },
+        {
+          "start": 112,
+          "end": 120,
+          "steps": 8
+        }
+      ],
+      "feedback": {
+        "target_tcp_xyzrpy": [
+          0.389421,
+          0.140136,
+          0.016,
+          3.141592653589793,
+          -0.0,
+          0.0
+        ],
+        "measured_tcp_xyzrpy": [
+          0.3912598664091948,
+          0.14030582880103806,
+          0.02354290929017566,
+          -3.137229419559026,
+          -0.017344928335097185,
+          -6.38340645593193e-05
+        ],
+        "tcp_error_xyz_m": [
+          -0.0018388664091947837,
+          -0.0001698288010380522,
+          -0.007542909290175658
+        ],
+        "tcp_translation_error_m": 0.007765677823110175,
+        "tcp_rotation_error_rad": 0.01788527653083641,
+        "gripper_measured_normalized": 0.0,
+        "settle": {
+          "settled": true
+        }
+      }
+    },
+    {
+      "model_step": 17,
+      "command": "move_to",
+      "start": 120,
+      "end": 129,
+      "parts": [
+        {
+          "start": 120,
+          "end": 129,
+          "steps": 9
+        }
+      ],
+      "feedback": {
+        "target_tcp_xyzrpy": [
+          0.389421,
+          0.140136,
+          0.13,
+          3.141592653589793,
+          -0.0,
+          0.0
+        ],
+        "measured_tcp_xyzrpy": [
+          0.3893974364886202,
+          0.14011319185326296,
+          0.13000861100571592,
+          3.1415890553512495,
+          3.6670713981516114e-07,
+          -4.877489345048e-06
+        ],
+        "tcp_error_xyz_m": [
+          2.3563511379831592e-05,
+          2.2808146737052226e-05,
+          -8.61100571591944e-06
+        ],
+        "tcp_translation_error_m": 3.3905752396399586e-05,
+        "tcp_rotation_error_rad": 6.0722186155921865e-06,
+        "gripper_measured_normalized": 0.0,
+        "settle": {
+          "settled": true
+        }
+      }
+    },
+    {
+      "model_step": 19,
+      "command": "set_gripper",
+      "start": 129,
+      "end": 136,
+      "parts": [],
+      "feedback": {
+        "gripper_requested_normalized": 1.0,
+        "gripper_submitted_normalized": 1.0,
+        "gripper_measured_normalized": 1.0,
+        "gripper_residual_normalized": 0.0,
+        "steps_used": 7
+      }
+    },
+    {
+      "model_step": 20,
+      "command": "move_eef_chunk",
+      "start": 136,
+      "end": 148,
+      "parts": [
+        {
+          "start": 136,
+          "end": 139,
+          "steps": 3
+        },
+        {
+          "start": 139,
+          "end": 148,
+          "steps": 9
+        }
+      ],
+      "feedback": {
+        "target_tcp_xyzrpy": [
+          0.341295,
+          0.070092,
+          0.01,
+          3.141592653589793,
+          -0.0,
+          0.0
+        ],
+        "measured_tcp_xyzrpy": [
+          0.34130492660621675,
+          0.07016545505770574,
+          0.010115239353772173,
+          -3.1415368151328797,
+          -0.0002588235322525774,
+          8.92638908649234e-05
+        ],
+        "tcp_error_xyz_m": [
+          -9.92660621673691e-06,
+          -7.345505770574301e-05,
+          -0.00011523935377217263
+        ],
+        "tcp_translation_error_m": 0.00013701931130816617,
+        "tcp_rotation_error_rad": 0.0002794224156246069,
+        "gripper_measured_normalized": 1.0,
+        "settle": {
+          "settled": true
+        }
+      }
+    },
+    {
+      "model_step": 21,
+      "command": "set_gripper",
+      "start": 148,
+      "end": 154,
+      "parts": [],
+      "feedback": {
+        "gripper_requested_normalized": 0.0,
+        "gripper_submitted_normalized": 0.0,
+        "gripper_measured_normalized": 0.29934751987457275,
+        "gripper_residual_normalized": 0.29934751987457275,
+        "steps_used": 6
+      }
+    },
+    {
+      "model_step": 22,
+      "command": "move_to",
+      "start": 154,
+      "end": 162,
+      "parts": [
+        {
+          "start": 154,
+          "end": 162,
+          "steps": 8
+        }
+      ],
+      "feedback": {
+        "target_tcp_xyzrpy": [
+          0.341295,
+          0.070092,
+          0.09,
+          3.141592653589793,
+          -0.0,
+          0.0
+        ],
+        "measured_tcp_xyzrpy": [
+          0.34119293184204047,
+          0.07007597851669248,
+          0.08969108263137004,
+          3.141410881371441,
+          0.0009703809280093216,
+          1.1362693028373853e-05
+        ],
+        "tcp_error_xyz_m": [
+          0.00010206815795954505,
+          1.6021483307523954e-05,
+          0.0003089173686299518
+        ],
+        "tcp_translation_error_m": 0.0003257369144537988,
+        "tcp_rotation_error_rad": 0.0009873253757099892,
+        "gripper_measured_normalized": 0.29026493430137634,
+        "settle": {
+          "settled": true
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,302 @@
+[
+  {
+    "step": 0,
+    "artifact_id": "5524ad346c1d4586ad7504705c511752",
+    "matched_original_rgb": true
+  },
+  {
+    "step": 45,
+    "artifact_id": "0ac4ed6f760c42ef9b1e9935b3d8c7b7",
+    "matched_original_rgb": true
+  },
+  {
+    "step": 95,
+    "artifact_id": "f3ff6822d41a4cfabc16531b9e866d7b",
+    "matched_original_rgb": true
+  },
+  {
+    "baseline": {
+      "verified": false,
+      "status": "UNKNOWN",
+      "reason": "object_track_unresolved",
+      "method": "geometry",
+      "checks": [
+        {
+          "method": "geometry",
+          "status": "UNKNOWN",
+          "reason": "object_track_unresolved",
+          "measurements": {},
+          "segmentation_backend": "sam3",
+          "sam3_inferences": 0
+        }
+      ],
+      "acquired_at": 1797010036.9473515,
+      "missing_evidence": [
+        "object_track_unresolved"
+      ],
+      "supplement": "change_view_or_verification_method",
+      "verdict": "unknown",
+      "effect": "supported_by",
+      "goal": "carrot supported by plate",
+      "target": "carrot",
+      "observation": "object_track_unresolved",
+      "source_operation_id": "c38405f16d6c4d4e8682244e0e587073",
+      "source_operation_ids": [
+        "c38405f16d6c4d4e8682244e0e587073",
+        "c95f5ce535854dc195eb87ef41d3a744"
+      ],
+      "artifact_ids": [
+        "f3ff6822d41a4cfabc16531b9e866d7b"
+      ]
+    }
+  },
+  {
+    "prior": {
+      "center": [
+        0.4127542661327921,
+        0.1368328508531346,
+        0.047628421783159985
+      ],
+      "evidence": [
+        "754ce94b893f43199fc2343d925dbde4",
+        "ae08c311e2684e148fdcf959a07e19ab",
+        "36032dd9c32842afb3552e5d1ad3986b",
+        "13d14b59b7eb4087ab5decab77c7a36f",
+        "be48448213e74e03bd4f83057d67049f"
+      ]
+    },
+    "with_history": {
+      "verified": false,
+      "status": "UNKNOWN",
+      "reason": "identity_or_release_requires_independent_observation",
+      "method": "geometry",
+      "checks": [
+        {
+          "status": "UNKNOWN",
+          "method": "geometry.spatial_relation",
+          "frame_id": "base",
+          "instance_id": "a23864ac7f99430ead3dc5ae7ec8a61f",
+          "observation_id": "f3ff6822d41a4cfabc16531b9e866d7b",
+          "collision_check": "observed_depth_only",
+          "ik": "unverified",
+          "vertical_gap_m": 0.01124733474719426,
+          "relation": "supported_by",
+          "footprint_overlap": 0.8047882136279927,
+          "measured_tip_clearance_m": 0.1333424046714513,
+          "gripper_clearance_bound_m": 0.079,
+          "instance_ids": [
+            "91761d6d766d422a8504bd6f1f00546a",
+            "6e3a6b8b079f45b8bfb7fcc3349c7719"
+          ],
+          "object_ids": [
+            "f99c2b75e12d450b919dcaa402a1dc0f",
+            "1baa9a87d1804c92827f1512a680a8de"
+          ],
+          "source_name": "carrot",
+          "destination_name": "plate",
+          "source_region": {
+            "name": "carrot",
+            "pixel": [
+              257,
+              128
+            ],
+            "bounds": [
+              196,
+              76,
+              342,
+              187
+            ]
+          },
+          "destination_region": {
+            "name": "plate",
+            "pixel": [
+              301,
+              132
+            ],
+            "bounds": [
+              210,
+              87,
+              341,
+              189
+            ]
+          },
+          "source_mask": "f3ff6822d41a4cfabc16531b9e866d7b/instance-91761d6d766d422a8504bd6f1f00546a/mask.png",
+          "destination_mask": "f3ff6822d41a4cfabc16531b9e866d7b/instance-6e3a6b8b079f45b8bfb7fcc3349c7719/mask.png",
+          "reason": "observed_footprint_and_surface_gap",
+          "segmentation_backend": "sam3",
+          "sam3_inferences": 2
+        }
+      ],
+      "acquired_at": 1797010036.9473515,
+      "missing_evidence": [
+        "observed_footprint_and_surface_gap"
+      ],
+      "supplement": "change_view_or_verification_method",
+      "verdict": "unknown",
+      "effect": "supported_by",
+      "goal": "carrot supported by plate",
+      "target": "carrot",
+      "observation": "identity_or_release_requires_independent_observation",
+      "source_operation_id": "c38405f16d6c4d4e8682244e0e587073",
+      "source_operation_ids": [
+        "c38405f16d6c4d4e8682244e0e587073",
+        "c0486692113f4af683c6239049c9d479"
+      ],
+      "artifact_ids": [
+        "f3ff6822d41a4cfabc16531b9e866d7b"
+      ]
+    }
+  },
+  {
+    "geometry": [
+      {
+        "id": "c95f5ce535854dc195eb87ef41d3a744",
+        "task_id": "8395b37f5cc94af7a4ddd2090e684184",
+        "capability": "geometry.spatial_relation",
+        "dependencies": [],
+        "state": "succeeded",
+        "scope_id": null,
+        "source_node": null,
+        "app_call": null,
+        "waiting_reason": null,
+        "result": {
+          "status": "UNKNOWN",
+          "reason": "object_track_unresolved",
+          "measurements": {},
+          "segmentation_backend": "sam3",
+          "sam3_inferences": 0
+        },
+        "error": null,
+        "created_at": 1797010037.0237617,
+        "started_at": 1797010037.0303383,
+        "finished_at": 1797010037.1177475,
+        "approval": null,
+        "queue": "perception",
+        "kind": "query",
+        "owner": {
+          "acb_id": "8395b37f5cc94af7a4ddd2090e684184",
+          "session_id": "9fe0e16a6bcf460ba370c340cdba754a",
+          "source": "agent",
+          "origin": "agent",
+          "goal_generation": 0,
+          "agent_epoch": 1,
+          "attempt_id": "bdcd1ef5fdc94deb8d79b2d4473b9b90",
+          "agent_turn_id": 0,
+          "policy_revision": null,
+          "graph_revision": null,
+          "node_id": null,
+          "call_id": "8371b841aba14510828a1f8970c1e6b2",
+          "causal_operation_ids": [
+            "8371b841aba14510828a1f8970c1e6b2",
+            "c38405f16d6c4d4e8682244e0e587073"
+          ]
+        },
+        "resource_claims": [],
+        "uncertain_resources": [],
+        "ready_at": 1797010037.0277944,
+        "queue_wait_s": 0.002543926239013672,
+        "running_s": 0.08740925788879395,
+        "cancel_requested_at": null,
+        "cancellation_s": null
+      },
+      {
+        "id": "c0486692113f4af683c6239049c9d479",
+        "task_id": "8395b37f5cc94af7a4ddd2090e684184",
+        "capability": "geometry.spatial_relation",
+        "dependencies": [],
+        "state": "succeeded",
+        "scope_id": null,
+        "source_node": null,
+        "app_call": null,
+        "waiting_reason": null,
+        "result": {
+          "status": "UNKNOWN",
+          "method": "geometry.spatial_relation",
+          "frame_id": "base",
+          "instance_id": "a23864ac7f99430ead3dc5ae7ec8a61f",
+          "observation_id": "f3ff6822d41a4cfabc16531b9e866d7b",
+          "collision_check": "observed_depth_only",
+          "ik": "unverified",
+          "vertical_gap_m": 0.01124733474719426,
+          "relation": "supported_by",
+          "footprint_overlap": 0.8047882136279927,
+          "measured_tip_clearance_m": 0.1333424046714513,
+          "gripper_clearance_bound_m": 0.079,
+          "instance_ids": [
+            "91761d6d766d422a8504bd6f1f00546a",
+            "6e3a6b8b079f45b8bfb7fcc3349c7719"
+          ],
+          "object_ids": [
+            "f99c2b75e12d450b919dcaa402a1dc0f",
+            "1baa9a87d1804c92827f1512a680a8de"
+          ],
+          "source_name": "carrot",
+          "destination_name": "plate",
+          "source_region": {
+            "name": "carrot",
+            "pixel": [
+              257,
+              128
+            ],
+            "bounds": [
+              196,
+              76,
+              342,
+              187
+            ]
+          },
+          "destination_region": {
+            "name": "plate",
+            "pixel": [
+              301,
+              132
+            ],
+            "bounds": [
+              210,
+              87,
+              341,
+              189
+            ]
+          },
+          "source_mask": "f3ff6822d41a4cfabc16531b9e866d7b/instance-91761d6d766d422a8504bd6f1f00546a/mask.png",
+          "destination_mask": "f3ff6822d41a4cfabc16531b9e866d7b/instance-6e3a6b8b079f45b8bfb7fcc3349c7719/mask.png",
+          "reason": "observed_footprint_and_surface_gap",
+          "segmentation_backend": "sam3",
+          "sam3_inferences": 2
+        },
+        "error": null,
+        "created_at": 1797010037.6990378,
+        "started_at": 1797010037.706578,
+        "finished_at": 1797010038.2028003,
+        "approval": null,
+        "queue": "perception",
+        "kind": "query",
+        "owner": {
+          "acb_id": "8395b37f5cc94af7a4ddd2090e684184",
+          "session_id": "9fe0e16a6bcf460ba370c340cdba754a",
+          "source": "agent",
+          "origin": "agent",
+          "goal_generation": 0,
+          "agent_epoch": 1,
+          "attempt_id": "bdcd1ef5fdc94deb8d79b2d4473b9b90",
+          "agent_turn_id": 0,
+          "policy_revision": null,
+          "graph_revision": null,
+          "node_id": null,
+          "call_id": "c15f1278fdc645348835349c6f459e4b",
+          "causal_operation_ids": [
+            "c15f1278fdc645348835349c6f459e4b",
+            "c38405f16d6c4d4e8682244e0e587073"
+          ]
+        },
+        "resource_claims": [],
+        "uncertain_resources": [],
+        "ready_at": 1797010037.7038803,
+        "queue_wait_s": 0.0026977062225341797,
+        "running_s": 0.49622225761413574,
+        "cancel_requested_at": null,
+        "cancellation_s": null
+      }
+    ]
+  }
+]

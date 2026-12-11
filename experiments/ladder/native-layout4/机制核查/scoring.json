@@ -1,0 +1,235 @@
+{
+  "weights": {
+    "features": [
+      "axial_offset",
+      "relative_contact_height",
+      "jaw_axis_alignment",
+      "local_width_ratio"
+    ],
+    "mean": [
+      0.19914755352848254,
+      0.547326708181301,
+      0.01875090747700956,
+      0.3760167664416735
+    ],
+    "scale": [
+      0.2754131369559961,
+      0.12,
+      0.12,
+      0.12874919795529166
+    ],
+    "coef": [
+      -0.6490718909960597,
+      0.5532026212829608,
+      -0.0001149916844885079,
+      0.7072592118537683
+    ],
+    "bias": 0.2560432924918001,
+    "train_n": 30,
+    "positives": 16
+  },
+  "matched_executed": [
+    {
+      "revision": 6,
+      "contact_operation": "7685a8630bb146b5bc4102bb9c21a24a",
+      "grasp_plan": "e82848a22e9c4978b52e66d6ec611f7c",
+      "commanded_contact_offset_m": 0.0,
+      "candidate": {
+        "position_m": [
+          0.280206830597972,
+          0.0486248494405696,
+          0.012304013843603932
+        ],
+        "orientation_xyzw": [
+          0.9761178120009134,
+          0.213865151250785,
+          0.029932177680586168,
+          0.02365964738381101
+        ],
+        "model_pose": [
+          [
+            -0.4160987138748169,
+            0.9067314267158508,
+            0.0685546025633812,
+            0.27190402150154114
+          ],
+          [
+            0.9074037671089172,
+            0.4189315438270569,
+            -0.03338630497455597,
+            0.05183631181716919
+          ],
+          [
+            -0.05899209529161453,
+            0.04831470921635628,
+            -0.9970884323120117,
+            0.12149456143379211
+          ],
+          [
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ]
+        ],
+        "candidate_id": "9b71ceb0a13146ba904413025719e6b3-38",
+        "sample_index": 38,
+        "confidence": 0.9045277237892151,
+        "approach_m": [
+          0.2750652354057184,
+          0.051128822313661296,
+          0.0870856462670048
+        ],
+        "inspection_m": [
+          0.280206830597972,
+          0.0486248494405696,
+          0.08730401384360392
+        ],
+        "kinematics": [
+          {
+            "translation_error_m": 9.873874606849444e-11,
+            "rotation_error_rad": 8.759777465826836e-10,
+            "link": "ee_gripper_link",
+            "fixed_orientation_lower_bound_m": 0.0,
+            "status": "FEASIBLE"
+          },
+          {
+            "translation_error_m": 3.9559533143241085e-14,
+            "rotation_error_rad": 2.4045629749873896e-13,
+            "link": "ee_gripper_link",
+            "fixed_orientation_lower_bound_m": 0.0,
+            "status": "FEASIBLE"
+          },
+          {
+            "translation_error_m": 5.359662232339367e-11,
+            "rotation_error_rad": 4.786898042904517e-10,
+            "link": "ee_gripper_link",
+            "fixed_orientation_lower_bound_m": 0.0,
+            "status": "FEASIBLE"
+          }
+        ],
+        "ik": "feasible",
+        "width_m": 0.02446830202856593,
+        "jaw_support": {
+          "closed_gap_m": 0.008,
+          "negative_side_points": 456,
+          "positive_side_points": 3
+        },
+        "axis_fraction": -0.11848454771218633,
+        "features": [
+          0.017124390896055438,
+          0.4946156979618351,
+          0.35519735086008225,
+          0.3346867547428147
+        ],
+        "rank_score": 2.2071950410189394,
+        "control": {
+          "opening": 0.0,
+          "settle_steps": 7,
+          "speed_scale": 0.615
+        }
+      }
+    },
+    {
+      "revision": 9,
+      "contact_operation": "535242397e38403a8446fa9919edb0e4",
+      "grasp_plan": "d13b993325f84b6ea83156edf4f57cce",
+      "commanded_contact_offset_m": 0.0,
+      "candidate": {
+        "position_m": [
+          0.2197454016072882,
+          0.02986226843970093,
+          0.018694536010906954
+        ],
+        "orientation_xyzw": [
+          0.967790587485337,
+          0.030542703191221206,
+          -0.08240895357419409,
+          -0.23591796546122898
+        ],
+        "model_pose": [
+          [
+            -0.020234346389770508,
+            0.984551727771759,
+            -0.17392031848430634,
+            0.23790617287158966
+          ],
+          [
+            0.8868196606636047,
+            0.09800142049789429,
+            0.45160436630249023,
+            -0.019763804972171783
+          ],
+          [
+            0.461672306060791,
+            -0.14509807527065277,
+            -0.8751028776168823,
+            0.11465945839881897
+          ],
+          [
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ]
+        ],
+        "candidate_id": "062c1a875bcd439ebb98b54e3d6b3c04-331",
+        "sample_index": 331,
+        "confidence": 0.7578665018081665,
+        "approach_m": [
+          0.23278942549361117,
+          -0.004008059032985834,
+          0.08432725183217313
+        ],
+        "inspection_m": [
+          0.2197454016072882,
+          0.02986226843970093,
+          0.09369453601090695
+        ],
+        "kinematics": [
+          {
+            "translation_error_m": 6.404975963976132e-13,
+            "rotation_error_rad": 7.02709804442332e-12,
+            "link": "ee_gripper_link",
+            "fixed_orientation_lower_bound_m": 0.0,
+            "status": "FEASIBLE"
+          },
+          {
+            "translation_error_m": 7.251038513951605e-13,
+            "rotation_error_rad": 5.449065589082113e-12,
+            "link": "ee_gripper_link",
+            "fixed_orientation_lower_bound_m": 0.0,
+            "status": "FEASIBLE"
+          },
+          {
+            "translation_error_m": 1.4341447065523762e-13,
+            "rotation_error_rad": 1.7778331466908845e-12,
+            "link": "ee_gripper_link",
+            "fixed_orientation_lower_bound_m": 0.0,
+            "status": "FEASIBLE"
+          }
+        ],
+        "ik": "feasible",
+        "width_m": 0.019359805734800783,
+        "jaw_support": {
+          "closed_gap_m": 0.008,
+          "negative_side_points": 129,
+          "positive_side_points": 156
+        },
+        "axis_fraction": -0.2374260817685283,
+        "features": [
+          0.30989449033107047,
+          0.7852721374467422,
+          0.22851735639461707,
+          0.3960225249561413
+        ],
+        "rank_score": 2.086648855770038,
+        "control": {
+          "opening": 0.0,
+          "settle_steps": 7,
+          "speed_scale": 0.58
+        }
+      }
+    }
+  ]
+}

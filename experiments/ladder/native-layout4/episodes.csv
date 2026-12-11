@@ -1,0 +1,43 @@
+﻿group,case,level,first_operation,task,acb_id,status,revisions,matched,close_started,last_submitted,last_state,last_reason,official_task,official_subgoals
+ablation,A-carrot-1,L2,robot.snapshot,Controlled pick and place carrot,be11f17802c44fa5a9df0ce5f6217ebf,RUNNING,1,0,True,geometry.spatial_relation,succeeded,object_track_unresolved,0/1,1/2
+ablation,A-carrot-2,L2,robot.snapshot,Controlled pick and place carrot,903e6bb5b9f244f39a0d5fddf6741e80,RUNNING,1,0,True,geometry.spatial_relation,succeeded,object_track_unresolved,0/1,1/2
+ablation,A-spoon-1,L2,robot.snapshot,Controlled pick and place spoon,a3f1e1fd37484dd38b5c90cf78dc6a06,QUEUED,1,0,True,llm.chat,succeeded,,0/1,1/2
+ablation,A-spoon-2,L2,robot.snapshot,Controlled pick and place spoon,b1c5b1f8917f4f9f8fe77146d3d85c56,QUEUED,1,0,True,llm.chat,succeeded,,0/1,1/2
+ablation,B-carrot-1,L2,robot.snapshot,Controlled pick and place carrot,86fe570b1025401fa10d052928dc1909,QUEUED,1,0,True,robot.move_tip,succeeded,,0/1,0/2
+ablation,B-carrot-2,L2,robot.snapshot,Controlled pick and place carrot,96bf44a0b8744f75b349e54fa702cac1,RUNNING,1,0,True,geometry.spatial_relation,succeeded,object_track_unresolved,0/1,1/2
+ablation,B-spoon-1,L2,robot.snapshot,Controlled pick and place spoon,fb5f0ce8539f430ba93369c7e81ac952,QUEUED,1,0,True,perception.compare_instance,succeeded,target_remains_at_source_after_inspection,0/1,0/2
+ablation,B-spoon-2,L2,robot.snapshot,Controlled pick and place spoon,b0245f30365948f594b8805394843a5a,QUEUED,1,0,False,grasp.plan,timed_out,,0/1,0/2
+ablation,C-carrot-1,L2,robot.snapshot,Controlled pick and place carrot,c97a6f63968943999882f90c86859204,QUEUED,1,0,False,robot.move_tip,timed_out,,0/1,0/2
+ablation,C-carrot-2,L2,robot.snapshot,Controlled pick and place carrot,fd8a4a55833a421a8fb30bec91310367,RUNNING,1,0,True,geometry.spatial_relation,succeeded,object_track_unresolved,0/1,1/2
+ablation,C-spoon-1,L2,robot.snapshot,Controlled pick and place spoon,5397ec4113554ca6a11f40789f2f6ee0,QUEUED,1,0,True,perception.compare_instance,succeeded,target_remains_at_source_after_inspection,0/1,0/2
+ablation,C-spoon-2,L2,robot.snapshot,Controlled pick and place spoon,a43513402d6d44f1ba8fa07eb4c48acd,QUEUED,1,0,False,robot.move_tip,timed_out,,0/1,0/2
+ablation,D-carrot-1,L2,robot.snapshot,Controlled pick and place carrot,e4fe1dc4d7d44382a13d9c298a49b2fa,QUEUED,1,0,True,robot.move_tip,succeeded,,0/1,0/2
+ablation,D-carrot-2,L2,robot.snapshot,Controlled pick and place carrot,f128d882e8a743fca468db67f8c9285b,RUNNING,1,0,True,geometry.spatial_relation,succeeded,object_track_unresolved,0/1,1/2
+ablation,D-spoon-1,L2,robot.snapshot,Controlled pick and place spoon,173abd119b09421ab0ece9b1723fef22,QUEUED,2,0,True,perception.locate,succeeded,sam3_no_semantic_mask_at_requested_region,0/1,0/2
+ablation,D-spoon-2,L2,robot.snapshot,Controlled pick and place spoon,74c09d3bca464b778c7af15dbd6014b9,QUEUED,1,0,True,robot.move_tip,succeeded,,0/1,0/2
+ablation,E-carrot-1,L2,robot.snapshot,Controlled pick and place carrot,54fb2628e86b476e8e5272db584c529e,QUEUED,1,0,True,robot.move_tip,succeeded,,0/1,1/2
+ablation,E-carrot-2,L2,robot.snapshot,Controlled pick and place carrot,8c89f2ed772f411cb6908ea3928965d8,RUNNING,1,0,True,geometry.spatial_relation,succeeded,object_track_unresolved,0/1,1/2
+ablation,E-spoon-1,L2,robot.snapshot,Controlled pick and place spoon,514ffaad78b54c7290d5ad651cd335da,QUEUED,2,0,True,perception.locate,succeeded,sam3_no_semantic_mask_at_requested_region,0/1,0/2
+ablation,E-spoon-2,L2,robot.snapshot,Controlled pick and place spoon,483f38fc27534a60b318237d778f3c7c,QUEUED,2,0,True,perception.locate,succeeded,sam3_no_semantic_mask_at_requested_region,0/1,0/2
+association,D-spoon-1,L2,robot.snapshot,Controlled pick and place spoon,f6028225b61543d3975548d05095b8f5,QUEUED,1,0,False,robot.move_tip,timed_out,,0/1,0/2
+association,E-spoon-2,L2,robot.snapshot,Controlled pick and place spoon,3824cf4a30004543a98532359a8bdf03,QUEUED,2,0,True,llm.chat,cancelled,,0/1,0/2
+geometry,1-all2_plate-6,L3,llm.chat,put the carrot and the spoon on the plate,9b90bbbab43e43a6bb5a6942a6fe861b,WAITING_HUMAN,23,23,True,llm.chat,succeeded,,0/1,1/2
+geometry,1-all2_towel-12,L3,llm.chat,put the carrot and the spoon on the blue towel,65ede106e8a447bf98a3c382a45b1ccd,FAILED,5,5,True,robot.status,failed,,0/1,1/2
+geometry,1-split3-16,L3,llm.chat,put the carrot and the spoon on the plate and put the eggplant on the blue towel,2291ad0e25f141c88b5c09559cc4b8c2,FAILED,10,10,True,llm.chat,succeeded,,0/1,1/3
+geometry,2-all2_plate-6,L3,llm.chat,put the carrot and the spoon on the plate,752626e4f9da4d37ab2bd0bda0fdf77f,FAILED,12,12,True,perception.locate,succeeded,invalid_target_region,0/1,0/2
+geometry,2-all2_towel-12,L3,llm.chat,put the carrot and the spoon on the blue towel,539579ad578f4b95ad33acb44666cd79,FAILED,13,13,True,llm.chat,succeeded,,0/1,1/2
+geometry,2-split3-16,L3,llm.chat,put the carrot and the spoon on the plate and put the eggplant on the blue towel,c1ce4059381747fcbcb270d7259819c8,FAILED,10,10,True,perception.locate,succeeded,,0/1,1/3
+learned,1-all2_plate-6,L3,llm.chat,put the carrot and the spoon on the plate,605ddd39a6724edda0b6d15444205cc6,WAITING_HUMAN,1,1,False,llm.chat,succeeded,,0/1,0/2
+learned,1-all2_towel-12,L3,llm.chat,put the carrot and the spoon on the blue towel,8f59d22523704356991ba2763b58127c,FAILED,10,10,True,llm.chat,succeeded,,0/1,1/2
+learned,1-split3-16,L3,llm.chat,put the carrot and the spoon on the plate and put the eggplant on the blue towel,99a3e01f4c0e4d289e3cbe2e3d078e9b,WAITING_HUMAN,11,11,True,llm.chat,succeeded,,0/1,2/3
+learned,2-all2_plate-6,L3,llm.chat,put the carrot and the spoon on the plate,8fbc4bc2db274f9fa9b108f17b4e954a,WAITING_HUMAN,5,5,False,llm.chat,succeeded,,0/1,1/2
+learned,2-all2_towel-12,L3,llm.chat,put the carrot and the spoon on the blue towel,11cc4a5c87ba476895835108adc58fa2,FAILED,17,17,True,skill.load,succeeded,,0/1,0/2
+learned,2-split3-16,L3,llm.chat,put the carrot and the spoon on the plate and put the eggplant on the blue towel,3f2bac29522f45b8b2521ff2749dcd48,FAILED,19,19,True,llm.chat,succeeded,,0/1,1/3
+pad,D-spoon-1,L2,robot.snapshot,Controlled pick and place spoon,c626ad32bd4c4f1880713caa357ef79e,QUEUED,2,0,False,robot.set_gripper,failed,,0/1,0/2
+pad,E-spoon-2,L2,robot.snapshot,Controlled pick and place spoon,72909067bad14347b2e008c4638541d4,QUEUED,2,0,True,perception.locate,succeeded,sam3_no_semantic_mask_at_requested_region,0/1,0/2
+post_geometry,1-all2_plate-17,L3,llm.chat,put the carrot and the spoon on the plate,a3d53280c2f74195a516d5411583eb35,WAITING_HUMAN,6,6,True,llm.chat,succeeded,,1/1,2/2
+post_learned,1-all2_plate-17,L3,llm.chat,put the carrot and the spoon on the plate,3cb34665052147708670ef3732cc5012,WAITING_HUMAN,11,11,True,llm.chat,succeeded,,0/1,1/2
+probe,D-spoon-1,L2,robot.snapshot,Controlled pick and place spoon,c65ed2e1721842b6852586e7fd8eb9b8,QUEUED,1,0,False,perception.locate,timed_out,,0/1,0/2
+probe,E-spoon-2,L2,robot.snapshot,Controlled pick and place spoon,811ff4c58f2c4aab88953d20cb651737,QUEUED,2,0,True,perception.locate,succeeded,sam3_no_semantic_mask_at_requested_region,0/1,0/2
+Ultron-持物验证等待结果,布局4-勺子重试复测,L2,robot.snapshot,Controlled pick and place spoon,8f2488c2c2b649679ded71d23fa9b750,QUEUED,2,0,True,perception.locate,succeeded,scene_changed_since_observation,0/1,0/2
+Ultron-评测分层-163605,L3-layout4,L3,llm.chat,put the carrot and the spoon on the plate,9f17beffa37a4fdc86a61f4f6491d59f,WAITING_HUMAN,9,9,True,llm.chat,succeeded,,0/1,1/2

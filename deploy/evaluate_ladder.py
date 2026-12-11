@@ -176,7 +176,7 @@ def evaluate(root, task, layout):
 if __name__=='__main__':
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--root',type=Path,default=Path.cwd())
-    parser.add_argument('--task',choices=('all2_plate','split3'),required=True)
+    parser.add_argument('--task',required=True,help='Registered LADDER composition task name')
     parser.add_argument('--layout',type=int,choices=range(24),required=True)
     args=parser.parse_args()
     sys.exit(0 if evaluate(args.root,args.task,args.layout) else 1)

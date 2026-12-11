@@ -14,9 +14,9 @@ SPECS = [
     ('perception.locate','Segment a named region in a current snapshot, fit its calibrated point cloud and save mask and points. Use object_id for tracked identity. backend defaults to the configured perception adapter.',
      {'before':key,'target':_TARGET,'object_id':key,'backend':{'type':'string','enum':['sam3','grabcut']}}, ('before',),
      ['instance_id','object_id','observation_id','center_m','extent_m','yaw_rad','support_z_m','mask_ref','point_cloud_ref','quality']),
-    ('grasp.plan','Use a measured instance from before to plan a WidowX grasp. Returns ranked candidates using observed contact, tolerance and calibrated IK. Use top_k and exclude_sections on the current observation. Explicit section addresses the original five-slab grid. With backend=graspgenx, use each candidate orientation_xyzw unchanged throughout approach/contact/inspection. Read status and candidates before moving.',
-     {**common,'backend':{'type':'string','enum':['geometry','graspgenx']},'section':{'type':'integer','minimum':0,'maximum':4},'top_k':{'type':'integer','minimum':1,'maximum':9},'exclude_sections':{'type':'array','maxItems':9,'items':{'type':'integer','minimum':0,'maximum':8}}},tuple(common),
-     ['position_m','yaw_rad','approach_m','inspection_m','width_m','sections','pitch_rad','orientation_xyzw','control','method','candidates']),
+    ('grasp.plan','Use a measured instance from before to plan a WidowX grasp. Returns ranked candidates using observed contact, tolerance and calibrated IK. Use top_k and exclude_sections on the current observation. Explicit section addresses the original five-slab grid. With backend=graspgenx, use each candidate orientation_xyzw unchanged throughout approach/contact/inspection. For a transfer, supply destination_id from the same snapshot and optional next_instance_id/later_goals. operation_plan contains named approach, contact, inspection, optional clearance (lift vertically before transit if present), transit, release and retreat poses; each has position_m, orientation_xyzw, speed_scale. Verify actual effects between stages. Alternatives include switch costs from the inspection pose. After confirmed empty or lost payload, obtain a fresh snapshot, rebind its identity, and pass recovery_from (verification Operation ID) before moving. UNKNOWN needs supplementary evidence in place. step_budget includes estimated later work and retry headroom.',
+     {**common,'recovery_from':key,'destination_id':key,'next_instance_id':key,'later_goals':{'type':'integer','minimum':0,'maximum':32},'backend':{'type':'string','enum':['geometry','graspgenx']},'section':{'type':'integer','minimum':0,'maximum':4},'top_k':{'type':'integer','minimum':1,'maximum':9},'exclude_sections':{'type':'array','maxItems':9,'items':{'type':'integer','minimum':0,'maximum':8}}},tuple(common),
+     ['position_m','yaw_rad','approach_m','inspection_m','width_m','sections','pitch_rad','orientation_xyzw','control','method','candidates','operation_plan','alternatives','step_budget']),
     ('motion.plan','Estimate observed transfer clearance for a measured payload and current camera frame. object_frame identifies its original geometry.',
      {**common,'object_frame':key,'start_m':VEC3,'end_m':VEC3},(*common,'start_m','end_m'),['clearance_z_m','waypoints','waypoint_poses']),
     ('placement.plan','Rank current destination columns by occupancy for the measured payload. object_frame can reference its original geometry.',
@@ -30,6 +30,7 @@ number={'type':'number'}
 vec2={'type':'array','items':number,'minItems':2,'maxItems':2}
 result_fields={
     'orientation_xyzw':{'type':'array','items':number,'minItems':4,'maxItems':4},
+    'operation_plan':{'type':'object'},'alternatives':{'type':'array','items':{'type':'object'}},'step_budget':{'type':'object'},
     'control':{'type':'object'},'method':_TEXT,
     'status':{'type':'string','enum':['PASS','FAIL','UNKNOWN']},'reason':_TEXT,
     'object_id':TOKEN,'candidates':{'type':'array','items':{'type':'object'}},'waypoint_poses':{'type':'array','items':{'type':'object'}},'pitch_rad':number,'instance_id':TOKEN,'observation_id':TOKEN,'center_m':VEC3,'extent_m':VEC3,'yaw_rad':number,
@@ -65,8 +66,8 @@ class PerceptionSDK(SpatialSDK):
 
 
 class GraspSDK(SpatialSDK):
-    def plan(self,before,instance_id,section=None,top_k=None,exclude_sections=None,backend=None):
-        return self.call('grasp.plan',dict(before=before,instance_id=instance_id,section=section,top_k=top_k,exclude_sections=exclude_sections,backend=backend))
+    def plan(self,before,instance_id,section=None,top_k=None,exclude_sections=None,backend=None,destination_id=None,next_instance_id=None,later_goals=None,recovery_from=None):
+        return self.call('grasp.plan',dict(before=before,instance_id=instance_id,section=section,top_k=top_k,exclude_sections=exclude_sections,backend=backend,destination_id=destination_id,next_instance_id=next_instance_id,later_goals=later_goals,recovery_from=recovery_from))
 
 
 class MotionSDK(SpatialSDK):

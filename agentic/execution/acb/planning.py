@@ -27,14 +27,16 @@ effects with observed evidence. Never replay an unknown physical command. A succ
 declared result. At revision retain valid history. "invalidate" lists obsolete node IDs. Optional "preserve" maps new node IDs to original nodes with equivalent semantics and valid inputs.
 Budget for the entire task, including final evidence and failure recovery. Combine dependent calls
 in one SDK policy when possible. When you have an image and sufficient information, submit the remaining
-program together; it can bind named regions and use their live outputs inside the DAG. Prefer available
-non-language verification for physical effects. Check measured motion receipts, preserve the relevant
+program together; it can bind named regions and use their live outputs inside the DAG. Use the default multi-source effect verifier when evidence is uncertain. Omit methods to permit scheduled visual inference after inconclusive geometry. UNKNOWN calls for supplementary evidence while preserving the physical state. Check measured motion receipts, preserve the relevant
 before/after observations and gate all dependent actions on PASS. Closure proves only a gripper command.
 If a prerequisite fails, stop that dependent path, including later attempts on another target that
 assume the device is free. Supply evidence for the original goal after the final physical change.
 For COMPLETE supply "evidence" as an array of successful observation operation IDs and "answer".
-When a capability supplies ranked alternatives, a policy may branch on a confirmed failure,
-obtain a fresh observation, and try a different feasible candidate. Preserve object_id when remeasuring.
+For transfers, request complete paths from grasp.plan with a measured destination_id in the same frame; use operation_plan named poses and rates, checking each motion receipt and verification. When a capability supplies ranked alternatives, a policy may branch on a confirmed failure,
+use a fresh observation and grasp.plan(recovery_from=verification Operation ID) for the failed object before another movement.
+Select a new feasible contact from the current measured pose and remaining step_budget. Preserve object_id and verified subgoals.
+Avoid redundant commands when the measured gripper opening already satisfies the next stage. Check inspection motion before a held check.
+If holding is confirmed but a motion missed, repair only the remaining path. If retention is uncertain supplement evidence in place.
 Use the pose angles returned with each candidate or waypoint. You can request verification of a relation
 on a fresh image with earlier tracked IDs. Uncertain identities need new measurements.
 For physical changes use evidence.verify with a fresh observation_id or artifact_id. An optional predicate checks an intermediate effect,

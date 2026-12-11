@@ -177,6 +177,10 @@ class Planner:
                   samples=len(poses),rejected=dict(rejected),adaptation=mode)
         if selected:
             data.update(selected[0])
+        if args.get('destination_id') and selected:
+            from instance_geometry import Scene
+            from transfer_planning import complete_plans
+            data=complete_plans(store,args,info,shape,Scene(xyz),ik,stamp,data)
         (folder/'plan.json').write_text(json.dumps(dict(result=data,outcomes=status,descriptor=self.hand.descriptor,
             excluded_from_previous_attempts=old,features=[v for _,_,v in measured],
             ranking=ranking.tolist(),public_camera_metadata=str(frame/'metadata.json'))))

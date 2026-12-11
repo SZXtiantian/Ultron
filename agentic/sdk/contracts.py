@@ -191,7 +191,8 @@ def ladder_result(name, properties, optional=None):
     CONTRACTS[name] = replace(c, output_schema={'oneOf': [*c.output_schema.get('oneOf', [c.output_schema]), variant]})
 
 ladder_result('robot.status', {'step': {'type':'integer'}, 'frame_id':TEXT, 'position_m':VEC3,
-             'opening':num(0,1), 'cameras':{'type':'array','items':TEXT}, 'workspace_min_m':VEC3, 'workspace_max_m':VEC3})
+             'opening':num(0,1), 'cameras':{'type':'array','items':TEXT}, 'workspace_min_m':VEC3, 'workspace_max_m':VEC3},
+              {'remaining_steps':{'type':'integer','minimum':0},'control_horizon':{'type':'integer','minimum':1}})
 ladder_result('robot.arm_pose', {'frame_id':TEXT, 'position_m':VEC3, 'orientation_xyzw':POSE['orientation_xyzw']})
 ladder_result('robot.gripper_state', {'opening':num(0,1), 'acquired_at':num()})
 ladder_result('robot.set_gripper', {'opening':num(0,1), 'acquired_at':num(), 'command_completed':BOOL, 'target_reached':BOOL},

@@ -104,6 +104,14 @@ class Discovery:
                 self.graspgenx=PerceptionWorker(str(model_root/'venv/bin/python'),model_root,self.root,'graspgenx')
             if kernel.config.vision.get('sam3_root'):
                 self.sam3=PerceptionWorker(python,kernel.config.vision['sam3_root'],self.root)
+            from agentic.kernel.requests import ResourceClaim,ResourceUsage
+            gpu=(ResourceClaim("compute.gpu.local","capacity"),)
+            def perception_usage(name,params):
+                if name=="grasp.plan":
+                    accelerated=params.get("backend",kernel.config.vision.get("grasp_backend"))=="graspgenx"
+                else:
+                    accelerated=name in ("perception.compare_instance","perception.locate","geometry.spatial_relation") and params.get("backend",kernel.config.vision.get("instance_segmenter"))=="sam3"
+                return ResourceUsage(gpu if accelerated else ())
             async def compare_instance(**params):
                 return await compare(kernel,python,params)
             positions={'type':'array','minItems':2,'maxItems':2,'items':{
@@ -111,7 +119,8 @@ class Discovery:
             schema=obj({'before':_TEXT,'after':_TEXT,'target':_TARGET,'positions':positions},('before','target'))
             self.catalog.register(Capability('perception.compare_instance',
                       'Segment a named observed region; compare paired calibrated RGB-D artifacts with a measured translation.',
-                      (),compare_instance,partial(validate,schema=schema),queue='perception',kind='query',
+                      gpu,compare_instance,partial(validate,schema=schema),queue='perception',kind='query',
+                      resource_resolver=partial(perception_usage,'perception.compare_instance'),
                       metadata={'input_schema':schema,'parameters':list(schema['properties'])}))
             if kernel.config.robot.get('backend')=='ladder':
                 from agentic.sdk.spatial import CONTRACTS
@@ -138,18 +147,35 @@ class Discovery:
                         if changed:return dict(status='UNKNOWN',reason='scene_changed_since_observation')
                         tracks=[]
                         if _name in ('geometry.spatial_relation','perception.locate'):
-                            for previous in reversed(kernel.acbs.agent.history(op.task_id)):
+                            from agentic.kernel.services.physical_evidence import transport_receipts
+                            history=kernel.acbs.agent.history(op.task_id)
+                            with kernel.acbs.store.connection() as db:
+                                foreign=db.execute("SELECT MAX(json_extract(body,'$.started_at')) FROM native_operations WHERE acb!=? AND json_extract(body,'$.kind')='command' AND json_extract(body,'$.started_at')<=?",(op.task_id,photo['started_at'])).fetchone()[0]
+                            for previous in reversed(history):
                                 if previous['capability']=='perception.locate' and previous['state']=='succeeded':
                                     item=previous['result']
                                     if item.get('status')=='PASS' and item.get('observation_id'):
-                                        tracks.append({k:item.get(k) for k in ('observation_id','instance_id','object_id','name')})
+                                        track={k:item.get(k) for k in ('observation_id','instance_id','object_id','name')}
+                                        carry=transport_receipts(history,previous,photo['started_at'],foreign)
+                                        if carry:track['carry']=carry
+                                        tracks.append(track)
+                        feedback={}
                         rejected=[]
                         if _name=='grasp.plan':
-                            from agentic.kernel.services.physical_evidence import unsuccessful_grasps
-                            rejected=unsuccessful_grasps(kernel.acbs.agent.history(op.task_id))
-                        return _output(await compare(kernel,python,dict(operation=_name,_tracks=tracks,_rejected=rejected,_urdf=kernel.config.vision.get('kinematics_urdf'),**params)))
+                            from agentic.kernel.services.physical_evidence import unsuccessful_grasps,recovery_feedback,measured_transfer_costs
+                            journal=kernel.acbs.agent.history(op.task_id)
+                            rejected=unsuccessful_grasps(journal)
+                            feedback['_transfer_costs']=measured_transfer_costs(journal)
+                            if params.get('recovery_from'):
+                                with kernel.acbs.store.connection() as db:
+                                    foreign=db.execute("SELECT MAX(json_extract(body,'$.started_at')) FROM native_operations WHERE acb!=? AND json_extract(body,'$.kind')='command' AND json_extract(body,'$.started_at')<=?",(op.task_id,photo['started_at'])).fetchone()[0]
+                                event=recovery_feedback(journal,params['recovery_from'],params['instance_id'],photo['started_at'],foreign)
+                                if event['status']!='PASS':return event
+                                feedback['_feedback_operation']=event['feedback_operation']
+                        return _output(await compare(kernel,python,dict(operation=_name,_tracks=tracks,_rejected=rejected,**feedback,_urdf=kernel.config.vision.get('kinematics_urdf'),**params)))
                     meta={'input_schema':schema,'parameters':list(schema['properties']),'output_schema':contract.output_schema}
-                    self.catalog.register(Capability(name,description,(),geometric,partial(validate,schema=schema),
+                    self.catalog.register(Capability(name,description,gpu if name in ('grasp.plan','perception.locate','geometry.spatial_relation') else (),geometric,partial(validate,schema=schema),
+                                                     resource_resolver=partial(perception_usage,name),
                                                      queue='perception',kind='query',metadata=meta))
         for name,handler,validator in (
             ('capability.search',self.search,arguments(optional={'query':text_arg})),
@@ -342,7 +368,7 @@ class Discovery:
     async def verify(self,observation_id=None,artifact_id=None,predicate=None,effect=None,target=None,
                      before_artifact_id=None,grip_operation_id=None,pose_operation_id=None,
                      binding_operation_id=None,methods=None,instance_id=None,destination_id=None,position_m=None):
-        """Return status PASS, FAIL or UNKNOWN plus verified, reason, method and evidence IDs. For payload_held, check registered sensor feedback, then calibrated instance tracking, then optionally VLM (one shared model call). Supply a fresh post-action observation or artifact, target and optionally its original binding and receipt IDs."""
+        """Return status PASS, FAIL or UNKNOWN plus verified, reason, method and evidence IDs. For payload_held, check registered sensor feedback, then calibrated instance tracking, then optionally VLM (one shared model call). Omit methods for automatic multimodal fallback. Explicit methods restrict evidence sources. Supply a fresh post-action observation or artifact, target and optionally its original binding and receipt IDs."""
         from agentic.kernel.services.physical_evidence import binding_for, sensor_verdict
         import json
         from agentic.execution.acb.planning import message
@@ -445,6 +471,11 @@ class Discovery:
                 return answer('PASS','observed_support_with_measured_open_and_clear_gripper','geometry')
             if methods is not None and 'vlm' not in methods:
                 return answer('UNKNOWN',actual.get('reason') if not actual.get('source_name') else 'identity_or_release_requires_independent_observation','geometry')
+            if release:
+                refs.append(release['id'])
+                causes.append(release['id'])
+            if release and (not receipt.get('command_completed') or receipt.get('target_opening')!=1):
+                return answer('UNKNOWN','release_not_confirmed','sensor')
             if actual.get('reason')=='ambiguous_object_track':
                 return answer('UNKNOWN','ambiguous_object_track','geometry')
             anchors=[]
@@ -460,6 +491,7 @@ class Discovery:
                     causes.extend([record['id'],anchor['id']])
                     anchors.append(dict(frame=info['observation_id'],region=info['region']))
             context={'geometry':actual,'anchors':anchors,'image_order':[f['result']['artifact_id'] for f in frames],
+                     'release_receipt':{k:receipt.get(k) for k in ('target_reached','target_opening','opening')},
                      'question':'Use identified regions in the reference frames. In the final frame, is the same target resting on the same destination with the gripper released? If identities, contact or release are ambiguous, return unknown.'}
         if effect=='payload_held':
             if not target:raise AgenticError('arguments','Payload verification requires a named target')

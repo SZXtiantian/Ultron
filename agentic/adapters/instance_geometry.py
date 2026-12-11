@@ -88,7 +88,7 @@ def associate_region(store,info,tracks,image,xyz,load):
                 if np.count_nonzero(current&(earlier>0))<.80*union:continue
                 evidence={'same_frame_mask_iou':np.count_nonzero(current&(earlier>0))/union}
             else:
-                region,evidence=project_track(store,source,image,xyz,stamp,load)
+                region,evidence=project_track(store,source,image,xyz,stamp,load,track.get("carry"))
                 x,y=region['pixel']
                 if not current[y,x]:continue
                 lx,ty,rx,by=region['bounds']
@@ -119,7 +119,7 @@ def resolve_instance(store, frame, key, tracks, image, xyz, load, segment):
     _,source=detection(store,old,track['instance_id'])
     if old==frame:return detection(store,frame,track['instance_id'])
     stamp=json.loads((store/frame/'metadata.json').read_text())
-    region,association=project_track(store,source,image,xyz,stamp,load)
+    region,association=project_track(store,source,image,xyz,stamp,load,track.get("carry"))
     info=measure(store,dict(before=frame,target=region),image,xyz,segment)
     info.update(object_id=source.get('object_id',source['instance_id']),association=association,
                 source_instance_id=source['instance_id'],source_observation_id=old)
@@ -131,6 +131,12 @@ def detection(store, frame, key):
     if len(key)!=32 or any(c not in '0123456789abcdef' for c in key):
         raise ValueError('invalid_instance_id')
     folder = store / frame / ('instance-'+key)
+    if not (folder/'instance.json').is_file():
+        # A stable identity may only resolve through an actual segmentation in this same frame.
+        matches=[f.parent for f in (store/frame).glob('instance-*/instance.json')
+                 if json.loads(f.read_text()).get('object_id')==key]
+        if len(matches)!=1:raise ValueError('expected_unique_instance_in_current_observation')
+        folder=matches[0]
     info = json.loads((folder/'instance.json').read_text())
     points = np.load(folder/'points.npy', allow_pickle=False)
     return Detection(info['name'],np.asarray(info['center_m']),np.asarray(info['extent_m']),
@@ -259,6 +265,9 @@ def plan(store, params, load, segment):
                         candidates=[],geometric_candidates=choices)
         result.update(candidates[0])
         result.update(candidates=candidates,sections=obj.cross_section_m(),object_id=info.get('object_id',info['instance_id']))
+        if params.get('destination_id'):
+            from transfer_planning import complete_plans
+            return complete_plans(store,params,info,obj,scene,model,metadata,result)
     elif kind=='motion.plan':
         start,end = np.asarray(params['start_m']),np.asarray(params['end_m'])
         radius = max(PLACE_CLEARANCE_M,.5*np.linalg.norm(obj.extent_m[:2]))

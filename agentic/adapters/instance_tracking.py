@@ -5,7 +5,23 @@ import cv2
 import numpy as np
 
 
-def project_track(store, source, current_image, current_xyz, current_stamp, load):
+def predicted_center(source, carry):
+    from scipy.spatial.transform import Rotation
+    original=np.asarray(source['center_m'])
+    if not carry or source['instance_id']!=carry.get('source_instance_id'):
+        return original
+    endpoints=(carry['contact'],carry['release'])
+    if any(p['frame_id']!='base' for p in endpoints):return original
+    try:
+        a,b=(np.asarray(p['position_m'],dtype=float) for p in endpoints)
+        left,right=(Rotation.from_quat(p['orientation_xyzw']) for p in endpoints)
+        center=b+right.apply(left.inv().apply(original-a))
+        return center if center.shape==(3,) and np.isfinite(center).all() else original
+    except (TypeError,ValueError):
+        return original
+
+
+def project_track(store, source, current_image, current_xyz, current_stamp, load, carry=None):
     """Return a current image region only for a unique appearance/shape/continuity match."""
     folder=store/source['observation_id']
     origin=json.loads((folder/'metadata.json').read_text())
@@ -40,6 +56,7 @@ def project_track(store, source, current_image, current_xyz, current_stamp, load
     mask=cv2.morphologyEx(mask,cv2.MORPH_CLOSE,np.ones((3,3),np.uint8))
     count,labels,stats,_=cv2.connectedComponentsWithStats(mask)
     alternatives=[]
+    expected=predicted_center(source,carry)
     old_extent=np.asarray(source['extent_m'])[:2]
     for label in range(1,count):
         x,y,w,h,size=stats[label]
@@ -49,7 +66,7 @@ def project_track(store, source, current_image, current_xyz, current_stamp, load
         pts=pts[np.isfinite(pts).all(axis=1)]
         if len(pts)<24:continue
         center=np.median(pts,axis=0)
-        dist=float(np.linalg.norm(center-source['center_m']))
+        dist=float(np.linalg.norm(center-expected))
         shared=float(np.minimum(fg,np.bincount(current[part],minlength=4096)/size).sum())
         planar=pts[:,:2]-center[:2]
         _,_,axes=np.linalg.svd(planar,full_matrices=False)
@@ -68,4 +85,7 @@ def project_track(store, source, current_image, current_xyz, current_stamp, load
     alternatives.sort(key=lambda v:-v[0])
     if not alternatives or alternatives[0][0]<.53:raise ValueError('object_track_unresolved')
     if len(alternatives)>1 and alternatives[0][0]-alternatives[1][0]<.12:raise ValueError('ambiguous_object_track')
-    return alternatives[0][1],alternatives[0][2]
+    region,match=alternatives[0][1:]
+    if carry:
+        match.update(predicted_center_m=expected.tolist(),source_operation_ids=carry['source_operation_ids'])
+    return region,match

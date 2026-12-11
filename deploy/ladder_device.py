@@ -13,6 +13,12 @@ from scipy.spatial.transform import Rotation
 
 class Device:
     def __init__(self, arm, out, root):
+        from sys import path
+        path.insert(0,str(root.parent/"src/Ultron/agentic/adapters"))
+        from control_cost import interpolation_steps
+        self.interpolation_steps=interpolation_steps
+        self.settle_history=[]
+        self.horizon=int(os.environ.get("ULTRON_LADDER_HORIZON","0")) or None
         self.arm = arm
         self.out = out
         self.root = root
@@ -45,9 +51,7 @@ class Device:
         cfg = self.arm._config
         # Cubic easing bounds the increments and starts/stops the guarded
         # transfer smoothly. Keep the legacy interpolation for default calls.
-        factor = 1.5/speed if speed < 1. else 1.
-        count = max(1, int(np.ceil(factor*np.linalg.norm(target-start)/cfg.max_step_m)),
-                    int(np.ceil(factor*np.linalg.norm(rotation_delta)/0.2)))
+        count = self.interpolation_steps(np.linalg.norm(target-start),np.linalg.norm(rotation_delta),speed,cfg.max_step_m)
         samples = []
         started = time.monotonic()
         def capture():
@@ -78,6 +82,7 @@ class Device:
             self.step(target,goal)
             actual, err, angle = capture()
         reached = err < .005 and angle < .10
+        self.settle_history.append(max(0,len(samples)-1-min(count,40)))
         result = dict(simulated=True, frame_id='base', position_m=actual.tolist(),
                       target_reached=reached, command_completed=True, command_may_have_been_sent=True,
                       target_position_m=target.tolist(), orientation_xyzw=samples[-1]['orientation_xyzw'],
@@ -114,6 +119,9 @@ class Device:
                     commanded_yaw_rad=self.yaw_rad,commanded_pitch_rad=self.pitch_rad,
                     robot=obs.get('robot'),workspace_min_m=list(self.arm._config.workspace_min_m),
                     workspace_max_m=list(self.arm._config.workspace_max_m))
+        proprio['control_cost']={'max_step_m':self.arm._config.max_step_m,
+                    'settle_estimate':int(np.median(self.settle_history[-16:])) if self.settle_history else 2,
+                    'remaining_steps':max(0,self.horizon-obs['step']) if self.horizon is not None else None}
         metadata.write_text(json.dumps({**result, 'step':obs['step'],'proprioception':proprio}))
         self.snapshots[artifact] = (obs['step'], camera, img.size)
         return result
@@ -150,7 +158,8 @@ class Device:
         position = self.measured()[0].tolist()
         opening = float(np.clip(obs['gripper'],0,1))
         if name == 'status':
-            return dict(**tag, step=obs['step'], frame_id='base', position_m=position, opening=opening,
+            budget={} if self.horizon is None else dict(control_horizon=self.horizon,remaining_steps=max(0,self.horizon-obs['step']))
+            return dict(**tag, **budget,step=obs['step'], frame_id='base', position_m=position, opening=opening,
                         cameras=list(obs['images']), workspace_min_m=list(self.arm._config.workspace_min_m),
                         workspace_max_m=list(self.arm._config.workspace_max_m))
         if name == 'snapshot':

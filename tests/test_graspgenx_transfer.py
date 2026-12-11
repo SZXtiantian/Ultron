@@ -7,6 +7,23 @@ import unittest
 from agentic.kernel.services.physical_evidence import measured_attempt, unsuccessful_grasps
 
 
+class OfflineInference(unittest.TestCase):
+    @unittest.skipUnless(sys.platform.startswith('linux'), 'Linux deployment')
+    def test_worker_denies_internet_and_retains_local_ipc(self):
+        import subprocess
+        check=("""
+from agentic.adapters.offline_worker import restrict_network
+import socket
+restrict_network()
+with socket.socket(socket.AF_UNIX):pass
+for family in (socket.AF_INET,socket.AF_INET6):
+    try:socket.socket(family).close()
+    except PermissionError:continue
+    raise AssertionError("Internet socket available")
+""")
+        subprocess.run([sys.executable,'-c',check],check=True)
+
+
 class CommandFeedback(unittest.TestCase):
     def setUp(self):
         self.c=dict(position_m=[.2,.1,.03],approach_m=[.2,.1,.1],candidate_id='c',model_pose=[[1]],
@@ -22,6 +39,25 @@ class CommandFeedback(unittest.TestCase):
         self.assertEqual(measured_attempt([self.plan,self.move,self.grip],'g')['candidate'],'c')
         self.move['result']['orientation_xyzw']=[1,0,0,0]
         self.assertIsNone(measured_attempt([self.plan,self.move,self.grip],'g'))
+
+    def test_recovery_binds_current_target_and_requires_confirmed_failure(self):
+        from agentic.kernel.services.physical_evidence import recovery_feedback
+        observation=dict(id='s',capability='perception.locate',state='succeeded',finished_at=7,
+                         result=dict(status='PASS',instance_id='new',object_id='o'))
+        check=dict(id='v',capability='evidence.verify',state='succeeded',started_at=5.5,finished_at=6,
+                   result=dict(status='FAIL',effect='payload_held',source_operation_ids=['g']))
+        journal=[self.plan,self.move,self.grip,check,observation]
+        self.assertEqual(recovery_feedback(journal,'v','new',8)['status'],'PASS')
+        self.assertEqual(recovery_feedback(journal,'v','other',8)['status'],'UNKNOWN')
+        opened=dict(id='open',kind='command',capability='robot.set_gripper',started_at=6.1,finished_at=6.9,
+                    state='succeeded',result=dict(target_reached=True,target_opening=1.))
+        self.assertEqual(recovery_feedback(journal+[opened],'v','new',8)['gripper_state'],'observed_open')
+        self.assertEqual(recovery_feedback(journal,'v','new',8,7)['reason'],'intervening_foreign_operation')
+        for status,reason in [('PASS','keep_holding_and_correct_remaining_path'),('UNKNOWN','supplement_evidence_in_place')]:
+            check['result']['status']=status
+            self.assertEqual(recovery_feedback(journal,'v','new',8)['reason'],reason)
+        journal.append(dict(id='x',kind='command',started_at=7,capability='robot.set_gripper'))
+        self.assertEqual(recovery_feedback(journal,'v','new',8)['reason'],'physical_state_changed_after_feedback')
 
     def test_uncertain_motion_never_penalizes_a_candidate(self):
         self.move['result']=dict(target_reached=False,target_position_m=self.c['position_m'],command_completed=False)

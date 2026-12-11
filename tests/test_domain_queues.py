@@ -30,6 +30,31 @@ class AdmissionTests(unittest.IsolatedAsyncioTestCase):
             self.assertFalse(entered.is_set());self.assertNotIn('base',resources.held)
         await job;self.assertTrue(entered.is_set());self.assertFalse(resources.held)
 
+    async def test_two_registered_inference_workers_share_gpu_admission(self):
+        from agentic.kernel.services.discovery import Discovery
+        from types import SimpleNamespace
+        with tempfile.TemporaryDirectory() as temp:
+            catalog=Catalog()
+            config=SimpleNamespace(root=Path(temp),robot={'backend':'ladder'},
+                 vision={'geometry_python':'python','grasp_backend':'graspgenx','instance_segmenter':'sam3'})
+            Discovery(SimpleNamespace(catalog=catalog,config=config))
+            grasp=catalog.capabilities['grasp.plan']
+            locate=catalog.capabilities['perception.locate']
+            self.assertFalse(locate.resource_resolver({'backend':'grabcut'}).resources)
+            claims=locate.resource_resolver({}).resources
+            self.assertEqual([c.name for c in claims],['compute.gpu.local'])
+            resources=Resources(queues={'perception':{'max_inflight':2}})
+            entered=asyncio.Event()
+            async def other():
+                async with resources.acquire(grasp.resource_resolver({}).resources,queue=grasp.queue,owner='second'):
+                    entered.set()
+            async with resources.acquire(claims,queue=locate.queue,owner='first'):
+                job=asyncio.create_task(other())
+                await until(lambda:len(resources.waiters)==1)
+                self.assertFalse(entered.is_set())
+            await job
+            self.assertTrue(entered.is_set())
+
     async def test_lane_capacity_is_independent_of_resource_capacity(self):
         resources=Resources(queues={'model':{'max_inflight':1}})
         async with resources.acquire(['provider.a'],queue='model',owner='a'):

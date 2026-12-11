@@ -63,6 +63,51 @@ def support_reference(history, key, name, binding_id=None):
     return next(iter(matches.values())) if len(matches)==1 else None
 
 
+def transport_receipts(history, binding, cutoff, foreign_command_at=None):
+    """Select measured endpoints of one owned, positively identified carry before acquisition."""
+    source = binding['result']
+    observed = source.get('acquired_at')
+    if observed is None or (foreign_command_at is not None and foreign_command_at >= observed):
+        return None
+    past = [o for o in history if o.get('started_at') is not None and observed <= o['started_at'] <= cutoff]
+    commands = [o for o in past if o['kind']=='command']
+    if any(o['state']!='succeeded' or not o.get('finished_at') or o['finished_at']>cutoff for o in commands):
+        return None
+    grips = [o for o in commands if o['capability']=='robot.set_gripper']
+    if len(grips)<2:
+        return None
+    close, release = grips[-2:]
+    closed, opened = close['result'], release['result']
+    if not (closed.get('command_completed') and closed.get('target_opening')==0
+            and opened.get('target_reached') and opened.get('target_opening')==1):
+        return None
+    verified = [o for o in past if o['capability']=='evidence.verify' and o['state']=='succeeded'
+                and close['finished_at'] <= o['started_at'] and o['finished_at'] <= release['started_at']
+                and (o.get('result') or {}).get('effect')=='payload_held']
+    if not verified:
+        return None
+    held = verified[-1]
+    evidence = held['result']
+    refs = evidence.get('source_operation_ids', [])
+    attempt = evidence.get('grasp_attempt') or {}
+    if evidence.get('status')!='PASS' or close['id'] not in refs:
+        return None
+    if binding['id'] not in refs and not (source.get('object_id') and attempt.get('object_id')==source['object_id']):
+        return None
+    moves = [o for o in commands if o['capability']=='robot.move_tip']
+    contact = [o for o in moves if o['finished_at'] <= close['started_at']]
+    end = [o for o in moves if close['finished_at'] <= o['started_at'] and o['finished_at'] <= release['started_at']]
+    if not contact or not end or any(o['capability'] not in ('robot.set_gripper','robot.move_tip') for o in commands):
+        return None
+    if any(not o['result'].get('target_reached') for o in moves if o['started_at']>=contact[-1]['started_at']):
+        return None
+    def pose(op):
+        r=op['result']
+        return {k:r.get(k) for k in ('frame_id','position_m','orientation_xyzw')}
+    return dict(contact=pose(contact[-1]),release=pose(end[-1]),source_instance_id=source['instance_id'],
+                source_operation_ids=[binding['id'],contact[-1]['id'],close['id'],held['id'],end[-1]['id'],release['id']])
+
+
 def measured_attempt(history,grip_id):
     """Join the journal's measured contact to a unique offered model candidate."""
     import math
@@ -142,6 +187,65 @@ def unsuccessful_grasps(history):
     return rejected
 
 
+def recovery_feedback(history, event_id, instance_id, frame_time, foreign_command_at=None):
+    """Resolve physical feedback exclusively from this ACB's completed operation journal."""
+    event=next((op for op in history if op['id']==event_id),None)
+    if not event or not event.get('finished_at') or event['finished_at']>frame_time:
+        return dict(status='UNKNOWN',reason='feedback_requires_fresh_owned_observation')
+    value=event.get('result') or {}
+    if foreign_command_at is not None and foreign_command_at>=event['started_at']:
+        return dict(status='UNKNOWN',reason='intervening_foreign_operation')
+    # An acknowledged reopen after confirmed failure does not erase the failed contact.
+    # A new frame must still establish the current target identity below.
+    subsequent=[op for op in history if op.get('kind')=='command' and
+                event['finished_at']<(op.get('started_at') or 0)<=frame_time]
+    for op in subsequent:
+        receipt=op.get('result') or {}
+        if not (value.get('effect')=='payload_held' and value.get('status')=='FAIL' and
+                op['capability']=='robot.set_gripper' and op.get('state')=='succeeded' and
+                0<(op.get('finished_at') or 0)<=frame_time and receipt.get('target_reached') and receipt.get('target_opening')==1.):
+            return dict(status='UNKNOWN',reason='physical_state_changed_after_feedback')
+    detail=dict(feedback_operation=event_id)
+    if event['capability']=='robot.move_tip':
+        reason='correct_remaining_pose_after_checking_retention' if value.get('command_completed') and value.get('target_reached') is False else 'reconcile_motion_state'
+        return dict(status='UNKNOWN',reason=reason,measured_pose=value.get('position_m'),**detail)
+    if event['capability']!='evidence.verify' or value.get('effect')!='payload_held':
+        return dict(status='UNKNOWN',reason='expected_payload_feedback',**detail)
+    if value.get('status')!='FAIL':
+        reason='keep_holding_and_correct_remaining_path' if value.get('status')=='PASS' else 'supplement_evidence_in_place'
+        return dict(status='UNKNOWN',reason=reason,**detail)
+    identities={(op.get('result') or {}).get('object_id') for op in history if op['capability']=='perception.locate'
+                and (op.get('result') or {}).get('instance_id')==instance_id and (op.get('result') or {}).get('status')=='PASS'}
+    matched=[r for r in unsuccessful_grasps(history) if r['operation_id']==event_id and r.get('object_id') in identities and r.get('object_id')]
+    if not matched:
+        return dict(status='UNKNOWN',reason='remeasure_and_bind_failed_target',**detail)
+    return dict(status='PASS',reason='confirmed_failed_contact',rejected=matched,gripper_state='observed_open' if subsequent else 'needs_observation',**detail)
+
+
+def measured_transfer_costs(history):
+    """Count acknowledged physical steps through a verified release, once per release."""
+    recent=[]
+    steps=0
+    closed=False
+    for op in sorted(history,key=lambda entry:entry.get('finished_at') or float('inf')):
+        value=op.get('result') or {}
+        if op['capability'] in ('robot.move_tip','robot.set_gripper'):
+            steps+=value.get('steps_used',0)
+            closed|=value.get('target_opening')==0.
+        if op['capability']=='evidence.verify' and value.get('effect')=='supported_by' and value.get('status')=='PASS' and closed:
+            recent.append(steps)
+            steps=0
+            closed=False
+    return recent
+
+
+def offline_environment():
+    import os
+    allowed=('PATH','HOME','LANG','TMPDIR','LD_LIBRARY_PATH','CUDA_VISIBLE_DEVICES','CUDA_HOME',
+             'OMP_NUM_THREADS','OPENBLAS_NUM_THREADS','MKL_NUM_THREADS','TORCH_HOME','HF_HOME')
+    return {k:os.environ[k] for k in allowed if k in os.environ}
+
+
 class PerceptionWorker:
     """A private adapter process. Admission and operation ownership stay in the Kernel."""
     def __init__(self,python,model_root,runtime,adapter='sam3'):
@@ -167,7 +271,8 @@ class PerceptionWorker:
                 log.parent.mkdir(parents=True,exist_ok=True)
                 with log.open('ab') as stream:
                     self.process=await asyncio.create_subprocess_exec(
-                        self.python,'-u',str(script),str(store),str(self.root),
+                        self.python,'-u',str(script.with_name('offline_worker.py')),script.name,str(store),str(self.root),
+                        env=offline_environment(),
                         stdin=asyncio.subprocess.PIPE,stdout=asyncio.subprocess.PIPE,stderr=stream,limit=2**20)
             try:
                 self.process.stdin.write(json.dumps(params).encode()+b'\n')
@@ -213,7 +318,7 @@ async def compare(kernel, python, params):
             if worker is None:return dict(status='UNKNOWN',reason='sam3_not_configured')
             return await worker.request(store,params)
     worker=Path(__file__).resolve().parents[2]/'adapters/rgbd_evidence.py'
-    child=await asyncio.create_subprocess_exec(python,str(worker),str(store),
+    child=await asyncio.create_subprocess_exec(python,str(worker.with_name('offline_worker.py')),worker.name,str(store),env=offline_environment(),
                 stdin=asyncio.subprocess.PIPE,stdout=asyncio.subprocess.PIPE,stderr=asyncio.subprocess.PIPE)
     try:
         out,err=await asyncio.wait_for(child.communicate(json.dumps(params).encode()),None if verifying_evidence() else 20)

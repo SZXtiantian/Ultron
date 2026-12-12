@@ -37,6 +37,7 @@ class EffectState:
                     raise AgenticError('pose_precondition','Gripper actuation requires a confirmed tip position after a missed movement',
                                        {'command_may_have_been_sent':False})
                 if params['opening'] < state.get('opening',1):
+                    state.pop('release_attempt', None)
                     state.update(owner=op.task_id,verified=False,transport_needs_check=False,grip_operation=op.id,
                                  probe_origin=state.get('position'),probe_issued=False)
                     self.save(db,device,state)
@@ -61,6 +62,15 @@ class EffectState:
                 near=origin and math.dist([pos[i] for i in lateral],[origin[i] for i in lateral])<=tolerance
                 allowed=origin and not state.get('probe_issued') and pos[axis]>origin[axis] and (exact or near)
                 if not allowed:
+                    if state.get('release_attempt'):
+                        raise AgenticError(
+                            'precondition_unknown',
+                            'The last opening command did not establish full release. If release is intended '
+                            'and the current pose is safe, this device requires a full-open command with '
+                            'opening=1 and target_reached=true. Verify object support separately. '
+                            'If continued carrying is intended, obtain fresh payload evidence.',
+                            {'command_may_have_been_sent': False, 'release_attempt': state['release_attempt'],
+                             'grip_operation': state.get('grip_operation'), 'measured_position_m': state.get('position')})
                     raise AgenticError('precondition_unknown','Payload retention is unverified. A fresh observation and evidence.verify(effect="payload_held", target=...) can establish it.',
                                        {'command_may_have_been_sent':False,'grip_operation':state.get('grip_operation'),
                                         'measured_origin_m':origin,'inspection_axis':axis,'probe_issued':state.get('probe_issued')})
@@ -94,7 +104,17 @@ class EffectState:
                     state.update(verified=False,transport_needs_check=False,retention_invalidated_by=op.id,
                                  probe_origin=result['position_m'],probe_issued=False)
             elif params['opening']==1 and result.get('target_reached'):
+                if state.get('owner') == op.task_id:
+                    result['release_scope'] = 'cleared'
                 state={k:v for k,v in state.items() if k in ('position','commanded_position')}
+            elif (state.get('owner') == op.task_id and result.get('command_completed')
+                  and (params['opening'] > state.get('opening', 1) or params['opening'] == 1)):
+                state['release_attempt'] = {
+                    'operation_id': op.id, 'commanded_opening': params['opening'],
+                    'measured_opening': result['opening'], 'target_reached': result.get('target_reached'),
+                    'stable': result.get('stable'), 'required_opening_for_release': 1}
+                result['release_scope'] = 'outstanding'
+                result['release_requirement'] = {'opening': 1, 'target_reached': True}
             if effect['role']=='aperture':state['opening']=result['opening']
             self.save(db,device,state)
 

@@ -318,7 +318,21 @@ class NativeKernel(unittest.IsolatedAsyncioTestCase):
             effects.before(op,arm,{'position_m':[.2,0,.12]})
         with self.assertRaisesRegex(AgenticError,'payload_scope'):
             effects.before(SimpleNamespace(task_id='b',id='other'),gripper,{'opening':1})
-        effects.after(op,gripper,{'opening':1},{'opening':1,'target_reached':True})
+        partial=SimpleNamespace(task_id='a',id='partial')
+        effects.before(partial,gripper,{'opening':.6})
+        receipt=dict(opening=1.,target_reached=False,command_completed=True,stable=True)
+        effects.after(partial,gripper,{'opening':.6},receipt)
+        self.assertEqual(receipt['release_scope'],'outstanding')
+        with self.assertRaises(AgenticError) as denied:
+            effects.before(op,arm,{'position_m':[.3,0,.1]})
+        self.assertEqual(denied.exception.code,'precondition_unknown')
+        self.assertEqual(denied.exception.details['release_attempt']['operation_id'],'partial')
+        self.assertFalse(denied.exception.details['command_may_have_been_sent'])
+        with self.assertRaisesRegex(AgenticError,'payload_scope'):
+            effects.before(SimpleNamespace(task_id='b',id='other'),gripper,{'opening':1})
+        full=dict(opening=1,target_reached=True)
+        effects.after(op,gripper,{'opening':1},full)
+        self.assertEqual(full['release_scope'],'cleared')
         effects.before(op,arm,{'position_m':[.3,0,.1]})
 
     async def test_compiler_binds_registered_service_sdk_spelling(self):

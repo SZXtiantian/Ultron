@@ -3,7 +3,7 @@ import math
 import cv2
 import numpy as np
 from scipy.spatial.transform import Rotation
-from control_cost import move_steps
+from control_cost import interpolation_fits
 from ladder_geometry import PLACE_CLEARANCE_M,MIN_ABOVE_SUPPORT_M
 
 
@@ -37,7 +37,7 @@ def complete_plans(store,args,info,target,scene,model,stamp,result,*,expanded=Fa
         raise ValueError("destination_is_payload")
     next_obj=detection(store,frame,args["next_instance_id"])[0] if args.get("next_instance_id") else None
     telemetry=stamp["proprioception"]
-    control=telemetry.get("control_cost",{"max_step_m":.04,"settle_estimate":2,"remaining_steps":None})
+    control=telemetry.get("control_cost",{"max_step_m":.04})
     flange=np.asarray(telemetry["flange_pose_base"])
     start=flange[:3,3]+flange[:3,:3]@np.asarray(telemetry["flange_tip_offset"])
     start_rot=Rotation.from_matrix(flange[:3,:3])
@@ -115,7 +115,7 @@ def complete_plans(store,args,info,target,scene,model,stamp,result,*,expanded=Fa
                 release=center-rz.apply(offset)
                 if expanded:
                     # The same destination footprint has different wrist clearance
-                    # for different contacts. Do not prune all but the cheapest before IK.
+                    # for different contacts. Check each contact before accepting the site.
                     key=tuple(np.r_[release,release_rot.as_quat()])
                     if key not in release_checks:
                         q=model.solve_rotation(release,release_rot.as_matrix())
@@ -149,59 +149,37 @@ def complete_plans(store,args,info,target,scene,model,stamp,result,*,expanded=Fa
                         ("retreat",retreat,release_rot,.8))
                 grip_steps=c.get("control",{}).get("settle_steps",7)
                 pos,quat=start,start_rot.as_quat()
-                path={};cost=grip_steps+7
+                path={}
                 for name,p,r,rate in stages:
-                    q=r.as_quat();steps,reachable=move_steps(pos,p,quat,q,rate,control)
-                    if not reachable:break
-                    path[name]=dict(position_m=p.tolist(),orientation_xyzw=q.tolist(),speed_scale=rate,estimated_steps=steps)
-                    cost+=steps;pos,quat=p,q
+                    q=r.as_quat()
+                    if not interpolation_fits(pos,p,quat,q,rate,control):break
+                    path[name]=dict(position_m=p.tolist(),orientation_xyzw=q.tolist(),speed_scale=rate)
+                    pos,quat=p,q
                 if len(path)!=len(stages):
                     rejected["interpolation_limit"]+=1;continue
-                next_cost=0
-                if next_obj is not None:
-                    next_cost=move_steps(pos,next_obj.center_m+[0,0,.075],quat,quat,.8,control)[0]
-                jaw=c.get("jaw_support",{})
-                counts=[jaw.get("negative_side_points",0),jaw.get("positive_side_points",0)]
-                imbalance=1-min(counts)/max(1,max(counts)) if any(counts) else 0.
-                # Geometric contact and original candidate order are preferences, not probabilities.
-                value=cost+next_cost
-                item=dict(**path,estimated_steps=cost,next_approach_steps=next_cost,
-                          close_steps=grip_steps,open_steps=7,candidate_index=rank,
-                          contact_imbalance=imbalance,candidate_id=c.get("candidate_id"),object_id=info["object_id"],
-                          destination_id=dst_info["object_id"],observation_id=frame,rank_cost=float(value))
-                if best is None or value<best["rank_cost"]:best=item
+                # Same contact, same rank. Preserve the existing surface and yaw order.
+                best=dict(**path,close_steps=grip_steps,open_steps=7,candidate_index=rank,
+                          candidate_id=c.get("candidate_id"),object_id=info["object_id"],
+                          destination_id=dst_info["object_id"],observation_id=frame)
+                break
+            if best:break
         if best:paths.append(best)
     from transfer_routes import refine_paths
     paths=refine_paths(paths,result["candidates"],target,scene,model,stamp,control,start,start_rot,next_obj,dst)
     if result.get('candidates') and 'robustness' in result['candidates'][0]:
         paths=[p for p in paths if p['trajectory_check']=='sampled_urdf_depth']
-    paths.sort(key=lambda p:p["rank_cost"])
-    remaining=control["remaining_steps"]
-    feasible_cost=min((p["estimated_steps"] for p in paths),default=None)
-    if remaining is not None:paths=[p for p in paths if p["estimated_steps"]<=remaining]
     if not paths:
-        if guarded and not expanded and feasible_cost is None:
+        if guarded and not expanded:
             widened=complete_plans(store,args,info,target,scene,model,stamp,result,expanded=True)
             widened['placement_search']=dict(mode='alternate_sites_and_yaws',first_pass=dict(rejected))
             return widened
-        reason="insufficient_remaining_steps" if feasible_cost is not None else "no_feasible_observed_transfer"
-        return dict(status="UNKNOWN",reason=reason,observation_id=frame,
-                    instance_id=info["instance_id"],candidates=[],rejected_stages=dict(rejected),
-                    step_budget={"remaining":remaining,"least_feasible_estimate":feasible_cost})
-    ranked=guarded and 'reliability_score' in result['candidates'][0]
+        return dict(status="UNKNOWN",reason="no_feasible_observed_transfer",observation_id=frame,
+                    instance_id=info["instance_id"],candidates=[],rejected_stages=dict(rejected))
+    paths.sort(key=lambda p:contact_rank_key(result['candidates'][p['candidate_index']]))
     if guarded:
-        # Trim only after downstream feasibility, before calculating switch references.
-        if ranked:
-            paths.sort(key=lambda p:contact_cost_key(result['candidates'][p['candidate_index']],p))
-        else:
-            paths.sort(key=lambda p:p["candidate_index"])
         paths=paths[:args.get("top_k",3)]
-    later=args.get("later_goals",0)
-    observed=args.get("_transfer_costs",[])
-    typical_steps=int(np.median(observed)) if observed else min(p["estimated_steps"] for p in paths)
     for path in paths:
-        reserve=later*typical_steps
-        headroom=None if remaining is None else remaining-path["estimated_steps"]-reserve
+        path["source_rank"]=path["candidate_index"]
         options=[]
         for alternate in paths:
             if path is alternate:continue
@@ -211,52 +189,24 @@ def complete_plans(store,args,info,target,scene,model,stamp,result,*,expanded=Fa
             min_depth=max(result["candidates"][p["candidate_index"]].get("depth_resolution_m",.005)
                           for p in (path,alternate))
             if distance<.005 and abs(first["position_m"][2]-second["position_m"][2])<min_depth and angle<.22:continue
-            start=path["inspection"];approach=alternate["approach"]
-            step_count,possible=move_steps(start["position_m"],approach["position_m"],start["orientation_xyzw"],
-                                            approach["orientation_xyzw"],approach["speed_scale"],control)
-            if possible:
-                retry_prefix=path["open_steps"]+step_count+sum(alternate[key]["estimated_steps"] for key in ("contact","inspection"))+alternate["close_steps"]
-                retry_remaining=path["open_steps"]+step_count+alternate["estimated_steps"]-approach["estimated_steps"]
-                options.append((retry_remaining,retry_prefix,alternate["candidate_index"]))
-        options.sort()
-        path["source_rank"]=path["candidate_index"]
-        path["switch_options"]=[dict(source_rank=i,steps_to_recheck=prefix,steps_to_completion=total) for total,prefix,i in options[:2]]
-        path["estimated_later_steps"]=reserve
-        if options:
-            prefix_spent=sum(path[k]["estimated_steps"] for k in ("approach","contact","inspection"))+path["close_steps"]
-            retry_total=prefix_spent+options[0][0]+reserve
-            path["retry_fits_budget"]=remaining is None or retry_total<=remaining
-            path["switch_to_completion"]=options[0][0]
-        else:path["retry_fits_budget"]=False
-        path["retry_headroom"]=headroom
-    # Retain the nondominated front on contact ranking, balance and complete path cost.
-    def axes(p):
-        return (p["source_rank"],p["contact_imbalance"],p["estimated_steps"]+p["next_approach_steps"])
-    for p in paths:
-        p["dominated"]=any(other is not p and all(x<=y for x,y in zip(axes(other),axes(p))) and axes(other)!=axes(p)
-                           for other in paths)
-    if ranked:
-        paths.sort(key=lambda p:contact_cost_key(result['candidates'][p['source_rank']],p))
-    else:
-        paths.sort(key=lambda p:(p["dominated"],p["source_rank"]//(1 if 'robustness' in result['candidates'][0] else 2),p["estimated_steps"]+p["next_approach_steps"],
-                                 not p["retry_fits_budget"],p["source_rank"]))
+            origin=path["inspection"];approach=alternate["approach"]
+            if interpolation_fits(origin["position_m"],approach["position_m"],origin["orientation_xyzw"],
+                                  approach["orientation_xyzw"],approach["speed_scale"],control):
+                options.append(dict(source_rank=alternate["candidate_index"]))
+        path["switch_options"]=options[:2]
     chosen=paths[0]
     for path in paths:
         path["effect_requirements"]={"payload_held":{"after":["contact","close","inspection"],
             "evidence":"current post-inspection observation and original target instance",
             "gates":["clearance","transit","release"]}}
-        path["rank_cost"]=path["estimated_steps"]+path["next_approach_steps"]
     ordered=[result["candidates"][p["source_rank"]] for p in paths]
     for index,path in enumerate(paths):path["candidate_index"]=index
     alternatives=paths[1:] if guarded else [next(p for p in paths if p["source_rank"]==alt["source_rank"]) for alt in chosen["switch_options"]]
     return result | ordered[0] | dict(candidates=ordered,operation_plan=chosen,alternatives=alternatives,
-                 step_budget={"remaining":remaining,"estimated":chosen["estimated_steps"],"later_goals":later,
-                              "later_estimate":chosen["estimated_later_steps"],"headroom":chosen["retry_headroom"],
-                              "basis":"same_acb_measured" if observed else "current_feasible_plan"},
                  recovery_operation=args.get("_feedback_operation"),feasibility=chosen["trajectory_check"])
 
 
-def contact_cost_key(candidate,path):
-    """Order already feasible paths, without mixing score and step units."""
-    return (-candidate['reliability_score'],-candidate['E'],path['estimated_steps'],
-            -(candidate.get('confidence') or 0.))
+def contact_rank_key(candidate):
+    """Rank only by contact reliability, engagement, model confidence and identity."""
+    return (-candidate.get('reliability_score',0.), -candidate.get('E',0.),
+            -(candidate.get('model_confidence') or 0.), candidate.get('candidate_id') or '')

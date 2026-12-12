@@ -185,18 +185,7 @@ def measured_attempt(history,grip_id):
         if len(matches)>1:return None
         if len(matches)==1:
             c=matches[0]
-            original=plan.get('operation_plan') or {}
-            options=original.get('switch_options') or []
-            budget=(plan.get('step_budget') or {}).get('remaining')
-            spent=sum((item.get('result') or {}).get('steps_used',0) for item in history
-                      if item.get('kind')=='command' and item.get('finished_at') and item['finished_at']>op['finished_at'])
-            costs=None
-            if original.get('candidate_id')==c['candidate_id'] and budget is not None and options:
-                remaining=max(0,budget-spent)
-                costs=dict(estimated_remaining=remaining,from_stage='inspection',
-                           alternatives=options,unallocated_steps=remaining-min(x['steps_to_completion'] for x in options),
-                           requires_current_observation=True)
-            return dict(candidate=c['candidate_id'],recovery_costs=costs,plan_operation=op['id'],close_operation=grip_id,
+            return dict(candidate=c['candidate_id'],plan_operation=op['id'],close_operation=grip_id,
                         motion_operation=move['id'],observed_contact=pose,gripper_receipt=grip['result'],
                         before=plan['observation_id'],object_id=plan['object_id'],point_cloud_ref=plan['point_cloud_ref'],
                         proposals_ref=plan['proposals_ref'],features=c['features'],sample_index=c['sample_index'])
@@ -297,23 +286,6 @@ def recovery_feedback(history, event_id, instance_id, frame_time, foreign_comman
     if not matched:
         return dict(status='UNKNOWN',reason='remeasure_and_bind_failed_target',**detail)
     return dict(status='PASS',reason='confirmed_failed_contact',rejected=matched,failure_class=value.get('reason'),prior_trajectory_valid=False,measured_recovery_pose=last_measured,gripper_state='observed_open' if subsequent else 'needs_observation',**detail)
-
-
-def measured_transfer_costs(history):
-    """Count acknowledged physical steps through a verified release, once per release."""
-    recent=[]
-    steps=0
-    closed=False
-    for op in sorted(history,key=lambda entry:entry.get('finished_at') or float('inf')):
-        value=op.get('result') or {}
-        if op['capability'] in ('robot.move_tip','robot.set_gripper'):
-            steps+=value.get('steps_used',0)
-            closed|=value.get('target_opening')==0.
-        if op['capability']=='evidence.verify' and value.get('effect')=='supported_by' and value.get('status')=='PASS' and closed:
-            recent.append(steps)
-            steps=0
-            closed=False
-    return recent
 
 
 def offline_environment():

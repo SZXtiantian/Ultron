@@ -2,7 +2,7 @@
 import math
 import numpy as np
 from scipy.spatial.transform import Rotation
-from control_cost import move_steps
+from control_cost import interpolation_fits
 from observed_collision import ObservedCollision
 
 
@@ -53,16 +53,16 @@ def refine_paths(paths,candidates,target,scene,model,stamp,control,start,start_r
                     coords=[('approach',app,rot),('contact',tip,rot),('inspection',probe,rot)]
                     if via is not None:coords.append(('clearance',via,rot))
                     coords.extend([('transit',transit,end),('release',release,end),('retreat',release+retreat_dir,end)])
-                    pos=start;q=start_rot.as_quat();cost=plan['open_steps']+plan['close_steps'];route={}
+                    pos=start;q=start_rot.as_quat();route={}
                     for name,pt,r in coords:
                         speed=plan.get(name,plan['transit'])['speed_scale'];quat=r.as_quat()
-                        steps,fit=move_steps(pos,pt,q,quat,speed,control)
-                        if not fit:break
-                        route[name]=dict(position_m=pt.tolist(),orientation_xyzw=quat.tolist(),speed_scale=speed,estimated_steps=steps)
-                        cost+=steps;pos,q=pt,quat
-                    if len(route)==len(coords):routes.append((cost,route,coords))
+                        if not interpolation_fits(pos,pt,q,quat,speed,control):break
+                        route[name]=dict(position_m=pt.tolist(),orientation_xyzw=quat.tolist(),speed_scale=speed)
+                        pos,q=pt,quat
+                    if len(route)==len(coords):routes.append((route,coords))
         best=None
-        for cost,route,coords in sorted(routes,key=lambda p:p[0]):
+        # Preserve the existing route enumeration, accepting the first validated route.
+        for route,coords in routes:
             prev_q=None
             valid=True
             # The contact-to-inspection prefix is collinear with the accepted grasp backend's
@@ -92,10 +92,7 @@ def refine_paths(paths,candidates,target,scene,model,stamp,control,start,start_r
             if valid:
                 best=plan.copy()
                 best.pop('clearance',None)
-                best.update(route,estimated_steps=cost,trajectory_check='sampled_urdf_depth',self_filter=collision.removed)
-                if next_obj is not None:
-                    p=np.array(route['retreat']['position_m']);q=route['retreat']['orientation_xyzw']
-                    best['next_approach_steps']=move_steps(p,next_obj.center_m+[0,0,.075],q,q,.8,control)[0]
+                best.update(route,trajectory_check='sampled_urdf_depth',self_filter=collision.removed)
                 break
         if best is None:
             # Preserve the original backend's conservative plan and explicitly disclose its check scope.

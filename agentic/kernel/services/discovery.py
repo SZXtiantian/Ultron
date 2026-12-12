@@ -154,10 +154,9 @@ class Discovery:
                         feedback={}
                         rejected=[]
                         if _name=='grasp.plan':
-                            from agentic.kernel.services.physical_evidence import unsuccessful_grasps,recovery_feedback,measured_transfer_costs
+                            from agentic.kernel.services.physical_evidence import unsuccessful_grasps,recovery_feedback
                             journal=kernel.acbs.agent.history(op.task_id)
                             rejected=unsuccessful_grasps(journal)
-                            feedback['_transfer_costs']=measured_transfer_costs(journal)
                             event_id=params.get('recovery_from')
                             if not event_id:
                                 current=next((o['result'] for o in reversed(journal) if o['capability']=='perception.locate' and

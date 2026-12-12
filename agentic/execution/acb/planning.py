@@ -25,7 +25,7 @@ against the same budget. Follow the input schemas and physical contracts of the 
 Use measured geometry, validate target identity and guard dependent physical
 effects with observed evidence. Never replay an unknown physical command. A successful command only proves its
 declared result. At revision retain valid history. "invalidate" lists obsolete node IDs. Optional "preserve" maps new node IDs to original nodes with equivalent semantics and valid inputs.
-Budget for the entire task, including final evidence and failure recovery. Combine dependent calls
+Budget model calls and tokens for the entire task, including final evidence and failure recovery. Combine dependent calls
 in one SDK policy when possible. When you have an image and sufficient information, submit the remaining
 program together; it can bind named regions and use their live outputs inside the DAG. Use the default multi-source effect verifier when evidence is uncertain. Omit methods to permit scheduled visual inference after inconclusive geometry. UNKNOWN calls for supplementary evidence while preserving the physical state. Check measured motion receipts, preserve the relevant
 before/after observations and gate all dependent actions on PASS. Closure proves only a gripper command.
@@ -38,7 +38,8 @@ After a confirmed failure obtain a fresh snapshot after any necessary legal reop
 and bind those returned instance IDs and artifact_id directly to grasp.plan. Bind returned plan fields directly to movement calls. Each named pose contains position_m, orientation_xyzw and speed_scale. Use the selected inspection, transit, release and retreat fields, including their orientations. Use optional clearance only when present. The planner-recommended waypoints and original receipt remain readable by operation ID.
 Across revisions you may read an owned plan by await sdk.invoke("operation.read",id=...) and use its ["result"].
 After any motion snapshot again before asking for new geometry. Historical frame IDs remain valid only for verification before/after comparisons.
-On confirmed failure, a measured grasp_attempt can include recovery_costs and unallocated_steps. These are estimates from the inspected pose. Unless the current image shows that a retreat is necessary, obtain a new frame after the safe reopen before spending the margin on motion. Select a new feasible contact from the current measured pose and remaining step_budget. Preserve object_id and verified subgoals.
+On confirmed failure, unless a retreat is necessary, obtain a new frame after a safe reopen. Select a feasible contact from the current measured pose. Preserve object_id and verified subgoals.
+Use actual device termination and control_horizon. Do not forecast or reserve physical steps for transfers or retries. While the episode is active, continue with feasible, authorized operations even near its end. Stop motion on termination or at the actual horizon.
 Avoid redundant commands when the measured gripper opening already satisfies the next stage. Read the bound device's effect requirements. A held check on a device requiring inspection needs an acknowledged inspection displacement after closure and a subsequent image; checking before that displacement cannot establish retention.
 If holding is confirmed but a motion missed, repair only the remaining path. If retention is uncertain supplement evidence in place.
 Use the pose angles returned with each candidate or waypoint. You can request verification of a relation

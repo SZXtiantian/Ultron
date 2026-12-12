@@ -322,8 +322,13 @@ class Planner:
             evaluated[i]=dict(robust,**{k:nominal[k] for k in ('Q','E','A','N','G')})
             feasible.append((j,job))
         # Failed perturbations contribute zero. Admission is still decided by C0.
-        feasible.sort(key=lambda item:(-evaluated[item[1][0]]['reliability_score'],
-                                      -evaluated[item[1][0]]['E']))
+        from transfer_planning import contact_rank_key
+        def rank_key(item):
+            i=item[1][0]
+            return contact_rank_key(dict(reliability_score=evaluated[i]['reliability_score'], E=evaluated[i]['E'],
+                                         model_confidence=float(scores[i]) if i<sampled else 0.,
+                                         candidate_id=trial+'-'+str(i)))
+        feasible.sort(key=rank_key)
         for j,(i,approach,tip,inspect,rot,inside,jaw_support) in feasible:
             pose=poses[i]
             direction=pose[:3,2]
@@ -369,13 +374,13 @@ class Planner:
                 features=vector,rank_score=float(ranking[i]),control=control))
             status[i]='selected'
         timings['path_and_perturbation']=time.monotonic()-planning_start-sum(timings.values())
-        selected.sort(key=lambda c:(-c['reliability_score'],-c['E'],-(c['confidence'] or 0.)))
+        selected.sort(key=contact_rank_key)
         contact_order=[c['candidate_id'] for c in selected]
         # A local top-k may miss the only reachable release. Search a bounded extra beam.
         if not args.get('destination_id'):
             selected=selected[:limit]
         else:
-            # Include ties in the existing transfer beam, so actual cost breaks them.
+            # Keep the existing transfer beam including ties on the two contact metrics.
             end=max(9,limit)
             while end<len(selected) and all(selected[end-1][k]==selected[end][k] for k in ('reliability_score','E')):
                 end+=1

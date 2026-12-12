@@ -20,11 +20,11 @@ def project(value):
     if not isinstance(value,dict):return value
     if isinstance(value.get('operation_plan'),dict) and isinstance(value.get('candidates'),list) and 'candidate_index' in value['operation_plan']:
         plan=value['operation_plan']
-        return {**{k:value[k] for k in ('status','reason','instance_id','object_id','observation_id','step_budget','recovery_operation') if k in value},
-                'operation_plan':{k:v for k,v in plan.items() if k in ('approach','contact','inspection','clearance','transit','release','retreat','estimated_steps','trajectory_check','effect_requirements')},
+        return {**{k:value[k] for k in ('status','reason','instance_id','object_id','observation_id','recovery_operation') if k in value},
+                'operation_plan':{k:v for k,v in plan.items() if k in ('approach','contact','inspection','clearance','transit','release','retreat','trajectory_check','effect_requirements')},
                 'selected_index':plan.get('candidate_index'),
                 'candidate_count':len(value.get('candidates',[])),
-                'alternatives':[{k:p.get(k) for k in ('candidate_index','candidate_id','estimated_steps')} for p in value.get('alternatives',[])]}
+                'alternatives':[{k:p.get(k) for k in ('candidate_index','candidate_id')} for p in value.get('alternatives',[])]}
     if isinstance(value.get('candidates'),list) and value['candidates'] and isinstance(value['candidates'][0],dict) and 'position_m' in value['candidates'][0]:
         return {**{k:value[k] for k in ('status','reason','method','instance_id','object_id','observation_id') if k in value},
                 'candidate_count':len(value['candidates']),'candidate_fields':list(value['candidates'][0])}
@@ -39,14 +39,14 @@ def facts(row,ops):
         if not isinstance(v,dict):continue
         if op.get('kind')=='command':last_motion=max(last_motion,op.get('finished_at') or op.get('started_at') or 0)
         keys=('status','reason','object_id','instance_id','observation_id','artifact_id','name','effect','target',
-              'position_m','angles_rad','orientation_xyzw','center_m','extent_m','acquired_at','step_budget','opening','target_opening','target_reached','command_completed','remaining_steps','step')
+              'position_m','angles_rad','orientation_xyzw','center_m','extent_m','acquired_at','opening','target_opening','target_reached','command_completed','remaining_steps','step')
         rec={'operation':op['id'],**{k:v[k] for k in keys if k in v}}
         if name=='perception.locate' and v.get('status')=='PASS' and v.get('object_id'):identities[v['object_id']]=rec
         if name=='grasp.plan' and v.get('status')=='PASS' and v.get('operation_plan'):
             plan=v['operation_plan']
             plans[v.get('object_id',op['id'])]=dict(operation=op['id'],object_id=v.get('object_id'),
                     observation_id=v.get('observation_id'),destination_id=plan.get('destination_id'),
-                    steps=plan.get('estimated_steps'),selected=plan.get('candidate_id'),
+                    selected=plan.get('candidate_id'),
                     stages=[k for k in ('approach','contact','inspection','clearance','transit','release','retreat') if k in plan],
                     result_reference='operation.read')
         if name=='evidence.verify':

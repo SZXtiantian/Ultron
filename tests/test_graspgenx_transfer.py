@@ -228,12 +228,25 @@ class ContactSearch(unittest.TestCase):
         self.assertTrue(row['valid'])
         self.assertLess(row['G'],1.)
 
-    def test_contact_order_cost_before_confidence(self):
-        from transfer_planning import contact_cost_key
-        def key(r,e,steps,conf):
-            return contact_cost_key(dict(reliability_score=r,E=e,confidence=conf),dict(estimated_steps=steps))
-        values=[key(.6,.2,80,.1),key(.5,.4,90,.1),key(.5,.3,60,.1),key(.5,.3,61,.9),key(.5,.3,61,.8)]
-        self.assertEqual(values,sorted(reversed(values)))
+    def test_contact_order_ignores_forecasts(self):
+        from transfer_planning import contact_rank_key
+        def entry(r,e,conf,identity,steps):
+            return dict(reliability_score=r,E=e,model_confidence=conf,candidate_id=identity,
+                        estimated_steps=steps,retry_fits_budget=steps<57)
+        values=[entry(.6,.2,.1,'e',80),entry(.5,.4,.1,'d',90),
+                entry(.5,.3,.9,'a',120),entry(.5,.3,.9,'b',3),entry(.5,.3,.8,'c',1)]
+        self.assertEqual(values,sorted(reversed(values),key=contact_rank_key))
+        self.assertEqual(contact_rank_key(values[0]),
+                         contact_rank_key(dict(values[0],estimated_steps=1,retry_fits_budget=True)))
+        self.assertEqual(contact_rank_key({'candidate_id':'x'}),(0.,0.,0.,'x'))
+
+    def test_single_command_interpolation_still_bounded(self):
+        from control_cost import interpolation_fits
+        q=[0.,0.,0.,1.]
+        for remaining in [1,57,200]:
+            ctl=dict(max_step_m=.01,remaining_steps=remaining)
+            self.assertTrue(interpolation_fits([0.]*3,[.4,0.,0.],q,q,1.,ctl))
+            self.assertFalse(interpolation_fits([0.]*3,[.401,0.,0.],q,q,1.,ctl))
 
 
 class RetryAdmission(unittest.TestCase):

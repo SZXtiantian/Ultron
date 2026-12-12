@@ -1,6 +1,7 @@
 """Model-facing projections of the owned ACB journal. Graph inputs remain in the graph."""
 import json
 import math
+from agentic.sdk.contracts import CONTRACTS
 
 
 def measure(messages, reservations=()):
@@ -10,7 +11,7 @@ def measure(messages, reservations=()):
     density=max([.4,*ratios[-8:]])
     estimate=math.ceil(raw*density)+images*1024+16*len(messages)
     bound=raw+1024+images*4096
-    return dict(input_bytes=raw,images=images,estimated_input=estimate,reservation_input=bound)
+    return dict(input_bytes=raw,images=images,message_count=len(messages),estimated_input=estimate,reservation_input=bound)
 
 
 def project(value):
@@ -49,7 +50,11 @@ def facts(row,ops):
                     stages=[k for k in ('approach','contact','inspection','clearance','transit','release','retreat') if k in plan],
                     result_reference='operation.read')
         if name=='evidence.verify':
-            effects[(v.get('effect'),json.dumps(v.get('target'),sort_keys=True),v.get('destination_id'))]=rec
+            scope=v.get('effect') or v.get('goal')
+            effects[(scope,json.dumps(v.get('target'),sort_keys=True),v.get('destination_id'))]={
+                **rec,'verified_goal_or_predicate':v.get('goal')}
+        if name=='evidence.terminal_frame' and op.get('state')=='succeeded' and v.get('image_available'):
+            latest['terminal_'+v.get('view','final')]={**rec,'source_operation_id':v.get('source_operation_id')}
         if v.get('status') in ('FAIL','UNKNOWN') or op.get('state') in ('failed','unknown'):
             failures.append({'operation':op['id'],'capability':name,'error':op.get('error'),'status':v.get('status'),'reason':v.get('reason')})
         if op.get('state')=='succeeded' and name in ('robot.status','robot.snapshot','robot.arm_pose','robot.move_tip','robot.set_gripper','robot.gripper_state'):
@@ -83,10 +88,17 @@ def prepare(context,state,row,ops,client,force=False):
     def msg(v):return {'role':'user','content':json.dumps(v,ensure_ascii=False,separators=(',',':'))}
     before=measure([*context,msg(state)],history)
     future=min(output*2,max(0,remaining//8))
+    message_limit=CONTRACTS['llm.chat'].input_schema['properties']['messages']['maxItems']
     def fits(m):
-        return m['estimated_input']<=.78*(window-output) and m['reservation_input']+output<=remaining-future
+        return (m['message_count']<=message_limit and m['estimated_input']<=.78*(window-output)
+                and m['reservation_input']+output<=remaining-future)
     if not force and fits(before):return [*context,msg(state)],None
     state={**state,'execution':facts(row,ops),'history_access':'Use operation.read(id=...) inside a Policy to bind full result data. Facts and failures are timestamped receipts; check frame_current before planning.'}
+    if any(key.startswith('terminal_') for key in state['execution']['device']):
+        state['terminal_evidence_contract']=(
+            'A terminal image has already been acquired. For an independent check of the entire current goal, '
+            'evidence.verify accepts its artifact_id alone as a direct SYSTEM_CALL. A custom predicate checks '
+            'only that predicate. Verification can report PASS, FAIL or UNKNOWN.')
     state.pop('registered_sdk',None)
     # Restore the bootstrap, one recent decision and its feedback, plus authoritative state.
     tail=context[-2:] if len(context)>2 else context[1:]

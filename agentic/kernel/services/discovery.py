@@ -428,7 +428,7 @@ class Discovery:
     async def verify(self,observation_id=None,artifact_id=None,predicate=None,effect=None,target=None,
                      before_artifact_id=None,grip_operation_id=None,pose_operation_id=None,
                      binding_operation_id=None,methods=None,instance_id=None,destination_id=None,position_m=None):
-        """Return status PASS, FAIL or UNKNOWN plus verified, reason, method and evidence IDs. For payload_held, check registered sensor feedback, then calibrated instance tracking, then optionally VLM (one shared model call). Omit methods for automatic multimodal fallback. Explicit methods restrict evidence sources. Supply a fresh post-action observation or artifact, target and optionally its original binding and receipt IDs."""
+        """Verify the full current goal with artifact_id alone, including an owned terminal image. A custom predicate checks that predicate only. Returns PASS, FAIL or UNKNOWN, method and evidence IDs. For payload_held, supply the target and optionally the original binding and receipt IDs. Omit methods for automatic sensor, calibrated tracking and optional VLM evidence."""
         from agentic.kernel.services.physical_evidence import binding_for, sensor_verdict
         import json
         from agentic.execution.acb.planning import message

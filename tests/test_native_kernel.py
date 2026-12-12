@@ -42,6 +42,27 @@ class PlanningContext(unittest.TestCase):
         schema = {"operation_plan":"trajectory", "candidates":["string"]}
         self.assertEqual(project(schema), schema)
 
+    def test_short_messages_compact_at_the_sdk_limit_with_terminal_references(self):
+        from agentic.execution.acb.context import prepare
+        from agentic.sdk.contracts import CONTRACTS
+        contract=CONTRACTS['llm.chat']
+        limit=contract.input_schema['properties']['messages']['maxItems']
+        row=dict(original_goal='inspect',current_goal='inspect',goal_constraints=[],
+                 acceptance_criteria=[],graph_revision=1,budget={'tokens':1000000},spent={'tokens':0})
+        history=[{'role':'system','content':'inspect'}]+[{'role':'user','content':'ok'}]*(limit-1)
+        evidence=[dict(id='frame',capability='evidence.terminal_frame',state='succeeded',
+                       result=dict(status='PASS',artifact_id='photo',image_available=True,view='final',
+                                   source_operation_id='motion',step=168))]
+        messages,compaction=prepare(history[:-1],{},row,evidence,{})
+        self.assertIsNone(compaction)
+        self.assertEqual(len(messages),limit)
+        messages,compaction=prepare(history,{},row,evidence,{})
+        contract.inputs({'messages':messages})
+        self.assertEqual(compaction['before']['message_count'],limit+1)
+        frame=json.loads(messages[-1]['content'])['execution']['device']['terminal_final']
+        self.assertEqual((frame['operation'],frame['artifact_id'],frame['source_operation_id']),('frame','photo','motion'))
+        self.assertEqual(len(history),limit)
+
 
 class NativeKernel(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):

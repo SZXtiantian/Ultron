@@ -1,0 +1,1259 @@
+{
+  "official": {
+    "success": "0/1",
+    "goal_progress": "0/4",
+    "goal_progress_best": "0/4"
+  },
+  "acb": "FAILED",
+  "error": {
+    "code": "budget",
+    "message": "Insufficient model budget"
+  },
+  "wall": 297.7183030040469,
+  "official_steps": 400,
+  "last_receipt": 115,
+  "max_z": 0.22035288062609767,
+  "sampled_m": 0.8994744511804378,
+  "sampled_rad": 3.1180579078900634,
+  "strokes": [
+    {
+      "start": 0,
+      "end": 17,
+      "z0": 0.11932149791717529,
+      "z1": 0.0437787690756195
+    },
+    {
+      "start": 17,
+      "end": 27,
+      "z0": 0.0437787690756195,
+      "z1": 0.02545852250260966
+    },
+    {
+      "start": 39,
+      "end": 48,
+      "z0": 0.025339363892637964,
+      "z1": 0.09955820919168666
+    },
+    {
+      "start": 55,
+      "end": 71,
+      "z0": 0.10020222779714981,
+      "z1": 0.22019522939052097
+    },
+    {
+      "start": 71,
+      "end": 87,
+      "z0": 0.22019522939052097,
+      "z1": 0.12213164448653979
+    },
+    {
+      "start": 87,
+      "end": 93,
+      "z0": 0.12213164448653979,
+      "z1": 0.1142957700039192
+    },
+    {
+      "start": 93,
+      "end": 101,
+      "z0": 0.1142957700039192,
+      "z1": 0.06074600187302423
+    },
+    {
+      "start": 101,
+      "end": 108,
+      "z0": 0.06074600187302423,
+      "z1": 0.030387568950102674
+    }
+  ],
+  "checks": [
+    {
+      "id": "fcca191a98a8401aa823558223f68797",
+      "target": "eggplant",
+      "effect": "payload_held",
+      "verdict": "UNKNOWN",
+      "reason": "The eggplant is visible on the table in the first image, but in the second image it is largely occluded by the gripper. It is not clearly shown displaced from its support, clear of it, and held by the gripper, so retention cannot be confirmed.",
+      "step": null,
+      "sources": [
+        "88afdaa6078e4d7aa9706b483c61aad9",
+        "694e29ed241b4096ba74806269c8d416",
+        "e970f4c653324a118d291a90a5901633",
+        "f478a43d1d73495dbdd2dc6babfcbf11",
+        "1bb944adfcd149f39dcb2aadd94cf459",
+        "03e514638dfe4ecdaee1932745082134",
+        "27e8b77ce9c44f7fb865362dd265d413",
+        "fc2feef4b309427783a2c38656a458c1"
+      ]
+    },
+    {
+      "id": "bdb46ca3e11248a4ab35645201083ce0",
+      "target": "eggplant",
+      "effect": "payload_held",
+      "verdict": "UNKNOWN",
+      "reason": "inspection_motion_missing",
+      "step": null,
+      "sources": [
+        "f3dce6de40b944e787c837e5a3aa9751",
+        "25bde522b68740b2935be5c3aa0f0505"
+      ]
+    }
+  ],
+  "commands": [
+    {
+      "id": "0088eb7862f147a69ce8adae8cae54b0",
+      "kind": "robot.move_tip",
+      "status": "succeeded",
+      "step": null,
+      "steps": 17,
+      "target_reached": true,
+      "error": null,
+      "opening": null
+    },
+    {
+      "id": "1bb944adfcd149f39dcb2aadd94cf459",
+      "kind": "robot.move_tip",
+      "status": "succeeded",
+      "step": null,
+      "steps": 10,
+      "target_reached": true,
+      "error": null,
+      "opening": null
+    },
+    {
+      "id": "e970f4c653324a118d291a90a5901633",
+      "kind": "robot.set_gripper",
+      "status": "succeeded",
+      "step": null,
+      "steps": 12,
+      "target_reached": true,
+      "error": null,
+      "opening": 0.0
+    },
+    {
+      "id": "f478a43d1d73495dbdd2dc6babfcbf11",
+      "kind": "robot.move_tip",
+      "status": "succeeded",
+      "step": null,
+      "steps": 9,
+      "target_reached": true,
+      "error": null,
+      "opening": null
+    },
+    {
+      "id": "b4b3036e44c24efb98330dc7f7892093",
+      "kind": "robot.set_gripper",
+      "status": "succeeded",
+      "step": null,
+      "steps": 7,
+      "target_reached": true,
+      "error": null,
+      "opening": 1.0
+    },
+    {
+      "id": "f1b885fb01c04ee9964f10b05075ef90",
+      "kind": "robot.move_tip",
+      "status": "succeeded",
+      "step": null,
+      "steps": 16,
+      "target_reached": true,
+      "error": null,
+      "opening": null
+    },
+    {
+      "id": "d23e5679377b43a69da63d7b185e17eb",
+      "kind": "robot.move_tip",
+      "status": "succeeded",
+      "step": null,
+      "steps": 16,
+      "target_reached": false,
+      "error": null,
+      "opening": null
+    },
+    {
+      "id": "fe1df4dde1794e0581e8de146e4775dd",
+      "kind": "robot.move_tip",
+      "status": "succeeded",
+      "step": null,
+      "steps": 6,
+      "target_reached": true,
+      "error": null,
+      "opening": null
+    },
+    {
+      "id": "3c77f36090484949bd667e417872e9ee",
+      "kind": "robot.move_tip",
+      "status": "succeeded",
+      "step": null,
+      "steps": 8,
+      "target_reached": true,
+      "error": null,
+      "opening": null
+    },
+    {
+      "id": "8c5a898be21147f58d336d03a42474f7",
+      "kind": "robot.move_tip",
+      "status": "succeeded",
+      "step": null,
+      "steps": 7,
+      "target_reached": true,
+      "error": null,
+      "opening": null
+    },
+    {
+      "id": "25bde522b68740b2935be5c3aa0f0505",
+      "kind": "robot.set_gripper",
+      "status": "succeeded",
+      "step": null,
+      "steps": 7,
+      "target_reached": false,
+      "error": null,
+      "opening": 0.0
+    },
+    {
+      "id": "8cf7745f4450420aa70ac4c181d0e921",
+      "kind": "robot.move_tip",
+      "status": "failed",
+      "step": null,
+      "steps": null,
+      "target_reached": null,
+      "error": {
+        "code": "precondition_unknown",
+        "message": "Payload retention is unverified. A fresh observation and evidence.verify(effect=\"payload_held\", target=...) can establish it.",
+        "details": {
+          "command_may_have_been_sent": false,
+          "grip_operation": "25bde522b68740b2935be5c3aa0f0505",
+          "measured_origin_m": [
+            0.45493318593543675,
+            -0.10018327099810828,
+            0.030387568950102674
+          ],
+          "inspection_axis": 2,
+          "probe_issued": false
+        }
+      },
+      "opening": null
+    },
+    {
+      "id": "c50401ea0e63465885f2e958eac6cc29",
+      "kind": "robot.move_tip",
+      "status": "failed",
+      "step": null,
+      "steps": null,
+      "target_reached": null,
+      "error": {
+        "code": "precondition_unknown",
+        "message": "Payload retention is unverified. A fresh observation and evidence.verify(effect=\"payload_held\", target=...) can establish it.",
+        "details": {
+          "command_may_have_been_sent": false,
+          "grip_operation": "25bde522b68740b2935be5c3aa0f0505",
+          "measured_origin_m": [
+            0.45493318593543675,
+            -0.10018327099810828,
+            0.030387568950102674
+          ],
+          "inspection_axis": 2,
+          "probe_issued": false
+        }
+      },
+      "opening": null
+    }
+  ],
+  "explicit": [
+    {
+      "id": "9e31da4e20234667b924379d41e0e6cc",
+      "event": "fcca191a98a8401aa823558223f68797",
+      "status": "UNKNOWN",
+      "reason": "physical_state_changed_after_feedback",
+      "distinct_candidates": [],
+      "tip": null
+    }
+  ],
+  "plans": [
+    {
+      "id": "08ffb81215b3405595e70e66395bad13",
+      "status": "PASS",
+      "reason": "qualified_candidates",
+      "recover": null,
+      "observation": "3f8897b2fc704b8ead9126de516cd22a",
+      "candidate": "6156f738177a43ebafb557bb684f8dc5-88",
+      "check": null,
+      "cost": 72
+    },
+    {
+      "id": "9ff78441bb34447489f48652d281363a",
+      "status": "PASS",
+      "reason": "qualified_candidates",
+      "recover": null,
+      "observation": "3f8897b2fc704b8ead9126de516cd22a",
+      "candidate": "fe2c8f1c66e8447b860931f635fdef73-479",
+      "check": null,
+      "cost": 120
+    },
+    {
+      "id": "9e31da4e20234667b924379d41e0e6cc",
+      "status": "UNKNOWN",
+      "reason": "physical_state_changed_after_feedback",
+      "recover": "fcca191a98a8401aa823558223f68797",
+      "observation": "1a017e538d8b45288c12ecde675b718b",
+      "candidate": null,
+      "check": null,
+      "cost": null
+    },
+    {
+      "id": "b2b0ec7b1bde4fffa63c5dd88737fb67",
+      "status": "UNKNOWN",
+      "reason": "scene_changed_since_observation",
+      "recover": null,
+      "observation": "3f8897b2fc704b8ead9126de516cd22a",
+      "candidate": null,
+      "check": null,
+      "cost": null
+    },
+    {
+      "id": "ffaf6f3ce4a8419f8651e43b37f2962c",
+      "status": "UNKNOWN",
+      "reason": "scene_changed_since_observation",
+      "recover": null,
+      "observation": "3f8897b2fc704b8ead9126de516cd22a",
+      "candidate": null,
+      "check": null,
+      "cost": null
+    },
+    {
+      "id": "f6c2a9fad8ca40b28b75615579faa303",
+      "status": "UNKNOWN",
+      "reason": "scene_changed_since_observation",
+      "recover": null,
+      "observation": "3f8897b2fc704b8ead9126de516cd22a",
+      "candidate": null,
+      "check": null,
+      "cost": null
+    },
+    {
+      "id": "4c3c3efd30c0419282ef8cb443f6babc",
+      "status": "PASS",
+      "reason": null,
+      "recover": null,
+      "observation": "cc41813c792d4ee490fcb49b324a108b",
+      "candidate": null,
+      "check": null,
+      "cost": 86
+    },
+    {
+      "id": "f1c5baedd0644e26b820b56b40e674b8",
+      "status": "PASS",
+      "reason": null,
+      "recover": null,
+      "observation": "cc41813c792d4ee490fcb49b324a108b",
+      "candidate": null,
+      "check": null,
+      "cost": 84
+    },
+    {
+      "id": "493b993d64914e039ea5d9d567b01746",
+      "status": "PASS",
+      "reason": null,
+      "recover": null,
+      "observation": "cc41813c792d4ee490fcb49b324a108b",
+      "candidate": null,
+      "check": null,
+      "cost": 87
+    }
+  ],
+  "terminal": [],
+  "failures": [
+    {
+      "id": "ac84d4bfa2e44702841c7d0ce95f65ee",
+      "capability": "perception.locate",
+      "reason": "object_track_unresolved"
+    },
+    {
+      "id": "b2b0ec7b1bde4fffa63c5dd88737fb67",
+      "capability": "grasp.plan",
+      "reason": "scene_changed_since_observation"
+    },
+    {
+      "id": "ffaf6f3ce4a8419f8651e43b37f2962c",
+      "capability": "grasp.plan",
+      "reason": "scene_changed_since_observation"
+    },
+    {
+      "id": "f6c2a9fad8ca40b28b75615579faa303",
+      "capability": "grasp.plan",
+      "reason": "scene_changed_since_observation"
+    },
+    {
+      "id": "8cf7745f4450420aa70ac4c181d0e921",
+      "capability": "robot.move_tip",
+      "reason": {
+        "code": "precondition_unknown",
+        "message": "Payload retention is unverified. A fresh observation and evidence.verify(effect=\"payload_held\", target=...) can establish it.",
+        "details": {
+          "command_may_have_been_sent": false,
+          "grip_operation": "25bde522b68740b2935be5c3aa0f0505",
+          "measured_origin_m": [
+            0.45493318593543675,
+            -0.10018327099810828,
+            0.030387568950102674
+          ],
+          "inspection_axis": 2,
+          "probe_issued": false
+        }
+      }
+    },
+    {
+      "id": "c50401ea0e63465885f2e958eac6cc29",
+      "capability": "robot.move_tip",
+      "reason": {
+        "code": "precondition_unknown",
+        "message": "Payload retention is unverified. A fresh observation and evidence.verify(effect=\"payload_held\", target=...) can establish it.",
+        "details": {
+          "command_may_have_been_sent": false,
+          "grip_operation": "25bde522b68740b2935be5c3aa0f0505",
+          "measured_origin_m": [
+            0.45493318593543675,
+            -0.10018327099810828,
+            0.030387568950102674
+          ],
+          "inspection_axis": 2,
+          "probe_issued": false
+        }
+      }
+    }
+  ],
+  "budget": {
+    "attempts": null,
+    "model_calls": null,
+    "recoveries": null,
+    "revisions": null,
+    "seconds": 1800,
+    "tokens": 1000000
+  },
+  "spent": {
+    "attempts": 0,
+    "model_calls": 28,
+    "recoveries": 3,
+    "revisions": 10,
+    "tokens": 839736
+  },
+  "reservations": {
+    "0467a7e1ee034767b58be25e33e4cba6": {
+      "output_limit": 8192,
+      "prompt_bound": 71150,
+      "state": "settled",
+      "tokens": 26029
+    },
+    "07c3db70fec94692ba3c1b62131f76d5": {
+      "output_limit": 8192,
+      "prompt_bound": 2112,
+      "state": "settled",
+      "tokens": 1490
+    },
+    "284262f4274c45019a34433d72cef930": {
+      "output_limit": 8192,
+      "prompt_bound": 29739,
+      "state": "settled",
+      "tokens": 7593
+    },
+    "2a21bf7cfbb445fba4665baebb0df029": {
+      "output_limit": 8192,
+      "prompt_bound": 99535,
+      "state": "settled",
+      "tokens": 39423
+    },
+    "2b10baa0af54408fb0bf0bba811ceb27": {
+      "output_limit": 8192,
+      "prompt_bound": 25609,
+      "state": "settled",
+      "tokens": 5916
+    },
+    "2c9deac3b45d4cd8a69bf2678371b123": {
+      "output_limit": 8192,
+      "prompt_bound": 133340,
+      "state": "settled",
+      "tokens": 47491
+    },
+    "31717b0aa3b34009adc187c9233c56cb": {
+      "output_limit": 8192,
+      "prompt_bound": 174012,
+      "state": "settled",
+      "tokens": 63665
+    },
+    "370423ffada34263b13bc245669df30f": {
+      "output_limit": 8192,
+      "prompt_bound": 101655,
+      "state": "settled",
+      "tokens": 34197
+    },
+    "3993b98788c149f99e018b7f322e1bf1": {
+      "output_limit": 8192,
+      "prompt_bound": 103028,
+      "state": "settled",
+      "tokens": 38374
+    },
+    "754dafeb04fd4befaae70dbe5da0ed90": {
+      "output_limit": 8192,
+      "prompt_bound": 55780,
+      "state": "settled",
+      "tokens": 18082
+    },
+    "81c1883721fe4410b7c82f1b5feddcfd": {
+      "output_limit": 8192,
+      "prompt_bound": 64758,
+      "state": "settled",
+      "tokens": 21358
+    },
+    "94fd18990bf64634ae7b6217a742b341": {
+      "output_limit": 8192,
+      "prompt_bound": 96658,
+      "state": "settled",
+      "tokens": 33411
+    },
+    "98a74d00454e41b0ba8c1643f63a99a1": {
+      "output_limit": 8192,
+      "prompt_bound": 104534,
+      "state": "settled",
+      "tokens": 38719
+    },
+    "98cd8035afbf4f72b4bc0f8bb499ef2f": {
+      "output_limit": 8192,
+      "prompt_bound": 137117,
+      "state": "settled",
+      "tokens": 53614
+    },
+    "a8a3e243fc1e4a88baea1405bb6d255f": {
+      "output_limit": 8192,
+      "prompt_bound": 27454,
+      "state": "settled",
+      "tokens": 7255
+    },
+    "abb2c3537a4a4f7dba5bf0aa06a6ea77": {
+      "output_limit": 8192,
+      "prompt_bound": 143786,
+      "state": "settled",
+      "tokens": 52566
+    },
+    "addad23777b247bb9f7ee463af294722": {
+      "output_limit": 8192,
+      "prompt_bound": 35331,
+      "state": "settled",
+      "tokens": 9525
+    },
+    "ae7aa3f9aabd4e0fb5e9f87d8bb50df6": {
+      "output_limit": 8192,
+      "prompt_bound": 95210,
+      "state": "settled",
+      "tokens": 31943
+    },
+    "aea0d1c6a02c492c97a0c196b877f295": {
+      "output_limit": 8192,
+      "prompt_bound": 61614,
+      "state": "settled",
+      "tokens": 22365
+    },
+    "c861d86107dc402db3ffdeac5f40fb06": {
+      "output_limit": 8192,
+      "prompt_bound": 38559,
+      "state": "settled",
+      "tokens": 10943
+    },
+    "c93c985b04384e3493d40b925ba0eb26": {
+      "output_limit": 8192,
+      "prompt_bound": 103911,
+      "state": "settled",
+      "tokens": 35381
+    },
+    "cc4c5b1e1e6e40d18a2150dca79480f4": {
+      "output_limit": 8192,
+      "prompt_bound": 51839,
+      "state": "settled",
+      "tokens": 16769
+    },
+    "d44dfeada6634aa69810add8720cba95": {
+      "output_limit": 8192,
+      "prompt_bound": 73908,
+      "state": "settled",
+      "tokens": 25052
+    },
+    "dc933d6b206840b3a0e9d5d941193186": {
+      "output_limit": 8192,
+      "prompt_bound": 53247,
+      "state": "settled",
+      "tokens": 18101
+    },
+    "eb82196c9af54bbea0149a372fbd90cb": {
+      "output_limit": 8192,
+      "prompt_bound": 170257,
+      "state": "settled",
+      "tokens": 69900
+    },
+    "f0984213fa984273a15d6005f2e752b4": {
+      "output_limit": 8192,
+      "prompt_bound": 100160,
+      "state": "settled",
+      "tokens": 37543
+    },
+    "f0f47035f3bd4b41b825280266ecfaa6": {
+      "output_limit": 8192,
+      "prompt_bound": 63196,
+      "state": "settled",
+      "tokens": 20838
+    },
+    "fe9f603910cf4b158abb5f893b682fbc": {
+      "output_limit": 8192,
+      "prompt_bound": 138452,
+      "state": "settled",
+      "tokens": 52193
+    }
+  },
+  "models": [
+    {
+      "operation": "506f699fc99f460098164758946b8f84",
+      "usage": {
+        "prompt_tokens": 5836,
+        "completion_tokens": 80,
+        "total_tokens": 5916,
+        "prompt_tokens_details": {
+          "cached_tokens": 768
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 35
+        },
+        "prompt_cache_hit_tokens": 768,
+        "prompt_cache_miss_tokens": 5068
+      },
+      "state": "succeeded"
+    },
+    {
+      "operation": "6b407cc3354245ca85e7422d0b37fb06",
+      "usage": {
+        "prompt_tokens": 6616,
+        "completion_tokens": 639,
+        "total_tokens": 7255,
+        "prompt_tokens_details": {
+          "cached_tokens": 5760
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 288
+        },
+        "prompt_cache_hit_tokens": 5760,
+        "prompt_cache_miss_tokens": 856
+      },
+      "state": "succeeded"
+    },
+    {
+      "operation": "751ad66208d1499aa1ac8fecb6700c54",
+      "usage": {
+        "prompt_tokens": 7245,
+        "completion_tokens": 348,
+        "total_tokens": 7593,
+        "prompt_tokens_details": {
+          "cached_tokens": 6528
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 28
+        },
+        "prompt_cache_hit_tokens": 6528,
+        "prompt_cache_miss_tokens": 717
+      },
+      "state": "succeeded"
+    },
+    {
+      "operation": "d5605a172a0747188bb7a6c96c2d0093",
+      "usage": {
+        "prompt_tokens": 9260,
+        "completion_tokens": 265,
+        "total_tokens": 9525,
+        "prompt_tokens_details": {
+          "cached_tokens": 7168
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 115
+        },
+        "prompt_cache_hit_tokens": 7168,
+        "prompt_cache_miss_tokens": 2092
+      },
+      "state": "succeeded"
+    },
+    {
+      "operation": "6f53ec38fd044bed92b6470930c33c52",
+      "usage": {
+        "prompt_tokens": 10439,
+        "completion_tokens": 504,
+        "total_tokens": 10943,
+        "prompt_tokens_details": {
+          "cached_tokens": 9216
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 318
+        },
+        "prompt_cache_hit_tokens": 9216,
+        "prompt_cache_miss_tokens": 1223
+      },
+      "state": "succeeded"
+    },
+    {
+      "operation": "3c98339fc2d74c268277061f97d7ff4a",
+      "usage": {
+        "prompt_tokens": 19426,
+        "completion_tokens": 2939,
+        "total_tokens": 22365,
+        "prompt_tokens_details": {
+          "cached_tokens": 10368
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 2036
+        },
+        "prompt_cache_hit_tokens": 10368,
+        "prompt_cache_miss_tokens": 9058
+      },
+      "state": "succeeded"
+    },
+    {
+      "operation": "fc9098d0a90144888a32c2449588b769",
+      "usage": {
+        "prompt_tokens": 20437,
+        "completion_tokens": 921,
+        "total_tokens": 21358,
+        "prompt_tokens_details": {
+          "cached_tokens": 19328
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 18
+        },
+        "prompt_cache_hit_tokens": 19328,
+        "prompt_cache_miss_tokens": 1109
+      },
+      "state": "succeeded"
+    },
+    {
+      "operation": "fc2feef4b309427783a2c38656a458c1",
+      "usage": {
+        "prompt_tokens": 643,
+        "completion_tokens": 847,
+        "total_tokens": 1490,
+        "prompt_tokens_details": {
+          "cached_tokens": 0
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 783
+        },
+        "prompt_cache_hit_tokens": 0,
+        "prompt_cache_miss_tokens": 643
+      },
+      "state": "succeeded"
+    },
+    {
+      "operation": "0db7697848794b33a603209ed96572be",
+      "usage": {
+        "prompt_tokens": 23605,
+        "completion_tokens": 1447,
+        "total_tokens": 25052,
+        "prompt_tokens_details": {
+          "cached_tokens": 20352
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 707
+        },
+        "prompt_cache_hit_tokens": 20352,
+        "prompt_cache_miss_tokens": 3253
+      },
+      "state": "succeeded"
+    },
+    {
+      "operation": "eb24f61cd7ed4675800417010f153459",
+      "usage": {
+        "prompt_tokens": 31348,
+        "completion_tokens": 595,
+        "total_tokens": 31943,
+        "prompt_tokens_details": {
+          "cached_tokens": 23552
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 481
+        },
+        "prompt_cache_hit_tokens": 23552,
+        "prompt_cache_miss_tokens": 7796
+      },
+      "state": "succeeded"
+    },
+    {
+      "operation": "0dfccaaee0944bc7bd3fa6370ac8f336",
+      "usage": {
+        "prompt_tokens": 31800,
+        "completion_tokens": 1611,
+        "total_tokens": 33411,
+        "prompt_tokens_details": {
+          "cached_tokens": 31232
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 1368
+        },
+        "prompt_cache_hit_tokens": 31232,
+        "prompt_cache_miss_tokens": 568
+      },
+      "state": "succeeded"
+    },
+    {
+      "operation": "985b13a70f0b4553bd432aaf1c308237",
+      "usage": {
+        "prompt_tokens": 33195,
+        "completion_tokens": 4348,
+        "total_tokens": 37543,
+        "prompt_tokens_details": {
+          "cached_tokens": 31744
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 3999
+        },
+        "prompt_cache_hit_tokens": 31744,
+        "prompt_cache_miss_tokens": 1451
+      },
+      "state": "succeeded"
+    },
+    {
+      "operation": "bee473f1d2ed4977bf7c85c566a99fee",
+      "usage": {
+        "prompt_tokens": 33657,
+        "completion_tokens": 540,
+        "total_tokens": 34197,
+        "prompt_tokens_details": {
+          "cached_tokens": 33152
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 141
+        },
+        "prompt_cache_hit_tokens": 33152,
+        "prompt_cache_miss_tokens": 505
+      },
+      "state": "succeeded"
+    },
+    {
+      "operation": "3f74c294d0ed4c008eb037a1c237e9d6",
+      "usage": {
+        "prompt_tokens": 34389,
+        "completion_tokens": 992,
+        "total_tokens": 35381,
+        "prompt_tokens_details": {
+          "cached_tokens": 33536
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 968
+        },
+        "prompt_cache_hit_tokens": 33536,
+        "prompt_cache_miss_tokens": 853
+      },
+      "state": "succeeded"
+    },
+    {
+      "operation": "c1bfd9fecd9b43099cd0d71e7fe366e5",
+      "usage": {
+        "prompt_tokens": 34518,
+        "completion_tokens": 4201,
+        "total_tokens": 38719,
+        "prompt_tokens_details": {
+          "cached_tokens": 34304
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 4013
+        },
+        "prompt_cache_hit_tokens": 34304,
+        "prompt_cache_miss_tokens": 214
+      },
+      "state": "succeeded"
+    },
+    {
+      "operation": "6071ce5daadf41e8ac52d8f0e25b9760",
+      "usage": {
+        "prompt_tokens": 16376,
+        "completion_tokens": 393,
+        "total_tokens": 16769,
+        "prompt_tokens_details": {
+          "cached_tokens": 768
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 289
+        },
+        "prompt_cache_hit_tokens": 768,
+        "prompt_cache_miss_tokens": 15608
+      },
+      "state": "succeeded"
+    },
+    {
+      "operation": "ff29b7a3c4bf44ad9e6e2e003dd7bf6c",
+      "usage": {
+        "prompt_tokens": 16962,
+        "completion_tokens": 1139,
+        "total_tokens": 18101,
+        "prompt_tokens_details": {
+          "cached_tokens": 16256
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 540
+        },
+        "prompt_cache_hit_tokens": 16256,
+        "prompt_cache_miss_tokens": 706
+      },
+      "state": "succeeded"
+    },
+    {
+      "operation": "af10cfbf860a493ba3cb98fed0e235de",
+      "usage": {
+        "prompt_tokens": 17684,
+        "completion_tokens": 398,
+        "total_tokens": 18082,
+        "prompt_tokens_details": {
+          "cached_tokens": 16896
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 12
+        },
+        "prompt_cache_hit_tokens": 16896,
+        "prompt_cache_miss_tokens": 788
+      },
+      "state": "succeeded"
+    },
+    {
+      "operation": "e990bca484f94d76af743448250c62b0",
+      "usage": {
+        "prompt_tokens": 20389,
+        "completion_tokens": 449,
+        "total_tokens": 20838,
+        "prompt_tokens_details": {
+          "cached_tokens": 17664
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 88
+        },
+        "prompt_cache_hit_tokens": 17664,
+        "prompt_cache_miss_tokens": 2725
+      },
+      "state": "succeeded"
+    },
+    {
+      "operation": "8b94f21b264041ee885f1cd32a010af4",
+      "usage": {
+        "prompt_tokens": 35661,
+        "completion_tokens": 2713,
+        "total_tokens": 38374,
+        "prompt_tokens_details": {
+          "cached_tokens": 20352
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 1299
+        },
+        "prompt_cache_hit_tokens": 20352,
+        "prompt_cache_miss_tokens": 15309
+      },
+      "state": "succeeded"
+    },
+    {
+      "operation": "84813f2e42d54650b5f6bc5e013fde03",
+      "usage": {
+        "prompt_tokens": 24320,
+        "completion_tokens": 1709,
+        "total_tokens": 26029,
+        "prompt_tokens_details": {
+          "cached_tokens": 1664
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 283
+        },
+        "prompt_cache_hit_tokens": 1664,
+        "prompt_cache_miss_tokens": 22656
+      },
+      "state": "succeeded"
+    },
+    {
+      "operation": "a5b9024317a64804a55d8fec8b3f1653",
+      "usage": {
+        "prompt_tokens": 34770,
+        "completion_tokens": 4653,
+        "total_tokens": 39423,
+        "prompt_tokens_details": {
+          "cached_tokens": 24192
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 3149
+        },
+        "prompt_cache_hit_tokens": 24192,
+        "prompt_cache_miss_tokens": 10578
+      },
+      "state": "succeeded"
+    },
+    {
+      "operation": "1d524e7518334130b18baea19aa3bc57",
+      "usage": {
+        "prompt_tokens": 47185,
+        "completion_tokens": 306,
+        "total_tokens": 47491,
+        "prompt_tokens_details": {
+          "cached_tokens": 34688
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 254
+        },
+        "prompt_cache_hit_tokens": 34688,
+        "prompt_cache_miss_tokens": 12497
+      },
+      "state": "succeeded"
+    },
+    {
+      "operation": "ed493d208f1a4d8cb66b94c9e725f540",
+      "usage": {
+        "prompt_tokens": 48444,
+        "completion_tokens": 5170,
+        "total_tokens": 53614,
+        "prompt_tokens_details": {
+          "cached_tokens": 47104
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 3080
+        },
+        "prompt_cache_hit_tokens": 47104,
+        "prompt_cache_miss_tokens": 1340
+      },
+      "state": "succeeded"
+    },
+    {
+      "operation": "1b4031ebd74c4112af2cd34f92f1f656",
+      "usage": {
+        "prompt_tokens": 50731,
+        "completion_tokens": 1835,
+        "total_tokens": 52566,
+        "prompt_tokens_details": {
+          "cached_tokens": 48384
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 535
+        },
+        "prompt_cache_hit_tokens": 48384,
+        "prompt_cache_miss_tokens": 2347
+      },
+      "state": "succeeded"
+    },
+    {
+      "operation": "a1797b2da4074aafac07bc562d9391ac",
+      "usage": {
+        "prompt_tokens": 50260,
+        "completion_tokens": 1933,
+        "total_tokens": 52193,
+        "prompt_tokens_details": {
+          "cached_tokens": 2048
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 527
+        },
+        "prompt_cache_hit_tokens": 2048,
+        "prompt_cache_miss_tokens": 48212
+      },
+      "state": "succeeded"
+    },
+    {
+      "operation": "2a49d47ede164221916459ca085b42a7",
+      "usage": {
+        "prompt_tokens": 61708,
+        "completion_tokens": 8192,
+        "total_tokens": 69900,
+        "prompt_tokens_details": {
+          "cached_tokens": 50176
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 7073
+        },
+        "prompt_cache_hit_tokens": 50176,
+        "prompt_cache_miss_tokens": 11532
+      },
+      "state": "succeeded"
+    },
+    {
+      "operation": "ae8f7d3074a24cd6ada3344865870a22",
+      "usage": {
+        "prompt_tokens": 62955,
+        "completion_tokens": 710,
+        "total_tokens": 63665,
+        "prompt_tokens_details": {
+          "cached_tokens": 61696
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 648
+        },
+        "prompt_cache_hit_tokens": 61696,
+        "prompt_cache_miss_tokens": 1259
+      },
+      "state": "succeeded"
+    }
+  ],
+  "compressions": [],
+  "graph_revisions": [
+    {
+      "completed_reused": [],
+      "ready_reused": [],
+      "retained_from": {}
+    },
+    {
+      "completed_reused": [
+        "n1",
+        "n2",
+        "n3",
+        "n4",
+        "n5",
+        "n6",
+        "n7",
+        "n8",
+        "n9"
+      ],
+      "ready_reused": [],
+      "retained_from": {
+        "n1": "n7",
+        "n2": "n8",
+        "n3": "n9",
+        "n4": "n1",
+        "n5": "n2",
+        "n6": "n3",
+        "n7": "n4",
+        "n8": "n5",
+        "n9": "n6"
+      }
+    },
+    {
+      "completed_reused": [],
+      "ready_reused": [],
+      "retained_from": {}
+    },
+    {
+      "completed_reused": [],
+      "ready_reused": [],
+      "retained_from": {}
+    },
+    {
+      "completed_reused": [
+        "n1"
+      ],
+      "ready_reused": [],
+      "retained_from": {
+        "n1": "n1"
+      }
+    },
+    {
+      "completed_reused": [],
+      "ready_reused": [],
+      "retained_from": {}
+    },
+    {
+      "completed_reused": [],
+      "ready_reused": [],
+      "retained_from": {}
+    },
+    {
+      "completed_reused": [
+        "n1",
+        "n10",
+        "n11",
+        "n12",
+        "n13",
+        "n19",
+        "n2",
+        "n3",
+        "n4",
+        "n5",
+        "n6",
+        "n7",
+        "n8",
+        "n9"
+      ],
+      "ready_reused": [],
+      "retained_from": {
+        "n1": "n1",
+        "n10": "n10",
+        "n11": "n11",
+        "n12": "n12",
+        "n13": "n13",
+        "n19": "n19",
+        "n2": "n2",
+        "n3": "n3",
+        "n4": "n4",
+        "n5": "n5",
+        "n6": "n6",
+        "n7": "n7",
+        "n8": "n8",
+        "n9": "n9"
+      }
+    },
+    {
+      "completed_reused": [
+        "n1",
+        "n10",
+        "n11",
+        "n12",
+        "n13",
+        "n2",
+        "n3",
+        "n4",
+        "n5",
+        "n6",
+        "n7",
+        "n8",
+        "n9"
+      ],
+      "ready_reused": [],
+      "retained_from": {
+        "n1": "n1",
+        "n10": "n10",
+        "n11": "n11",
+        "n12": "n12",
+        "n13": "n13",
+        "n2": "n2",
+        "n3": "n3",
+        "n4": "n4",
+        "n5": "n5",
+        "n6": "n6",
+        "n7": "n7",
+        "n8": "n8",
+        "n9": "n9"
+      }
+    },
+    {
+      "completed_reused": [
+        "n1",
+        "n10",
+        "n11",
+        "n12",
+        "n13",
+        "n14",
+        "n2",
+        "n3",
+        "n4",
+        "n5",
+        "n6",
+        "n7",
+        "n8",
+        "n9"
+      ],
+      "ready_reused": [],
+      "retained_from": {
+        "n1": "n1",
+        "n10": "n10",
+        "n11": "n11",
+        "n12": "n12",
+        "n13": "n13",
+        "n14": "n14",
+        "n2": "n2",
+        "n3": "n3",
+        "n4": "n4",
+        "n5": "n5",
+        "n6": "n6",
+        "n7": "n7",
+        "n8": "n8",
+        "n9": "n9"
+      }
+    }
+  ],
+  "recovery_chains": [],
+  "model_totals": {
+    "prompt_tokens": 789859,
+    "completion_tokens": 49877,
+    "total_tokens": 839736
+  },
+  "ledger_total": 839736,
+  "unsettled": []
+}

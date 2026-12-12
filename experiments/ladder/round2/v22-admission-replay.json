@@ -1,0 +1,205 @@
+{
+  "remaining": 16128,
+  "used": 983872,
+  "provider": {
+    "prompt_tokens": 895521,
+    "completion_tokens": 60893,
+    "total_tokens": 956414
+  },
+  "provider_receipts": 57,
+  "compaction": {
+    "before": {
+      "input_bytes": 6132,
+      "images": 0,
+      "estimated_input": 2485,
+      "reservation_input": 7156
+    },
+    "after": {
+      "input_bytes": 13245,
+      "images": 0,
+      "estimated_input": 5330,
+      "reservation_input": 14269
+    },
+    "remaining": 16128,
+    "window": 64000,
+    "reserved_output": 1859,
+    "future_work": 2016
+  },
+  "objects": {
+    "fields": [
+      "acquired_at",
+      "center_m",
+      "extent_m",
+      "instance_id",
+      "name",
+      "object_id",
+      "observation_id",
+      "operation",
+      "status",
+      "step"
+    ],
+    "rows": [
+      [
+        1797044090.3177142,
+        [
+          0.3570750869761412,
+          0.07173034878924557,
+          0.0035959198166335858
+        ],
+        [
+          0.15984245520664025,
+          0.13966864018464753,
+          0.005528352475964204
+        ],
+        "ad27e3f21feb4b8abfbb08ac079cfe32",
+        "plate",
+        "0d1bfe1cea724b988ae267e9969581e9",
+        "bfbef11905e24295aa951c339e2c654f",
+        "b573409a6faa4c16a90f327939fe06e8",
+        "PASS",
+        78
+      ],
+      [
+        1797043870.568757,
+        [
+          0.18692187099544802,
+          0.058479299941967725,
+          0.0622515956870395
+        ],
+        [
+          0.06592347454662514,
+          0.05911016669832735,
+          0.12290719184983834
+        ],
+        "de2978ce061941dcb1dbb248dd5b4246",
+        "carrot",
+        "f748ba9c0eaf4be197f8ece0f9e0bd7d",
+        "52761fd5370c40ec8c9e887ff018ff8a",
+        "a6fed951662c4178a7ec4a3ba470fb2e",
+        "PASS",
+        53
+      ],
+      [
+        1797044090.3177142,
+        [
+          0.3079819911430564,
+          -0.10648552811866009,
+          0.0158113619849271
+        ],
+        [
+          0.10455538242556507,
+          0.025965824298956625,
+          0.03014725070278378
+        ],
+        "60b43850731f4ed997ab8afcf06ab77c",
+        "carrot",
+        "4d55ecbe3fb84d03b1fdfe5eaf30c949",
+        "bfbef11905e24295aa951c339e2c654f",
+        "ec71735b4a3c404cb35ea783857dc689",
+        "PASS",
+        78
+      ],
+      [
+        1797044018.1451373,
+        [
+          0.23503677275364437,
+          -0.03548312305346879,
+          0.007198529587944161
+        ],
+        [
+          0.17322615385768902,
+          0.11761571666594611,
+          0.013264019883415884
+        ],
+        "1bfeaf62fb5d4d68a17ef74b0bcd216f",
+        "spoon",
+        "a88edaffaffb4350895921fc812e4fb1",
+        "63556fda43854c099e4a8d11c704caf4",
+        "c430299bc0cf4b1b8c3811c7b5088064",
+        "PASS",
+        78
+      ],
+      [
+        1797044074.8266857,
+        [
+          0.4470276919029956,
+          -0.11321079278697015,
+          0.018457950186402634
+        ],
+        [
+          0.06447212767627378,
+          0.03241733878172524,
+          0.03528791065298779
+        ],
+        "9b32a83f14e24b43be28eee2303e390c",
+        "eggplant",
+        "533b1d558399453da692a11aeb392a5b",
+        "d61ec44d7a3a4ed195c72e6795a2ff4c",
+        "9db56592e05141b6b0de27c17ba50058",
+        "PASS",
+        78
+      ]
+    ]
+  },
+  "nodes": {
+    "SUCCEEDED": [
+      "n1",
+      "n10",
+      "n11",
+      "n12",
+      "n13",
+      "n14",
+      "n15",
+      "n16",
+      "n17",
+      "n18",
+      "n19",
+      "n2",
+      "n20",
+      "n21",
+      "n3",
+      "n4",
+      "n5",
+      "n6",
+      "n7",
+      "n8",
+      "n9"
+    ]
+  },
+  "goal": "put both carrots, the spoon and the eggplant on the plate",
+  "evidence": {
+    "fields": [
+      "acquired_at",
+      "effect",
+      "operation",
+      "reason",
+      "status",
+      "target"
+    ],
+    "rows": [
+      [
+        1797044113.7292116,
+        "payload_held",
+        "201786408036437a8ceba28c772deb5a",
+        "unresolved_target_identity",
+        "UNKNOWN",
+        "carrot"
+      ],
+      [
+        1797044113.7292116,
+        "supported_by",
+        "3c3f50d1db2b4efd81d2eb994c503cb1",
+        "missing_current_instance_pair",
+        "UNKNOWN",
+        "carrot"
+      ]
+    ]
+  },
+  "rejected_actual_details": {
+    "estimated_input": 7238,
+    "images": 0,
+    "input_bytes": 18014,
+    "model_admission": true,
+    "reservation_input": 19038
+  }
+}

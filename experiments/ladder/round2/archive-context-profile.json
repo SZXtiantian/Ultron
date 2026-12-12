@@ -1,0 +1,34 @@
+{
+  "message_count": 35,
+  "groups": {
+    "bootstrap": {
+      "count": 1,
+      "json_bytes": 4545
+    },
+    "remaining_history": {
+      "count": 7,
+      "json_bytes": 7561
+    },
+    "repeated_goal_and_budget": {
+      "count": 11,
+      "json_bytes": 4292
+    },
+    "generated_policy_source": {
+      "count": 8,
+      "json_bytes": 27592
+    },
+    "other_graph_feedback": {
+      "count": 3,
+      "json_bytes": 45152
+    },
+    "graph_feedback_with_snapshot": {
+      "count": 3,
+      "json_bytes": 80909
+    },
+    "multimodal_or_list": {
+      "count": 2,
+      "json_bytes": 13592
+    }
+  },
+  "units": "serialized bytes per history message, before appending next runtime state; excludes list punctuation"
+}

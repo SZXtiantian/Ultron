@@ -1,0 +1,1 @@
+{"applied": 2, "initial": {"ready": true, "protocol_version": 2, "backend": "ladder", "pid": 727863, "active_tasks": 0, "active_models": 0}, "health": {"ready": true, "protocol_version": 2, "backend": "ladder", "pid": 732916, "active_tasks": 0, "active_models": 0}, "commit": "fefe5f6f6a2b278e42503f1b6e1163a99e3ce795"}

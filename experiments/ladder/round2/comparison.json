@@ -1,0 +1,2353 @@
+{
+  "protocol": {
+    "kind": "L3 LADDER simulation",
+    "fixed_layouts": [
+      4,
+      12,
+      22
+    ],
+    "model_observed": "deepseek-flash",
+    "native_model_context": 64000,
+    "configured_output_tokens": 8192,
+    "acb_token_budget": 1000000,
+    "grasp_backend": "graspgenx",
+    "grasp_adaptation": "learned",
+    "grasp_seed": 2,
+    "scoring": "terminal official results.yaml",
+    "release_comparison_source": "0c4b6a8d574d36ab64e5d121b68609a58a2f4251"
+  },
+  "baseline": {
+    "full_successes": 0,
+    "episodes": 3,
+    "subgoals": 2,
+    "possible_subgoals": 8
+  },
+  "matched_round2": {
+    "jobs": [
+      "rec4",
+      "rec12",
+      "rec22"
+    ],
+    "full_successes": 1,
+    "episodes": 3,
+    "subgoals": 5,
+    "possible_subgoals": 8,
+    "initial_acb_completions": 0
+  },
+  "runs": {
+    "prior4": {
+      "task": "all2_plate",
+      "layout": 4,
+      "source": "2d8106c",
+      "official": {
+        "success": "0/1",
+        "goal_progress": "1/2",
+        "goal_progress_best": "1/2"
+      },
+      "acb": "WAITING_HUMAN",
+      "terminal_error": {
+        "code": "ask_user",
+        "message": "The robot arm, gripper and base are quarantined: the last move_tip command (871c6c9adb724004b9532a4b9730cbef) ended with the episode finishing before the device acknowledged it, so physical completion is uncertain and every further manipulation/query on mock.arm/mock.gripper/mock.base is refused with 'resource_quarantined'. State from the last full-frame observation (eb8e0e4c2b1f40bf887ec306ac460f37): the carrot appears to be resting on the plate again near the gripper fingers, while the spoon (green handle, silver bowl) is still on the table top, so the spoon leg of the goal is not achieved and the carrot placement needs re-verification. Please verify/reset the robot device state (confirm the arm pose, gripper state and that no payload is held) so I can re-observe, re-verify 'carrot supported by plate', and finish transferring the spoon to the plate."
+      },
+      "official_end": 200,
+      "last_receipt": 180,
+      "horizon": 200,
+      "peak_tcp_mm": 246.6,
+      "measured_distance_m": 1.599,
+      "measured_rotation_deg": 117.1,
+      "agent_wall_s": 189.1,
+      "model_calls": 21,
+      "models_provider": {
+        "prompt_tokens": 446568,
+        "completion_tokens": 19085,
+        "total_tokens": 465653
+      },
+      "tokens_settled": 465653,
+      "tokens_accounted": 465653,
+      "uncertain_reservations": 0,
+      "tokens_left": 534347,
+      "compactions": [],
+      "explicit_recovery": [],
+      "recovery_chains": [],
+      "commands_closed": null,
+      "held_by_closure": null,
+      "verified_release_intervals": null,
+      "reused_completed": 11,
+      "reused_ready": 0,
+      "trace_metrics": {}
+    },
+    "rec4": {
+      "task": "all2_plate",
+      "layout": 4,
+      "source": "0c4b6a8",
+      "official": {
+        "success": "1/1",
+        "goal_progress": "2/2",
+        "goal_progress_best": "2/2"
+      },
+      "acb": "WAITING_EVENT",
+      "terminal_error": {
+        "code": "wait",
+        "message": "The arm, base and gripper resources are quarantined after the device_offline disconnect ('Episode ended before device acknowledged the operation', command_may_have_been_sent=true) that hit the carrot release/retreat step. Measured state: the spoon is already verified resting on the plate (operation 433a306005844eeeaefbf872b12012a6), but in the terminal frame the carrot is still held above the plate and its release/retreat is unconfirmed. Fresh snapshots now fail with resource_quarantined, so I cannot reopen/retreat legally or observe new geometry without operator verification. Requesting the device be verified/restored so I can perform a safe gripper reopen, take a fresh observation and confirm the carrot is supported by the plate."
+      },
+      "official_end": 168,
+      "last_receipt": 152,
+      "horizon": 200,
+      "peak_tcp_mm": 119.3,
+      "measured_distance_m": 1.073,
+      "measured_rotation_deg": 287.7,
+      "agent_wall_s": 302.8,
+      "model_calls": 35,
+      "models_provider": {
+        "prompt_tokens": 398929,
+        "completion_tokens": 43482,
+        "total_tokens": 442411
+      },
+      "tokens_settled": 442411,
+      "tokens_accounted": 442411,
+      "uncertain_reservations": 0,
+      "tokens_left": 557589,
+      "compactions": [
+        {
+          "after": {
+            "estimated_input": 11482,
+            "images": 1,
+            "input_bytes": 17793,
+            "reservation_input": 22913
+          },
+          "before": {
+            "estimated_input": 46903,
+            "images": 4,
+            "input_bytes": 72243,
+            "reservation_input": 89651
+          },
+          "future_work": 16384,
+          "remaining": 847530,
+          "reserved_output": 8192,
+          "window": 64000
+        },
+        {
+          "after": {
+            "estimated_input": 11240,
+            "images": 0,
+            "input_bytes": 19381,
+            "reservation_input": 20405
+          },
+          "before": {
+            "estimated_input": 58996,
+            "images": 2,
+            "input_bytes": 98174,
+            "reservation_input": 107390
+          },
+          "future_work": 16384,
+          "remaining": 789281,
+          "reserved_output": 8192,
+          "window": 64000
+        },
+        {
+          "after": {
+            "estimated_input": 12948,
+            "images": 0,
+            "input_bytes": 22339,
+            "reservation_input": 23363
+          },
+          "before": {
+            "estimated_input": 67831,
+            "images": 2,
+            "input_bytes": 113253,
+            "reservation_input": 122469
+          },
+          "future_work": 16384,
+          "remaining": 677538,
+          "reserved_output": 8192,
+          "window": 64000
+        }
+      ],
+      "explicit_recovery": [],
+      "recovery_chains": [],
+      "commands_closed": 2,
+      "held_by_closure": {
+        "90d951cac2a74976acf780ce6681666e": "PASS",
+        "c719b55a408e463f85d521cb920487de": "PASS"
+      },
+      "verified_release_intervals": [
+        {
+          "through": "433a306005844eeeaefbf872b12012a6",
+          "target": "spoon",
+          "close": "90d951cac2a74976acf780ce6681666e",
+          "release": "832916f2eeba4825a8e0a2e2a9503b78",
+          "steps_since_previous_verified_release": 60
+        }
+      ],
+      "reused_completed": 7,
+      "reused_ready": 0,
+      "trace_metrics": {
+        "model_calls": 35,
+        "model_queue_s": 0.1673579216003418,
+        "model_service_s": 189.19558811187744,
+        "device_service_s": 43.40520644187927,
+        "confirmed_local_adaptations": 0,
+        "replans": 7,
+        "failure_replans": 2,
+        "completed_reused": 7,
+        "ready_inputs_reused": 0,
+        "acb_elapsed_s": 302.0083224773407,
+        "graph_revisions": 8,
+        "cpu_perception_calls": 5,
+        "cpu_perception_s": 14.896202564239502,
+        "evidence_vlm_calls": 3,
+        "evidence_vlm_s": 10.888900756835938,
+        "model_calls_with_images": 27,
+        "verification_outcomes": {
+          "UNKNOWN": 5,
+          "PASS": 3,
+          "FAIL": 1
+        },
+        "evidence_refreshes": 0
+      },
+      "stale_frame_results": 0,
+      "held_failures": []
+    },
+    "prior12": {
+      "task": "all2_towel",
+      "layout": 12,
+      "source": "2d8106c",
+      "official": {
+        "success": "0/1",
+        "goal_progress": "1/2",
+        "goal_progress_best": "1/2"
+      },
+      "acb": "FAILED",
+      "terminal_error": {
+        "code": "budget",
+        "message": "Insufficient model budget"
+      },
+      "official_end": 200,
+      "last_receipt": 197,
+      "horizon": 200,
+      "peak_tcp_mm": 231.1,
+      "measured_distance_m": 1.183,
+      "measured_rotation_deg": 124.3,
+      "agent_wall_s": 231.7,
+      "model_calls": 44,
+      "models_provider": {
+        "prompt_tokens": 895762,
+        "completion_tokens": 26718,
+        "total_tokens": 922480
+      },
+      "tokens_settled": 922480,
+      "tokens_accounted": 922480,
+      "uncertain_reservations": 0,
+      "tokens_left": 77520,
+      "compactions": [],
+      "explicit_recovery": [],
+      "recovery_chains": [],
+      "commands_closed": null,
+      "held_by_closure": null,
+      "verified_release_intervals": null,
+      "reused_completed": 7,
+      "reused_ready": 0,
+      "trace_metrics": {}
+    },
+    "rec12": {
+      "task": "all2_towel",
+      "layout": 12,
+      "source": "0c4b6a8",
+      "official": {
+        "success": "0/1",
+        "goal_progress": "1/2",
+        "goal_progress_best": "1/2"
+      },
+      "acb": "FAILED",
+      "terminal_error": {
+        "code": "budget",
+        "details": {
+          "estimated_input": 5489,
+          "images": 0,
+          "input_bytes": 13641,
+          "model_admission": true,
+          "reservation_input": 14665
+        },
+        "message": "Insufficient model budget"
+      },
+      "official_end": 200,
+      "last_receipt": 127,
+      "horizon": 200,
+      "peak_tcp_mm": 159.5,
+      "measured_distance_m": 0.764,
+      "measured_rotation_deg": 172.8,
+      "agent_wall_s": 814.8,
+      "model_calls": 73,
+      "models_provider": {
+        "prompt_tokens": 857526,
+        "completion_tokens": 131723,
+        "total_tokens": 989249
+      },
+      "tokens_settled": 989249,
+      "tokens_accounted": 989249,
+      "uncertain_reservations": 0,
+      "tokens_left": 10751,
+      "compactions": [
+        {
+          "after": {
+            "estimated_input": 6935,
+            "images": 0,
+            "input_bytes": 17217,
+            "reservation_input": 18241
+          },
+          "before": {
+            "estimated_input": 46814,
+            "images": 3,
+            "input_bytes": 107595,
+            "reservation_input": 120907
+          },
+          "future_work": 16384,
+          "remaining": 773460,
+          "reserved_output": 8192,
+          "window": 64000
+        },
+        {
+          "after": {
+            "estimated_input": 9933,
+            "images": 0,
+            "input_bytes": 16293,
+            "reservation_input": 17317
+          },
+          "before": {
+            "estimated_input": 61233,
+            "images": 1,
+            "input_bytes": 98615,
+            "reservation_input": 103735
+          },
+          "future_work": 16384,
+          "remaining": 613953,
+          "reserved_output": 8192,
+          "window": 64000
+        },
+        {
+          "after": {
+            "estimated_input": 11386,
+            "images": 0,
+            "input_bytes": 18719,
+            "reservation_input": 19743
+          },
+          "before": {
+            "estimated_input": 56438,
+            "images": 1,
+            "input_bytes": 90672,
+            "reservation_input": 95792
+          },
+          "future_work": 16384,
+          "remaining": 486605,
+          "reserved_output": 8192,
+          "window": 64000
+        },
+        {
+          "after": {
+            "estimated_input": 12574,
+            "images": 0,
+            "input_bytes": 20680,
+            "reservation_input": 21704
+          },
+          "before": {
+            "estimated_input": 45291,
+            "images": 2,
+            "input_bytes": 70841,
+            "reservation_input": 80057
+          },
+          "future_work": 16384,
+          "remaining": 426740,
+          "reserved_output": 8192,
+          "window": 64000
+        },
+        {
+          "after": {
+            "estimated_input": 11815,
+            "images": 0,
+            "input_bytes": 19427,
+            "reservation_input": 20451
+          },
+          "before": {
+            "estimated_input": 51937,
+            "images": 1,
+            "input_bytes": 83267,
+            "reservation_input": 88387
+          },
+          "future_work": 16384,
+          "remaining": 326465,
+          "reserved_output": 8192,
+          "window": 64000
+        },
+        {
+          "after": {
+            "estimated_input": 19249,
+            "images": 0,
+            "input_bytes": 31674,
+            "reservation_input": 32698
+          },
+          "before": {
+            "estimated_input": 52498,
+            "images": 1,
+            "input_bytes": 84431,
+            "reservation_input": 89551
+          },
+          "future_work": 16384,
+          "remaining": 251072,
+          "reserved_output": 8192,
+          "window": 64000
+        },
+        {
+          "after": {
+            "estimated_input": 8621,
+            "images": 1,
+            "input_bytes": 18831,
+            "reservation_input": 23951
+          },
+          "before": {
+            "estimated_input": 37468,
+            "images": 2,
+            "input_bytes": 87310,
+            "reservation_input": 96526
+          },
+          "future_work": 12753,
+          "remaining": 102030,
+          "reserved_output": 8192,
+          "window": 64000
+        },
+        {
+          "after": {
+            "estimated_input": 15047,
+            "images": 1,
+            "input_bytes": 34896,
+            "reservation_input": 40016
+          },
+          "before": {
+            "estimated_input": 30438,
+            "images": 2,
+            "input_bytes": 70454,
+            "reservation_input": 79670
+          },
+          "future_work": 7507,
+          "remaining": 60062,
+          "reserved_output": 8192,
+          "window": 64000
+        },
+        {
+          "after": {
+            "estimated_input": 8768,
+            "images": 0,
+            "input_bytes": 21758,
+            "reservation_input": 22782
+          },
+          "before": {
+            "estimated_input": 18023,
+            "images": 1,
+            "input_bytes": 42216,
+            "reservation_input": 47336
+          },
+          "future_work": 5976,
+          "remaining": 47814,
+          "reserved_output": 8192,
+          "window": 64000
+        },
+        {
+          "after": {
+            "estimated_input": 5921,
+            "images": 0,
+            "input_bytes": 14721,
+            "reservation_input": 15745
+          },
+          "before": {
+            "estimated_input": 11319,
+            "images": 1,
+            "input_bytes": 25456,
+            "reservation_input": 30576
+          },
+          "future_work": 4470,
+          "remaining": 35764,
+          "reserved_output": 8192,
+          "window": 64000
+        },
+        {
+          "after": {
+            "estimated_input": 5921,
+            "images": 0,
+            "input_bytes": 14721,
+            "reservation_input": 15745
+          },
+          "before": {
+            "estimated_input": 13674,
+            "images": 0,
+            "input_bytes": 33985,
+            "reservation_input": 35009
+          },
+          "future_work": 3494,
+          "remaining": 27952,
+          "reserved_output": 8192,
+          "window": 64000
+        },
+        {
+          "after": {
+            "estimated_input": 5489,
+            "images": 0,
+            "input_bytes": 13641,
+            "reservation_input": 14665
+          },
+          "before": {
+            "estimated_input": 10259,
+            "images": 1,
+            "input_bytes": 22887,
+            "reservation_input": 28007
+          },
+          "future_work": 2644,
+          "remaining": 21154,
+          "reserved_output": 3845,
+          "window": 64000
+        },
+        {
+          "after": {
+            "estimated_input": 5489,
+            "images": 0,
+            "input_bytes": 13641,
+            "reservation_input": 14665
+          },
+          "before": {
+            "estimated_input": 8668,
+            "images": 1,
+            "input_bytes": 18908,
+            "reservation_input": 24028
+          },
+          "future_work": 1882,
+          "remaining": 15062,
+          "reserved_output": 397,
+          "window": 64000
+        },
+        {
+          "after": {
+            "estimated_input": 5489,
+            "images": 0,
+            "input_bytes": 13641,
+            "reservation_input": 14665
+          },
+          "before": {
+            "estimated_input": 5752,
+            "images": 0,
+            "input_bytes": 14180,
+            "reservation_input": 15204
+          },
+          "future_work": 1343,
+          "remaining": 10751,
+          "reserved_output": 1,
+          "window": 64000
+        }
+      ],
+      "explicit_recovery": [],
+      "recovery_chains": [],
+      "commands_closed": 2,
+      "held_by_closure": {
+        "5ac2fb799d614da99892aca91cc9c84e": "PASS",
+        "eb7e04ef6ce44d7b99547a9661e409d7": "FAIL"
+      },
+      "verified_release_intervals": [],
+      "reused_completed": 18,
+      "reused_ready": 0,
+      "trace_metrics": {
+        "model_calls": 73,
+        "model_queue_s": 0.35811710357666016,
+        "model_service_s": 690.3028590679169,
+        "device_service_s": 37.042076110839844,
+        "confirmed_local_adaptations": 0,
+        "replans": 19,
+        "failure_replans": 10,
+        "completed_reused": 18,
+        "ready_inputs_reused": 0,
+        "acb_elapsed_s": 814.0815961360931,
+        "graph_revisions": 20,
+        "cpu_perception_calls": 5,
+        "cpu_perception_s": 16.32847499847412,
+        "evidence_vlm_calls": 2,
+        "evidence_vlm_s": 23.55766010284424,
+        "model_calls_with_images": 48,
+        "verification_outcomes": {
+          "PASS": 1,
+          "UNKNOWN": 1,
+          "FAIL": 1
+        },
+        "evidence_refreshes": 0
+      },
+      "stale_frame_results": 0,
+      "held_failures": [
+        {
+          "operation": "ab6fba52ed0f4b21911968d3f22cabb3",
+          "object_id": "802fba50409c4cb4aae9b33913d52e5b",
+          "target": "spoon",
+          "reason": "target_remains_at_source_after_inspection",
+          "close": "eb7e04ef6ce44d7b99547a9661e409d7"
+        }
+      ]
+    },
+    "prior22": {
+      "task": "all4_plate",
+      "layout": 22,
+      "source": "2d8106c",
+      "official": {
+        "success": "0/1",
+        "goal_progress": "0/4",
+        "goal_progress_best": "0/4"
+      },
+      "acb": "FAILED",
+      "terminal_error": {
+        "code": "budget",
+        "message": "Insufficient model budget"
+      },
+      "official_end": 400,
+      "last_receipt": 115,
+      "horizon": 400,
+      "peak_tcp_mm": 220.4,
+      "measured_distance_m": 0.899,
+      "measured_rotation_deg": 178.7,
+      "agent_wall_s": 297.7,
+      "model_calls": 28,
+      "models_provider": {
+        "prompt_tokens": 789859,
+        "completion_tokens": 49877,
+        "total_tokens": 839736
+      },
+      "tokens_settled": 839736,
+      "tokens_accounted": 839736,
+      "uncertain_reservations": 0,
+      "tokens_left": 160264,
+      "compactions": [],
+      "explicit_recovery": [
+        {
+          "id": "9e31da4e20234667b924379d41e0e6cc",
+          "event": "fcca191a98a8401aa823558223f68797",
+          "status": "UNKNOWN",
+          "reason": "physical_state_changed_after_feedback",
+          "distinct_candidates": [],
+          "tip": null
+        }
+      ],
+      "recovery_chains": [],
+      "commands_closed": null,
+      "held_by_closure": null,
+      "verified_release_intervals": null,
+      "reused_completed": 51,
+      "reused_ready": 0,
+      "trace_metrics": {}
+    },
+    "rec22": {
+      "task": "all4_plate",
+      "layout": 22,
+      "source": "0c4b6a8",
+      "official": {
+        "success": "0/1",
+        "goal_progress": "2/4",
+        "goal_progress_best": "2/4"
+      },
+      "acb": "FAILED",
+      "terminal_error": {
+        "code": "budget",
+        "details": {
+          "estimated_input": 12368,
+          "images": 0,
+          "input_bytes": 21462,
+          "model_admission": true,
+          "reservation_input": 22486
+        },
+        "message": "Insufficient model budget"
+      },
+      "official_end": 400,
+      "last_receipt": 336,
+      "horizon": 400,
+      "peak_tcp_mm": 280.7,
+      "measured_distance_m": 2.522,
+      "measured_rotation_deg": 353.3,
+      "agent_wall_s": 960.4,
+      "model_calls": 70,
+      "models_provider": {
+        "prompt_tokens": 825095,
+        "completion_tokens": 153567,
+        "total_tokens": 978662
+      },
+      "tokens_settled": 978662,
+      "tokens_accounted": 978662,
+      "uncertain_reservations": 0,
+      "tokens_left": 21338,
+      "compactions": [
+        {
+          "after": {
+            "estimated_input": 17689,
+            "images": 2,
+            "input_bytes": 31403,
+            "reservation_input": 40619
+          },
+          "before": {
+            "estimated_input": 52919,
+            "images": 5,
+            "input_bytes": 95815,
+            "reservation_input": 117319
+          },
+          "future_work": 16384,
+          "remaining": 926560,
+          "reserved_output": 8192,
+          "window": 64000
+        },
+        {
+          "after": {
+            "estimated_input": 13129,
+            "images": 0,
+            "input_bytes": 22759,
+            "reservation_input": 23783
+          },
+          "before": {
+            "estimated_input": 62099,
+            "images": 6,
+            "input_bytes": 96910,
+            "reservation_input": 122510
+          },
+          "future_work": 16384,
+          "remaining": 851941,
+          "reserved_output": 8192,
+          "window": 64000
+        },
+        {
+          "after": {
+            "estimated_input": 14691,
+            "images": 0,
+            "input_bytes": 25476,
+            "reservation_input": 26500
+          },
+          "before": {
+            "estimated_input": 49302,
+            "images": 3,
+            "input_bytes": 80017,
+            "reservation_input": 93329
+          },
+          "future_work": 16384,
+          "remaining": 799006,
+          "reserved_output": 8192,
+          "window": 64000
+        },
+        {
+          "after": {
+            "estimated_input": 15114,
+            "images": 0,
+            "input_bytes": 26213,
+            "reservation_input": 27237
+          },
+          "before": {
+            "estimated_input": 51121,
+            "images": 1,
+            "input_bytes": 86327,
+            "reservation_input": 91447
+          },
+          "future_work": 16384,
+          "remaining": 664296,
+          "reserved_output": 8192,
+          "window": 64000
+        },
+        {
+          "after": {
+            "estimated_input": 15387,
+            "images": 0,
+            "input_bytes": 26688,
+            "reservation_input": 27712
+          },
+          "before": {
+            "estimated_input": 43580,
+            "images": 1,
+            "input_bytes": 73791,
+            "reservation_input": 78911
+          },
+          "future_work": 16384,
+          "remaining": 628407,
+          "reserved_output": 8192,
+          "window": 64000
+        },
+        {
+          "after": {
+            "estimated_input": 23893,
+            "images": 0,
+            "input_bytes": 41460,
+            "reservation_input": 42484
+          },
+          "before": {
+            "estimated_input": 44591,
+            "images": 1,
+            "input_bytes": 75468,
+            "reservation_input": 80588
+          },
+          "future_work": 16384,
+          "remaining": 577559,
+          "reserved_output": 8192,
+          "window": 64000
+        },
+        {
+          "after": {
+            "estimated_input": 21934,
+            "images": 0,
+            "input_bytes": 38051,
+            "reservation_input": 39075
+          },
+          "before": {
+            "estimated_input": 50893,
+            "images": 1,
+            "input_bytes": 86405,
+            "reservation_input": 91525
+          },
+          "future_work": 16384,
+          "remaining": 513592,
+          "reserved_output": 8192,
+          "window": 64000
+        },
+        {
+          "after": {
+            "estimated_input": 18789,
+            "images": 0,
+            "input_bytes": 32579,
+            "reservation_input": 33603
+          },
+          "before": {
+            "estimated_input": 46041,
+            "images": 0,
+            "input_bytes": 79744,
+            "reservation_input": 80768
+          },
+          "future_work": 16384,
+          "remaining": 452655,
+          "reserved_output": 8192,
+          "window": 64000
+        },
+        {
+          "after": {
+            "estimated_input": 14404,
+            "images": 0,
+            "input_bytes": 24949,
+            "reservation_input": 25973
+          },
+          "before": {
+            "estimated_input": 43768,
+            "images": 1,
+            "input_bytes": 73507,
+            "reservation_input": 78627
+          },
+          "future_work": 16384,
+          "remaining": 281324,
+          "reserved_output": 8192,
+          "window": 64000
+        },
+        {
+          "after": {
+            "estimated_input": 26874,
+            "images": 1,
+            "input_bytes": 44864,
+            "reservation_input": 49984
+          },
+          "before": {
+            "estimated_input": 55170,
+            "images": 1,
+            "input_bytes": 93511,
+            "reservation_input": 98631
+          },
+          "future_work": 16384,
+          "remaining": 170582,
+          "reserved_output": 8192,
+          "window": 64000
+        },
+        {
+          "after": {
+            "estimated_input": 16310,
+            "images": 1,
+            "input_bytes": 26484,
+            "reservation_input": 31604
+          },
+          "before": {
+            "estimated_input": 39264,
+            "images": 2,
+            "input_bytes": 64305,
+            "reservation_input": 73521
+          },
+          "future_work": 11449,
+          "remaining": 91594,
+          "reserved_output": 8192,
+          "window": 64000
+        },
+        {
+          "after": {
+            "estimated_input": 17215,
+            "images": 0,
+            "input_bytes": 29841,
+            "reservation_input": 30865
+          },
+          "before": {
+            "estimated_input": 25638,
+            "images": 1,
+            "input_bytes": 42380,
+            "reservation_input": 47500
+          },
+          "future_work": 5681,
+          "remaining": 45449,
+          "reserved_output": 8192,
+          "window": 64000
+        },
+        {
+          "after": {
+            "estimated_input": 12368,
+            "images": 0,
+            "input_bytes": 21462,
+            "reservation_input": 22486
+          },
+          "before": {
+            "estimated_input": 18464,
+            "images": 0,
+            "input_bytes": 31929,
+            "reservation_input": 32953
+          },
+          "future_work": 4232,
+          "remaining": 33859,
+          "reserved_output": 7141,
+          "window": 64000
+        },
+        {
+          "after": {
+            "estimated_input": 12368,
+            "images": 0,
+            "input_bytes": 21462,
+            "reservation_input": 22486
+          },
+          "before": {
+            "estimated_input": 13490,
+            "images": 0,
+            "input_bytes": 23332,
+            "reservation_input": 24356
+          },
+          "future_work": 2667,
+          "remaining": 21338,
+          "reserved_output": 1,
+          "window": 64000
+        }
+      ],
+      "explicit_recovery": [],
+      "recovery_chains": [],
+      "commands_closed": 6,
+      "held_by_closure": {
+        "eb00945c5d344f4aa102445eab7495a0": "PASS",
+        "c12ba179468843329c2dfae5422734b0": "PASS",
+        "6af0df10a4f0499ca76da60c34d9721e": "FAIL",
+        "d334fea6ebab4f9aba402087ada428a3": "FAIL",
+        "970c47d3412044458e44ededaf0c3a3c": "FAIL"
+      },
+      "verified_release_intervals": [
+        {
+          "through": "b23f3ef0ce1d4594b74849e6adb9393a",
+          "target": "carrot_left",
+          "close": "eb00945c5d344f4aa102445eab7495a0",
+          "release": "d75aefad0661422fb6ef83930748c18c",
+          "steps_since_previous_verified_release": 61
+        },
+        {
+          "through": "b285e8ea70d546c4b0204f1641285236",
+          "target": "carrot_right",
+          "close": "c12ba179468843329c2dfae5422734b0",
+          "release": "ba61ed7a5f5541cf98c83ce9a34aeb62",
+          "steps_since_previous_verified_release": 81
+        }
+      ],
+      "reused_completed": 41,
+      "reused_ready": 0,
+      "trace_metrics": {
+        "model_calls": 70,
+        "model_queue_s": 0.35932135581970215,
+        "model_service_s": 716.1153178215027,
+        "device_service_s": 86.27366852760315,
+        "confirmed_local_adaptations": 0,
+        "replans": 27,
+        "failure_replans": 10,
+        "completed_reused": 41,
+        "ready_inputs_reused": 0,
+        "acb_elapsed_s": 959.5827734470367,
+        "graph_revisions": 28,
+        "cpu_perception_calls": 5,
+        "cpu_perception_s": 1.2365469932556152,
+        "evidence_vlm_calls": 7,
+        "evidence_vlm_s": 31.901816844940186,
+        "model_calls_with_images": 49,
+        "verification_outcomes": {
+          "PASS": 6,
+          "FAIL": 4,
+          "UNKNOWN": 5
+        },
+        "evidence_refreshes": 0
+      },
+      "stale_frame_results": 0,
+      "held_failures": [
+        {
+          "operation": "8f8e4436f9934551b869986bd42faf55",
+          "object_id": "7707b7adfb36440fae94cf171ccf9250",
+          "target": "spoon",
+          "reason": "In the second image the spoon remains on the table and is not visibly gripped or lifted clear of its support.",
+          "close": "6af0df10a4f0499ca76da60c34d9721e"
+        },
+        {
+          "operation": "8dfce7b2676f45308005b5ed3c7b4bf0",
+          "object_id": "14842e22677c4e91880d7f09afe07e61",
+          "target": "spoon",
+          "reason": "In the final image the spoon remains on the table below the gripper; the gripper does not visibly support or lift it, so retention is not demonstrated.",
+          "close": "d334fea6ebab4f9aba402087ada428a3"
+        },
+        {
+          "operation": "f2a584c02bfd4b9196001684b58bec69",
+          "object_id": "c9f97d84910446b5a1987a87cb792785",
+          "target": "eggplant",
+          "reason": "The eggplant is absent from its original table location in the second image, but the gripper appears visibly empty and no eggplant is visibly supported by it. This does not satisfy retention.",
+          "close": "970c47d3412044458e44ededaf0c3a3c"
+        }
+      ]
+    },
+    "r4": {
+      "task": "all2_plate",
+      "layout": 4,
+      "source": "8ace315 + v1 patch",
+      "official": {
+        "success": "0/1",
+        "goal_progress": "0/2",
+        "goal_progress_best": "0/2"
+      },
+      "acb": "WAITING_HUMAN",
+      "terminal_error": {
+        "code": "agent_error",
+        "message": "'str' object has no attribute 'get'"
+      },
+      "official_end": 200,
+      "last_receipt": 0,
+      "horizon": 200,
+      "peak_tcp_mm": null,
+      "measured_distance_m": 0,
+      "measured_rotation_deg": 0.0,
+      "agent_wall_s": 4.1,
+      "model_calls": 3,
+      "models_provider": {
+        "prompt_tokens": 6551,
+        "completion_tokens": 345,
+        "total_tokens": 6896
+      },
+      "tokens_settled": 6896,
+      "tokens_accounted": 6896,
+      "uncertain_reservations": 0,
+      "tokens_left": 993104,
+      "compactions": [],
+      "explicit_recovery": [],
+      "recovery_chains": [],
+      "commands_closed": 0,
+      "held_by_closure": {},
+      "verified_release_intervals": [],
+      "reused_completed": 0,
+      "reused_ready": 0,
+      "trace_metrics": {
+        "model_calls": 3,
+        "model_queue_s": 0.012643575668334961,
+        "model_service_s": 2.9696712493896484,
+        "device_service_s": 0.10445928573608398,
+        "confirmed_local_adaptations": 0,
+        "replans": 0,
+        "failure_replans": 0,
+        "completed_reused": 0,
+        "ready_inputs_reused": 0,
+        "acb_elapsed_s": 3.3183646202087402,
+        "graph_revisions": 0,
+        "cpu_perception_calls": 0,
+        "cpu_perception_s": 0,
+        "evidence_vlm_calls": 0,
+        "evidence_vlm_s": 0,
+        "model_calls_with_images": 2,
+        "verification_outcomes": {},
+        "evidence_refreshes": 0
+      },
+      "stale_frame_results": 0,
+      "held_failures": []
+    },
+    "f4": {
+      "task": "all2_plate",
+      "layout": 4,
+      "source": "8ace315 + v2 patch",
+      "official": {
+        "success": "0/1",
+        "goal_progress": "1/2",
+        "goal_progress_best": "1/2"
+      },
+      "acb": "WAITING_HUMAN",
+      "terminal_error": {
+        "code": "ask_user",
+        "message": "The robot went offline mid-motion and all LADDER resources are now quarantined ('resource requires operator verification': mock.arm, mock.base, mock.gripper), so I can no longer observe or move anything — no further snapshots, geometry, or commands are possible.\n\nState as of the last evidence:\n- Carrot: previously placed and verified on the plate (evidence.verify effect=supported_by, target=carrot → PASS at op 15130cb55ac8442680a140abbe055575). That verification is now marked NEEDS_RECHECK, and the final terminal frame (artifact de902ccbfd614fc2a04982353a1e42e5) shows the gripper over/near a green-yellow carrot above the plate area, so the carrot's resting state after the last motion is uncertain.\n- Spoon: never successfully grasped. The last grasp check failed with 'target_remains_at_source_after_inspection', and the spoon's location in the terminal frame is not clearly identifiable.\n\nPlease restore/verify the robot connection (operator verification of the arm, base and gripper), then let me know so I can take a fresh snapshot, re-locate the carrot and spoon, and finish placing both on the plate."
+      },
+      "official_end": 200,
+      "last_receipt": 185,
+      "horizon": 200,
+      "peak_tcp_mm": 219.9,
+      "measured_distance_m": 0.982,
+      "measured_rotation_deg": 306.0,
+      "agent_wall_s": 534.2,
+      "model_calls": 68,
+      "models_provider": {
+        "prompt_tokens": 861321,
+        "completion_tokens": 73522,
+        "total_tokens": 934843
+      },
+      "tokens_settled": 934843,
+      "tokens_accounted": 934843,
+      "uncertain_reservations": 0,
+      "tokens_left": 65157,
+      "compactions": [
+        {
+          "after": {
+            "estimated_input": 11406,
+            "images": 1,
+            "input_bytes": 25793,
+            "reservation_input": 30913
+          },
+          "before": {
+            "estimated_input": 47659,
+            "images": 6,
+            "input_bytes": 102266,
+            "reservation_input": 127866
+          },
+          "future_work": 16384,
+          "remaining": 843999,
+          "reserved_output": 8192,
+          "window": 64000
+        },
+        {
+          "after": {
+            "estimated_input": 19050,
+            "images": 1,
+            "input_bytes": 29833,
+            "reservation_input": 34953
+          },
+          "before": {
+            "estimated_input": 67512,
+            "images": 3,
+            "input_bytes": 106526,
+            "reservation_input": 119838
+          },
+          "future_work": 16384,
+          "remaining": 743028,
+          "reserved_output": 8192,
+          "window": 64000
+        },
+        {
+          "after": {
+            "estimated_input": 9501,
+            "images": 0,
+            "input_bytes": 15674,
+            "reservation_input": 16698
+          },
+          "before": {
+            "estimated_input": 45800,
+            "images": 1,
+            "input_bytes": 74025,
+            "reservation_input": 79145
+          },
+          "future_work": 16384,
+          "remaining": 690943,
+          "reserved_output": 8192,
+          "window": 64000
+        },
+        {
+          "after": {
+            "estimated_input": 10848,
+            "images": 1,
+            "input_bytes": 16210,
+            "reservation_input": 21330
+          },
+          "before": {
+            "estimated_input": 45529,
+            "images": 4,
+            "input_bytes": 67277,
+            "reservation_input": 84685
+          },
+          "future_work": 16384,
+          "remaining": 468846,
+          "reserved_output": 8192,
+          "window": 64000
+        },
+        {
+          "after": {
+            "estimated_input": 11476,
+            "images": 1,
+            "input_bytes": 17253,
+            "reservation_input": 22373
+          },
+          "before": {
+            "estimated_input": 46398,
+            "images": 3,
+            "input_bytes": 71457,
+            "reservation_input": 84769
+          },
+          "future_work": 16384,
+          "remaining": 395225,
+          "reserved_output": 8192,
+          "window": 64000
+        },
+        {
+          "after": {
+            "estimated_input": 6660,
+            "images": 1,
+            "input_bytes": 13930,
+            "reservation_input": 19050
+          },
+          "before": {
+            "estimated_input": 44068,
+            "images": 2,
+            "input_bytes": 103208,
+            "reservation_input": 112424
+          },
+          "future_work": 13261,
+          "remaining": 106093,
+          "reserved_output": 8192,
+          "window": 64000
+        }
+      ],
+      "explicit_recovery": [],
+      "recovery_chains": [],
+      "commands_closed": 2,
+      "held_by_closure": null,
+      "verified_release_intervals": null,
+      "reused_completed": 4,
+      "reused_ready": 0,
+      "trace_metrics": {
+        "model_calls": 68,
+        "model_queue_s": 0.33128786087036133,
+        "model_service_s": 406.8444974422455,
+        "device_service_s": 49.84124040603638,
+        "confirmed_local_adaptations": 0,
+        "replans": 14,
+        "failure_replans": 4,
+        "completed_reused": 4,
+        "ready_inputs_reused": 0,
+        "acb_elapsed_s": 533.4497220516205,
+        "graph_revisions": 15,
+        "cpu_perception_calls": 8,
+        "cpu_perception_s": 15.338337898254395,
+        "evidence_vlm_calls": 6,
+        "evidence_vlm_s": 34.50872874259949,
+        "model_calls_with_images": 66,
+        "verification_outcomes": {
+          "UNKNOWN": 8,
+          "PASS": 3,
+          "FAIL": 2
+        },
+        "evidence_refreshes": 1
+      },
+      "stale_frame_results": 0,
+      "held_failures": [
+        {
+          "operation": "5cd5db5f6064468c9687df623a3abd7d",
+          "object_id": null,
+          "target": "spoon",
+          "reason": "target_remains_at_source_after_inspection",
+          "close": null
+        },
+        {
+          "operation": "f80d7b98311d466f8df9686d6c960c56",
+          "object_id": null,
+          "target": "carrot",
+          "reason": "In the second image the carrot is still on the yellow plate with the gripper overlapping it, not visibly displaced clear of its support or clearly held aloft.",
+          "close": null
+        }
+      ]
+    },
+    "end4": {
+      "task": "all2_plate",
+      "layout": 4,
+      "source": "8ace315",
+      "official": {
+        "success": "0/1",
+        "goal_progress": "0/2",
+        "goal_progress_best": "1/2"
+      },
+      "acb": "FAILED",
+      "terminal_error": {
+        "code": "abort",
+        "message": "Physical control is no longer available: the episode terminated during the retreat motion (robot.move_tip 1434ffc0f662452a901de2cdf1571f6a, error device_offline, 'command_may_have_been_sent'), and all arm/gripper/base resources are now quarantined ('Resource requires operator verification'), so no further motion, grasp, or recovery can be performed or verified. Final state on terminal frame 0dcb9522b4c44f049f540286e2c4e257: the carrot (object_id 108792632a224daf95f0f366c444a06a) is beside/under the open gripper above the yellow plate but is NOT confirmed resting on the plate (evidence.verify supported_by verdict 'no', 5eb55c67b33d4380b1070a384dac100e), and the green-handled spoon (object_id 711ec2e37cf24f33a6cc1e5ea4c709bc) still lies on the tabletop away from the plate (evidence.verify supported_by verdict 'no', d13292465efe47bd9f222256a1c51e34). Goal 'put the carrot and the spoon on the plate' is therefore unachieved, with two subgoals outstanding: release/seat the carrot on the plate, and pick and place the spoon onto the plate. Operator intervention is required to re-initialize or verify the device before any further attempt."
+      },
+      "official_end": 200,
+      "last_receipt": 198,
+      "horizon": 200,
+      "peak_tcp_mm": 150.0,
+      "measured_distance_m": 1.307,
+      "measured_rotation_deg": 389.2,
+      "agent_wall_s": 355.5,
+      "model_calls": 42,
+      "models_provider": {
+        "prompt_tokens": 611201,
+        "completion_tokens": 43177,
+        "total_tokens": 654378
+      },
+      "tokens_settled": 654378,
+      "tokens_accounted": 668071,
+      "uncertain_reservations": 1,
+      "tokens_left": 331929,
+      "compactions": [
+        {
+          "after": {
+            "estimated_input": 11791,
+            "images": 0,
+            "input_bytes": 29317,
+            "reservation_input": 30341
+          },
+          "before": {
+            "estimated_input": 48804,
+            "images": 6,
+            "input_bytes": 104170,
+            "reservation_input": 129770
+          },
+          "future_work": 16384,
+          "remaining": 657985,
+          "reserved_output": 8192,
+          "window": 64000
+        },
+        {
+          "after": {
+            "estimated_input": 7717,
+            "images": 1,
+            "input_bytes": 16571,
+            "reservation_input": 21691
+          },
+          "before": {
+            "estimated_input": 44989,
+            "images": 3,
+            "input_bytes": 103191,
+            "reservation_input": 116503
+          },
+          "future_work": 16384,
+          "remaining": 386453,
+          "reserved_output": 8192,
+          "window": 64000
+        }
+      ],
+      "explicit_recovery": [],
+      "recovery_chains": [],
+      "commands_closed": 3,
+      "held_by_closure": null,
+      "verified_release_intervals": null,
+      "reused_completed": 17,
+      "reused_ready": 0,
+      "trace_metrics": {
+        "model_calls": 42,
+        "model_queue_s": 8.734919786453247,
+        "model_service_s": 244.43061709403992,
+        "device_service_s": 50.528071641922,
+        "confirmed_local_adaptations": 0,
+        "replans": 11,
+        "failure_replans": 2,
+        "completed_reused": 17,
+        "ready_inputs_reused": 0,
+        "acb_elapsed_s": 354.7763741016388,
+        "graph_revisions": 12,
+        "cpu_perception_calls": 3,
+        "cpu_perception_s": 13.636826276779175,
+        "evidence_vlm_calls": 5,
+        "evidence_vlm_s": 32.50909638404846,
+        "model_calls_with_images": 38,
+        "verification_outcomes": {
+          "PASS": 2,
+          "FAIL": 3
+        },
+        "evidence_refreshes": 0
+      },
+      "stale_frame_results": 0,
+      "held_failures": [
+        {
+          "operation": "bb3903468d4544d29c410d7002dac94b",
+          "object_id": null,
+          "target": "8eed9076c6344d35a4554543cb9d6d11",
+          "reason": "The gripper overlaps/contacts the green utensil, but the utensil remains on the tabletop and is not visibly lifted clear of its support in the second image.",
+          "close": "e7f8ce0de8aa449e9f95cf2512efb711"
+        }
+      ]
+    },
+    "v4": {
+      "task": "all2_plate",
+      "layout": 4,
+      "source": "456edeb",
+      "official": {
+        "success": "1/1",
+        "goal_progress": "2/2",
+        "goal_progress_best": "2/2"
+      },
+      "acb": "WAITING_HUMAN",
+      "terminal_error": {
+        "code": "ask_user",
+        "message": "The robotic arm (mock.arm/base/gripper) went offline during the final spoon push and is now quarantined as \"Physical completion uncertain\" (operation 3a94a07f...). It requires operator verification/reset before any further motion. Current reconciled state from the terminal frame (99351edd99394af7b870c6b854527e0f): the carrot IS verified resting on the plate (PASS), but the spoon is NOT on the plate (FAIL — the green-handled spoon lies near the gripper, short of the yellow plate). Because the goal requires both objects on the plate and the arm is unavailable, I cannot finish the spoon placement autonomously. Please confirm whether to (a) reset/requalify the arm so I can retry the spoon push, or (b) accept the partial result (carrot only)."
+      },
+      "official_end": 169,
+      "last_receipt": 142,
+      "horizon": 200,
+      "peak_tcp_mm": 221.3,
+      "measured_distance_m": 1.54,
+      "measured_rotation_deg": 142.8,
+      "agent_wall_s": 456.3,
+      "model_calls": 45,
+      "models_provider": {
+        "prompt_tokens": 587257,
+        "completion_tokens": 67529,
+        "total_tokens": 654786
+      },
+      "tokens_settled": 654786,
+      "tokens_accounted": 668693,
+      "uncertain_reservations": 1,
+      "tokens_left": 331307,
+      "compactions": [
+        {
+          "after": {
+            "estimated_input": 16364,
+            "images": 2,
+            "input_bytes": 24360,
+            "reservation_input": 33576
+          },
+          "before": {
+            "estimated_input": 62100,
+            "images": 4,
+            "input_bytes": 98353,
+            "reservation_input": 115761
+          },
+          "future_work": 16384,
+          "remaining": 888278,
+          "reserved_output": 8192,
+          "window": 64000
+        },
+        {
+          "after": {
+            "estimated_input": 11202,
+            "images": 0,
+            "input_bytes": 19038,
+            "reservation_input": 20062
+          },
+          "before": {
+            "estimated_input": 43641,
+            "images": 5,
+            "input_bytes": 64750,
+            "reservation_input": 86254
+          },
+          "future_work": 16384,
+          "remaining": 697755,
+          "reserved_output": 8192,
+          "window": 64000
+        },
+        {
+          "after": {
+            "estimated_input": 17822,
+            "images": 0,
+            "input_bytes": 30354,
+            "reservation_input": 31378
+          },
+          "before": {
+            "estimated_input": 45274,
+            "images": 0,
+            "input_bytes": 76785,
+            "reservation_input": 77809
+          },
+          "future_work": 16384,
+          "remaining": 584662,
+          "reserved_output": 8192,
+          "window": 64000
+        },
+        {
+          "after": {
+            "estimated_input": 22736,
+            "images": 0,
+            "input_bytes": 38753,
+            "reservation_input": 39777
+          },
+          "before": {
+            "estimated_input": 55215,
+            "images": 1,
+            "input_bytes": 92027,
+            "reservation_input": 97147
+          },
+          "future_work": 16384,
+          "remaining": 463150,
+          "reserved_output": 8192,
+          "window": 64000
+        }
+      ],
+      "explicit_recovery": [],
+      "recovery_chains": [],
+      "commands_closed": 1,
+      "held_by_closure": {
+        "4faf85ff4d4b4be8a888166db516418f": "PASS"
+      },
+      "verified_release_intervals": [
+        {
+          "through": "c26452ee03a74fc5abbbbb6a4c903a2d",
+          "target": "carrot",
+          "close": "4faf85ff4d4b4be8a888166db516418f",
+          "release": "e76b74b943b1432d9ef5f7910b4fd84a",
+          "steps_since_previous_verified_release": 87
+        }
+      ],
+      "reused_completed": 44,
+      "reused_ready": 0,
+      "trace_metrics": {
+        "model_calls": 45,
+        "model_queue_s": 19.503246545791626,
+        "model_service_s": 327.6672532558441,
+        "device_service_s": 43.9955153465271,
+        "confirmed_local_adaptations": 0,
+        "replans": 16,
+        "failure_replans": 4,
+        "completed_reused": 44,
+        "ready_inputs_reused": 0,
+        "acb_elapsed_s": 455.49491262435913,
+        "graph_revisions": 17,
+        "cpu_perception_calls": 4,
+        "cpu_perception_s": 14.903537034988403,
+        "evidence_vlm_calls": 3,
+        "evidence_vlm_s": 45.8109610080719,
+        "model_calls_with_images": 33,
+        "verification_outcomes": {
+          "UNKNOWN": 2,
+          "PASS": 3,
+          "FAIL": 1
+        },
+        "evidence_refreshes": 0
+      },
+      "stale_frame_results": 0,
+      "held_failures": []
+    },
+    "v12": {
+      "task": "all2_towel",
+      "layout": 12,
+      "source": "456edeb",
+      "official": {
+        "success": "0/1",
+        "goal_progress": "1/2",
+        "goal_progress_best": "1/2"
+      },
+      "acb": "WAITING_HUMAN",
+      "terminal_error": {
+        "code": "ask_user",
+        "message": "Measured state: the carrot is verified on the blue towel (evidence.verify PASS on artifact 807e5d0870084e7b91e79ebad92f2dea, supported by blue towel). The spoon is still at its source pose (center_m ~[0.396, 0.112, 0.012]) on the table; a later grasp attempt was rejected with 'insufficient_remaining_steps' because grasp.plan requires ~77 steps and only 39 remain in the 200-step control horizon (step 161/200). The arm is parked at [0.381, 0.101, 0.190] with the gripper open and holding nothing, so the device is free and the failed attempt left no residual grasp. No registered capability can extend the horizon or reset the episode. Please either provide a fresh control horizon/episode reset (or confirm the carrot-only delivery is acceptable), and I will complete the spoon transfer to the towel using a planned approach/contact/inspection/transit/release path with effect verification at each stage."
+      },
+      "official_end": 200,
+      "last_receipt": 161,
+      "horizon": 200,
+      "peak_tcp_mm": 191.6,
+      "measured_distance_m": 1.268,
+      "measured_rotation_deg": 526.8,
+      "agent_wall_s": 220.9,
+      "model_calls": 23,
+      "models_provider": {
+        "prompt_tokens": 221386,
+        "completion_tokens": 25405,
+        "total_tokens": 246791
+      },
+      "tokens_settled": 246791,
+      "tokens_accounted": 246791,
+      "uncertain_reservations": 0,
+      "tokens_left": 753209,
+      "compactions": [
+        {
+          "after": {
+            "estimated_input": 10422,
+            "images": 0,
+            "input_bytes": 21091,
+            "reservation_input": 22115
+          },
+          "before": {
+            "estimated_input": 55067,
+            "images": 4,
+            "input_bytes": 102395,
+            "reservation_input": 119803
+          },
+          "future_work": 16384,
+          "remaining": 856587,
+          "reserved_output": 8192,
+          "window": 64000
+        }
+      ],
+      "explicit_recovery": [],
+      "recovery_chains": [],
+      "commands_closed": 2,
+      "held_by_closure": {
+        "6556738143784a0bb61a9f0e6600dd1e": "PASS",
+        "f24e3343b3a343fe9594c60ea7176549": "FAIL"
+      },
+      "verified_release_intervals": [
+        {
+          "through": "d302a86d0ac846649499223194a72b53",
+          "target": "carrot",
+          "close": "6556738143784a0bb61a9f0e6600dd1e",
+          "release": "3dae6c34aea9453d93a6e61d65fc4227",
+          "steps_since_previous_verified_release": 82
+        }
+      ],
+      "reused_completed": 23,
+      "reused_ready": 0,
+      "trace_metrics": {
+        "model_calls": 23,
+        "model_queue_s": 0.10098886489868164,
+        "model_service_s": 125.64879274368286,
+        "device_service_s": 41.20181941986084,
+        "confirmed_local_adaptations": 0,
+        "replans": 8,
+        "failure_replans": 1,
+        "completed_reused": 23,
+        "ready_inputs_reused": 0,
+        "acb_elapsed_s": 220.08513617515564,
+        "graph_revisions": 9,
+        "cpu_perception_calls": 2,
+        "cpu_perception_s": 0.486431360244751,
+        "evidence_vlm_calls": 2,
+        "evidence_vlm_s": 6.625336170196533,
+        "model_calls_with_images": 20,
+        "verification_outcomes": {
+          "PASS": 3,
+          "FAIL": 1
+        },
+        "evidence_refreshes": 0
+      },
+      "stale_frame_results": 0,
+      "held_failures": [
+        {
+          "operation": "ac5a9409f0da4723ba57e3570f0c939f",
+          "object_id": null,
+          "target": "spoon",
+          "reason": "target_remains_at_source_after_inspection",
+          "close": "f24e3343b3a343fe9594c60ea7176549"
+        }
+      ]
+    },
+    "v22": {
+      "task": "all4_plate",
+      "layout": 22,
+      "source": "456edeb",
+      "official": {
+        "success": "0/1",
+        "goal_progress": "1/4",
+        "goal_progress_best": "1/4"
+      },
+      "acb": "FAILED",
+      "terminal_error": {
+        "code": "budget",
+        "details": {
+          "estimated_input": 7238,
+          "images": 0,
+          "input_bytes": 18014,
+          "model_admission": true,
+          "reservation_input": 19038
+        },
+        "message": "Insufficient model budget"
+      },
+      "official_end": 400,
+      "last_receipt": 78,
+      "horizon": 400,
+      "peak_tcp_mm": 119.3,
+      "measured_distance_m": 0.402,
+      "measured_rotation_deg": 179.8,
+      "agent_wall_s": 404.1,
+      "model_calls": 59,
+      "models_provider": {
+        "prompt_tokens": 895521,
+        "completion_tokens": 60893,
+        "total_tokens": 956414
+      },
+      "tokens_settled": 956414,
+      "tokens_accounted": 983872,
+      "uncertain_reservations": 2,
+      "tokens_left": 16128,
+      "compactions": [
+        {
+          "after": {
+            "estimated_input": 10141,
+            "images": 0,
+            "input_bytes": 25192,
+            "reservation_input": 26216
+          },
+          "before": {
+            "estimated_input": 45394,
+            "images": 2,
+            "input_bytes": 106724,
+            "reservation_input": 115940
+          },
+          "future_work": 16384,
+          "remaining": 813067,
+          "reserved_output": 8192,
+          "window": 64000
+        },
+        {
+          "after": {
+            "estimated_input": 11363,
+            "images": 0,
+            "input_bytes": 28247,
+            "reservation_input": 29271
+          },
+          "before": {
+            "estimated_input": 46389,
+            "images": 1,
+            "input_bytes": 112052,
+            "reservation_input": 117172
+          },
+          "future_work": 16384,
+          "remaining": 592047,
+          "reserved_output": 8192,
+          "window": 64000
+        },
+        {
+          "after": {
+            "estimated_input": 12524,
+            "images": 0,
+            "input_bytes": 31149,
+            "reservation_input": 32173
+          },
+          "before": {
+            "estimated_input": 45647,
+            "images": 1,
+            "input_bytes": 110316,
+            "reservation_input": 115436
+          },
+          "future_work": 16384,
+          "remaining": 396777,
+          "reserved_output": 8192,
+          "window": 64000
+        },
+        {
+          "after": {
+            "estimated_input": 15118,
+            "images": 1,
+            "input_bytes": 35075,
+            "reservation_input": 40195
+          },
+          "before": {
+            "estimated_input": 51116,
+            "images": 4,
+            "input_bytes": 115950,
+            "reservation_input": 133358
+          },
+          "future_work": 16384,
+          "remaining": 156126,
+          "reserved_output": 8192,
+          "window": 64000
+        },
+        {
+          "after": {
+            "estimated_input": 14387,
+            "images": 0,
+            "input_bytes": 35806,
+            "reservation_input": 36830
+          },
+          "before": {
+            "estimated_input": 33586,
+            "images": 1,
+            "input_bytes": 80643,
+            "reservation_input": 85763
+          },
+          "future_work": 8858,
+          "remaining": 70869,
+          "reserved_output": 8192,
+          "window": 64000
+        },
+        {
+          "after": {
+            "estimated_input": 10818,
+            "images": 1,
+            "input_bytes": 24323,
+            "reservation_input": 29443
+          },
+          "before": {
+            "estimated_input": 18129,
+            "images": 1,
+            "input_bytes": 42481,
+            "reservation_input": 47601
+          },
+          "future_work": 7228,
+          "remaining": 57831,
+          "reserved_output": 8192,
+          "window": 64000
+        },
+        {
+          "after": {
+            "estimated_input": 12438,
+            "images": 0,
+            "input_bytes": 30934,
+            "reservation_input": 31958
+          },
+          "before": {
+            "estimated_input": 16180,
+            "images": 1,
+            "input_bytes": 37609,
+            "reservation_input": 42729
+          },
+          "future_work": 6121,
+          "remaining": 48973,
+          "reserved_output": 8192,
+          "window": 64000
+        },
+        {
+          "after": {
+            "estimated_input": 9255,
+            "images": 0,
+            "input_bytes": 22976,
+            "reservation_input": 24000
+          },
+          "before": {
+            "estimated_input": 14617,
+            "images": 0,
+            "input_bytes": 36262,
+            "reservation_input": 37286
+          },
+          "future_work": 4794,
+          "remaining": 38352,
+          "reserved_output": 8192,
+          "window": 64000
+        },
+        {
+          "after": {
+            "estimated_input": 7238,
+            "images": 0,
+            "input_bytes": 18014,
+            "reservation_input": 19038
+          },
+          "before": {
+            "estimated_input": 15810,
+            "images": 1,
+            "input_bytes": 36684,
+            "reservation_input": 41804
+          },
+          "future_work": 3739,
+          "remaining": 29912,
+          "reserved_output": 8192,
+          "window": 64000
+        },
+        {
+          "after": {
+            "estimated_input": 7238,
+            "images": 0,
+            "input_bytes": 18014,
+            "reservation_input": 19038
+          },
+          "before": {
+            "estimated_input": 16674,
+            "images": 0,
+            "input_bytes": 41484,
+            "reservation_input": 42508
+          },
+          "future_work": 2969,
+          "remaining": 23756,
+          "reserved_output": 8192,
+          "window": 64000
+        },
+        {
+          "after": {
+            "estimated_input": 7238,
+            "images": 0,
+            "input_bytes": 18014,
+            "reservation_input": 19038
+          },
+          "before": {
+            "estimated_input": 7959,
+            "images": 0,
+            "input_bytes": 19697,
+            "reservation_input": 20721
+          },
+          "future_work": 2016,
+          "remaining": 16128,
+          "reserved_output": 8192,
+          "window": 64000
+        }
+      ],
+      "explicit_recovery": [],
+      "recovery_chains": [],
+      "commands_closed": 1,
+      "held_by_closure": {
+        "fdfcaed9d3f043d2bf77857a95b57f95": "PASS"
+      },
+      "verified_release_intervals": [],
+      "reused_completed": 39,
+      "reused_ready": 0,
+      "trace_metrics": {
+        "model_calls": 59,
+        "model_queue_s": 0.3045649528503418,
+        "model_service_s": 319.34666872024536,
+        "device_service_s": 20.52347183227539,
+        "confirmed_local_adaptations": 0,
+        "replans": 34,
+        "failure_replans": 5,
+        "completed_reused": 39,
+        "ready_inputs_reused": 0,
+        "acb_elapsed_s": 403.3770167827606,
+        "graph_revisions": 35,
+        "cpu_perception_calls": 5,
+        "cpu_perception_s": 14.908903360366821,
+        "evidence_vlm_calls": 1,
+        "evidence_vlm_s": 2.040886878967285,
+        "model_calls_with_images": 33,
+        "verification_outcomes": {
+          "UNKNOWN": 13,
+          "PASS": 1
+        },
+        "evidence_refreshes": 0
+      },
+      "stale_frame_results": 0,
+      "held_failures": []
+    },
+    "ap12": {
+      "task": "all2_towel",
+      "layout": 12,
+      "source": "da6439c",
+      "official": {
+        "success": "0/1",
+        "goal_progress": "1/2",
+        "goal_progress_best": "1/2"
+      },
+      "acb": "FAILED",
+      "terminal_error": {
+        "code": "budget",
+        "details": {
+          "estimated_input": 5963,
+          "images": 0,
+          "input_bytes": 14826,
+          "model_admission": true,
+          "reservation_input": 15850
+        },
+        "message": "Insufficient model budget"
+      },
+      "official_end": 200,
+      "last_receipt": 184,
+      "horizon": 200,
+      "peak_tcp_mm": 299.8,
+      "measured_distance_m": 1.045,
+      "measured_rotation_deg": 460.6,
+      "agent_wall_s": 717.7,
+      "model_calls": 65,
+      "models_provider": {
+        "prompt_tokens": 854327,
+        "completion_tokens": 132429,
+        "total_tokens": 986756
+      },
+      "tokens_settled": 986756,
+      "tokens_accounted": 986756,
+      "uncertain_reservations": 0,
+      "tokens_left": 13244,
+      "compactions": [
+        {
+          "after": {
+            "estimated_input": 8308,
+            "images": 1,
+            "input_bytes": 18048,
+            "reservation_input": 23168
+          },
+          "before": {
+            "estimated_input": 44866,
+            "images": 6,
+            "input_bytes": 95285,
+            "reservation_input": 120885
+          },
+          "future_work": 16384,
+          "remaining": 822987,
+          "reserved_output": 8192,
+          "window": 64000
+        },
+        {
+          "after": {
+            "estimated_input": 8002,
+            "images": 0,
+            "input_bytes": 19885,
+            "reservation_input": 20909
+          },
+          "before": {
+            "estimated_input": 52426,
+            "images": 3,
+            "input_bytes": 122264,
+            "reservation_input": 135576
+          },
+          "future_work": 16384,
+          "remaining": 688496,
+          "reserved_output": 8192,
+          "window": 64000
+        },
+        {
+          "after": {
+            "estimated_input": 14515,
+            "images": 0,
+            "input_bytes": 36127,
+            "reservation_input": 37151
+          },
+          "before": {
+            "estimated_input": 45054,
+            "images": 3,
+            "input_bytes": 103393,
+            "reservation_input": 116705
+          },
+          "future_work": 16384,
+          "remaining": 499896,
+          "reserved_output": 8192,
+          "window": 64000
+        },
+        {
+          "after": {
+            "estimated_input": 10596,
+            "images": 1,
+            "input_bytes": 23768,
+            "reservation_input": 28888
+          },
+          "before": {
+            "estimated_input": 45367,
+            "images": 1,
+            "input_bytes": 110096,
+            "reservation_input": 115216
+          },
+          "future_work": 16384,
+          "remaining": 385192,
+          "reserved_output": 8192,
+          "window": 64000
+        },
+        {
+          "after": {
+            "estimated_input": 7640,
+            "images": 0,
+            "input_bytes": 18979,
+            "reservation_input": 20003
+          },
+          "before": {
+            "estimated_input": 46271,
+            "images": 3,
+            "input_bytes": 107116,
+            "reservation_input": 120428
+          },
+          "future_work": 16384,
+          "remaining": 262889,
+          "reserved_output": 8192,
+          "window": 64000
+        },
+        {
+          "after": {
+            "estimated_input": 7678,
+            "images": 0,
+            "input_bytes": 19073,
+            "reservation_input": 20097
+          },
+          "before": {
+            "estimated_input": 44280,
+            "images": 2,
+            "input_bytes": 104738,
+            "reservation_input": 113954
+          },
+          "future_work": 16384,
+          "remaining": 151145,
+          "reserved_output": 8192,
+          "window": 64000
+        },
+        {
+          "after": {
+            "estimated_input": 8132,
+            "images": 1,
+            "input_bytes": 17608,
+            "reservation_input": 22728
+          },
+          "before": {
+            "estimated_input": 30268,
+            "images": 1,
+            "input_bytes": 72390,
+            "reservation_input": 77510
+          },
+          "future_work": 8738,
+          "remaining": 69907,
+          "reserved_output": 8192,
+          "window": 64000
+        },
+        {
+          "after": {
+            "estimated_input": 7030,
+            "images": 0,
+            "input_bytes": 17413,
+            "reservation_input": 18437
+          },
+          "before": {
+            "estimated_input": 13681,
+            "images": 1,
+            "input_bytes": 31122,
+            "reservation_input": 36242
+          },
+          "future_work": 6020,
+          "remaining": 48167,
+          "reserved_output": 8192,
+          "window": 64000
+        },
+        {
+          "after": {
+            "estimated_input": 6650,
+            "images": 0,
+            "input_bytes": 16545,
+            "reservation_input": 17569
+          },
+          "before": {
+            "estimated_input": 14508,
+            "images": 0,
+            "input_bytes": 35989,
+            "reservation_input": 37013
+          },
+          "future_work": 5118,
+          "remaining": 40949,
+          "reserved_output": 8192,
+          "window": 64000
+        },
+        {
+          "after": {
+            "estimated_input": 6650,
+            "images": 0,
+            "input_bytes": 16545,
+            "reservation_input": 17569
+          },
+          "before": {
+            "estimated_input": 13106,
+            "images": 0,
+            "input_bytes": 32565,
+            "reservation_input": 33589
+          },
+          "future_work": 4360,
+          "remaining": 34886,
+          "reserved_output": 8192,
+          "window": 64000
+        },
+        {
+          "after": {
+            "estimated_input": 5969,
+            "images": 0,
+            "input_bytes": 14841,
+            "reservation_input": 15865
+          },
+          "before": {
+            "estimated_input": 7712,
+            "images": 0,
+            "input_bytes": 19080,
+            "reservation_input": 20104
+          },
+          "future_work": 3259,
+          "remaining": 26072,
+          "reserved_output": 6948,
+          "window": 64000
+        },
+        {
+          "after": {
+            "estimated_input": 5969,
+            "images": 0,
+            "input_bytes": 14841,
+            "reservation_input": 15865
+          },
+          "before": {
+            "estimated_input": 6609,
+            "images": 0,
+            "input_bytes": 16322,
+            "reservation_input": 17346
+          },
+          "future_work": 2337,
+          "remaining": 18703,
+          "reserved_output": 2838,
+          "window": 64000
+        },
+        {
+          "after": {
+            "estimated_input": 5963,
+            "images": 0,
+            "input_bytes": 14826,
+            "reservation_input": 15850
+          },
+          "before": {
+            "estimated_input": 6686,
+            "images": 0,
+            "input_bytes": 16513,
+            "reservation_input": 17537
+          },
+          "future_work": 1655,
+          "remaining": 13244,
+          "reserved_output": 1,
+          "window": 64000
+        }
+      ],
+      "explicit_recovery": [],
+      "recovery_chains": [],
+      "commands_closed": 2,
+      "held_by_closure": {
+        "f8f8c3eb285543f09548040d4f3d5282": "PASS",
+        "f68d1b6333ce4731a167c5bbcb7a5ff5": "PASS"
+      },
+      "verified_release_intervals": [],
+      "reused_completed": 119,
+      "reused_ready": 0,
+      "trace_metrics": {
+        "model_calls": 65,
+        "model_queue_s": 0.31888294219970703,
+        "model_service_s": 582.1861724853516,
+        "device_service_s": 48.78278946876526,
+        "confirmed_local_adaptations": 0,
+        "replans": 36,
+        "failure_replans": 8,
+        "completed_reused": 119,
+        "ready_inputs_reused": 0,
+        "acb_elapsed_s": 716.8931939601898,
+        "graph_revisions": 37,
+        "cpu_perception_calls": 5,
+        "cpu_perception_s": 14.271291732788086,
+        "evidence_vlm_calls": 1,
+        "evidence_vlm_s": 1.9284377098083496,
+        "model_calls_with_images": 47,
+        "verification_outcomes": {
+          "PASS": 2,
+          "UNKNOWN": 10
+        },
+        "evidence_refreshes": 0
+      },
+      "stale_frame_results": 0,
+      "held_failures": []
+    },
+    "sup12": {
+      "task": "all2_towel",
+      "layout": 12,
+      "source": "fefe5f6",
+      "official": {
+        "success": "1/1",
+        "goal_progress": "2/2",
+        "goal_progress_best": "2/2"
+      },
+      "acb": "WAITING_HUMAN",
+      "terminal_error": {
+        "code": "arguments",
+        "message": "$.messages: invalid array length"
+      },
+      "official_end": 180,
+      "last_receipt": 146,
+      "horizon": 200,
+      "peak_tcp_mm": 144.0,
+      "measured_distance_m": 0.826,
+      "measured_rotation_deg": 357.2,
+      "agent_wall_s": 551.2,
+      "model_calls": 63,
+      "models_provider": {
+        "prompt_tokens": 798799,
+        "completion_tokens": 84580,
+        "total_tokens": 883379
+      },
+      "tokens_settled": 883379,
+      "tokens_accounted": 883379,
+      "uncertain_reservations": 0,
+      "tokens_left": 116621,
+      "compactions": [
+        {
+          "after": {
+            "estimated_input": 6858,
+            "images": 0,
+            "input_bytes": 13718,
+            "reservation_input": 14742
+          },
+          "before": {
+            "estimated_input": 43836,
+            "images": 3,
+            "input_bytes": 81086,
+            "reservation_input": 94398
+          },
+          "future_work": 16384,
+          "remaining": 795987,
+          "reserved_output": 8192,
+          "window": 64000
+        },
+        {
+          "after": {
+            "estimated_input": 17633,
+            "images": 0,
+            "input_bytes": 35475,
+            "reservation_input": 36499
+          },
+          "before": {
+            "estimated_input": 52394,
+            "images": 1,
+            "input_bytes": 102049,
+            "reservation_input": 107169
+          },
+          "future_work": 16384,
+          "remaining": 549407,
+          "reserved_output": 8192,
+          "window": 64000
+        },
+        {
+          "after": {
+            "estimated_input": 7956,
+            "images": 0,
+            "input_bytes": 15936,
+            "reservation_input": 16960
+          },
+          "before": {
+            "estimated_input": 44368,
+            "images": 2,
+            "input_bytes": 84551,
+            "reservation_input": 93767
+          },
+          "future_work": 16384,
+          "remaining": 373678,
+          "reserved_output": 8192,
+          "window": 64000
+        }
+      ],
+      "explicit_recovery": [],
+      "recovery_chains": [],
+      "commands_closed": 1,
+      "held_by_closure": {
+        "531de7625d3343489bd5c1218a8a620f": "PASS"
+      },
+      "verified_release_intervals": [
+        {
+          "through": "ecbaab24c968454caeff4f157ddf0fea",
+          "target": "carrot",
+          "close": "531de7625d3343489bd5c1218a8a620f",
+          "release": "75a38e0a58ce40678f9bc2b3e5ade500",
+          "steps_since_previous_verified_release": 82
+        }
+      ],
+      "reused_completed": 48,
+      "reused_ready": 0,
+      "trace_metrics": {
+        "model_calls": 63,
+        "model_queue_s": 6.6747214794158936,
+        "model_service_s": 433.3157811164856,
+        "device_service_s": 51.57384419441223,
+        "confirmed_local_adaptations": 0,
+        "replans": 5,
+        "failure_replans": 2,
+        "completed_reused": 48,
+        "ready_inputs_reused": 0,
+        "acb_elapsed_s": 550.4462921619415,
+        "graph_revisions": 6,
+        "cpu_perception_calls": 4,
+        "cpu_perception_s": 15.247122526168823,
+        "evidence_vlm_calls": 3,
+        "evidence_vlm_s": 14.958564043045044,
+        "model_calls_with_images": 41,
+        "verification_outcomes": {
+          "PASS": 3,
+          "UNKNOWN": 4,
+          "FAIL": 1
+        },
+        "evidence_refreshes": 0
+      },
+      "stale_frame_results": 0,
+      "held_failures": []
+    }
+  },
+  "terminal_continuation": {
+    "source": "3f993881fc66a281a5dc27cfcd8feabb01ecc6a8",
+    "original_run": "sup12",
+    "acb_id": "42378c1d215543d1838f72c3159ead86",
+    "before": "WAITING_HUMAN",
+    "after": "SUCCEEDED",
+    "original_model_calls": 63,
+    "final_model_calls": 68,
+    "extra_provider_tokens": 24021,
+    "additional_device_commands": 0,
+    "same_deadline": true,
+    "same_budget": true,
+    "new_goal_evidence": "f85b44dcf8774c499ddb4ed47b46cd28",
+    "wall_from_first_new_operation_s": 29.9
+  },
+  "deployed_source": "ad5956fa759256a8f4209172e8bebe1197d3e0e2"
+}

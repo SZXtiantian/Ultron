@@ -1,0 +1,30 @@
+[
+  {
+    "operation": "8ba1b285ccff4c2e842608472ef5555b",
+    "original_target": "d0f6098d9ace4d369519b375209c3f41",
+    "original_reason": "The same green-handled utensil is visibly grasped by the gripper, displaced from its original table position, and lifted clear of the support in the second image.",
+    "original_verdict": "PASS",
+    "resolved_name": "spoon",
+    "owned_anchor": "7943950872cd4f48b3b1f87a6685c723",
+    "bounds": [
+      228,
+      212,
+      322,
+      300
+    ]
+  },
+  {
+    "operation": "bb3903468d4544d29c410d7002dac94b",
+    "original_target": "8eed9076c6344d35a4554543cb9d6d11",
+    "original_reason": "The gripper overlaps/contacts the green utensil, but the utensil remains on the tabletop and is not visibly lifted clear of its support in the second image.",
+    "original_verdict": "FAIL",
+    "resolved_name": "carrot",
+    "owned_anchor": "2c9ca20dffac4f5da129ff88f9a5dede",
+    "bounds": [
+      308,
+      218,
+      395,
+      318
+    ]
+  }
+]

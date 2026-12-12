@@ -1,0 +1,61 @@
+{
+  "version": "r4",
+  "task": "all2_plate",
+  "layout": 4,
+  "acb": "waiting_human",
+  "error": "agent_error",
+  "official": {
+    "success": "0/1",
+    "goal_progress": "0/2",
+    "goal_progress_best": "0/2"
+  },
+  "official_steps": 200,
+  "last_acknowledged_step": 0,
+  "close_commands": 0,
+  "agent_wall_s": 4.078312154044397,
+  "episode_wall_s": 62.1045395010151,
+  "metrics": {
+    "model_calls": 3,
+    "model_queue_s": 0.012643575668334961,
+    "model_service_s": 2.9696712493896484,
+    "device_service_s": 0.10445928573608398,
+    "confirmed_local_adaptations": 0,
+    "replans": 0,
+    "failure_replans": 0,
+    "completed_reused": 0,
+    "ready_inputs_reused": 0,
+    "acb_elapsed_s": 3.3183646202087402,
+    "graph_revisions": 0,
+    "cpu_perception_calls": 0,
+    "cpu_perception_s": 0,
+    "evidence_vlm_calls": 0,
+    "evidence_vlm_s": 0,
+    "model_calls_with_images": 2,
+    "verification_outcomes": {},
+    "evidence_refreshes": 0
+  },
+  "cost_comparison": [],
+  "verified_effects": [],
+  "plan_estimates": [],
+  "spent": {
+    "attempts": 0,
+    "model_calls": 3,
+    "recoveries": 0,
+    "revisions": 0,
+    "tokens": 6896
+  },
+  "budget": {
+    "attempts": null,
+    "model_calls": null,
+    "recoveries": null,
+    "revisions": null,
+    "seconds": 1800,
+    "tokens": 1000000
+  },
+  "capabilities": {
+    "llm.chat": 3,
+    "robot.status": 1,
+    "robot.snapshot": 1,
+    "capability.describe": 3
+  }
+}

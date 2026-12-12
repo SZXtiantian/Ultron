@@ -1,0 +1,21 @@
+{
+  "operation": "9868ec00091945d8a41c71b6d52b9b8d",
+  "destination": "28cb1fcb20de4c5db49c3859ff3f9e2f",
+  "radius_mm": 8.0,
+  "xy_m": [
+    0.33260536193847656,
+    -0.07564148306846619
+  ],
+  "destination_center_z_mm": 5.242219324774005,
+  "scene_column_z_mm": 164.3072657757921,
+  "destination_pixels_in_column": 160,
+  "all_public_points_in_column": 1556,
+  "destination_z_range_mm": [
+    7.746021747589111,
+    8.97312068939209
+  ],
+  "points_over_destination_by_50mm": 980,
+  "of_those_with_confirmed_robot_surface_match": 135,
+  "release_tip_z_mm": 185.5357227908843,
+  "trajectory_check": "baseline_endpoint_ik_depth_corridor"
+}

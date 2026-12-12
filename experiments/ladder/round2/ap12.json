@@ -1,0 +1,938 @@
+{
+  "version": "ap12",
+  "task": "all2_towel",
+  "layout": 12,
+  "acb": "failed",
+  "error": "budget",
+  "official": {
+    "success": "0/1",
+    "goal_progress": "1/2",
+    "goal_progress_best": "1/2"
+  },
+  "official_steps": 200,
+  "last_acknowledged_step": 184,
+  "close_commands": 2,
+  "agent_wall_s": 717.6860475509893,
+  "episode_wall_s": 743.1830106100533,
+  "metrics": {
+    "model_calls": 65,
+    "model_queue_s": 0.31888294219970703,
+    "model_service_s": 582.1861724853516,
+    "device_service_s": 48.78278946876526,
+    "confirmed_local_adaptations": 0,
+    "replans": 36,
+    "failure_replans": 8,
+    "completed_reused": 119,
+    "ready_inputs_reused": 0,
+    "acb_elapsed_s": 716.8931939601898,
+    "graph_revisions": 37,
+    "cpu_perception_calls": 5,
+    "cpu_perception_s": 14.271291732788086,
+    "evidence_vlm_calls": 1,
+    "evidence_vlm_s": 1.9284377098083496,
+    "model_calls_with_images": 47,
+    "verification_outcomes": {
+      "PASS": 2,
+      "UNKNOWN": 10
+    },
+    "evidence_refreshes": 0
+  },
+  "cost_comparison": [
+    {
+      "before": 0,
+      "predicted": 31,
+      "actual": 31,
+      "error": 0
+    },
+    {
+      "before": 31,
+      "predicted": 8,
+      "actual": 9,
+      "error": -1
+    },
+    {
+      "before": 48,
+      "predicted": 5,
+      "actual": 6,
+      "error": -1
+    },
+    {
+      "before": 54,
+      "predicted": 11,
+      "actual": 12,
+      "error": -1
+    },
+    {
+      "before": 66,
+      "predicted": 6,
+      "actual": 5,
+      "error": 1
+    },
+    {
+      "before": 77,
+      "predicted": 5,
+      "actual": 5,
+      "error": 0
+    },
+    {
+      "before": 82,
+      "predicted": 14,
+      "actual": 16,
+      "error": -2
+    },
+    {
+      "before": 98,
+      "predicted": 9,
+      "actual": 9,
+      "error": 0
+    },
+    {
+      "before": 113,
+      "predicted": 9,
+      "actual": 10,
+      "error": -1
+    },
+    {
+      "before": 123,
+      "predicted": 16,
+      "actual": 21,
+      "error": -5
+    }
+  ],
+  "verified_effects": [
+    {
+      "status": "PASS",
+      "reason": "source_vacated_and_instance_moved_with_tip",
+      "effect": "payload_held",
+      "target": "carrot",
+      "method": "geometry",
+      "source_operation_ids": [
+        "2c054298acea45fbbeaf8b6b38038c9f",
+        "468e3a6874514a09a70f99589e761358",
+        "f8f8c3eb285543f09548040d4f3d5282",
+        "5a1dfa46f60f407db58d22a46bdc7383",
+        "8b98d3c8093e413792cb287ef3469641",
+        "5f40a7d35f7845d19785530a38d6e65d",
+        "b7d38fb3e6a946fb85377a32baaa7412"
+      ],
+      "grasp_attempt": {
+        "candidate": "199887f4a59643d8863c504eb69e629b-307",
+        "recovery_costs": {
+          "estimated_remaining": 146,
+          "from_stage": "inspection",
+          "alternatives": [
+            {
+              "source_rank": 1,
+              "steps_to_recheck": 45,
+              "steps_to_completion": 97
+            },
+            {
+              "source_rank": 2,
+              "steps_to_recheck": 60,
+              "steps_to_completion": 112
+            }
+          ],
+          "unallocated_steps": 49,
+          "requires_current_observation": true
+        },
+        "plan_operation": "718061857b804cde88a969587316188e",
+        "close_operation": "f8f8c3eb285543f09548040d4f3d5282",
+        "motion_operation": "8b98d3c8093e413792cb287ef3469641",
+        "observed_contact": {
+          "simulated": true,
+          "frame_id": "base",
+          "position_m": [
+            0.3281878909319288,
+            0.04549927995787933,
+            0.01981337981191103
+          ],
+          "target_reached": true,
+          "command_completed": true,
+          "command_may_have_been_sent": true,
+          "target_position_m": [
+            0.328018178215059,
+            0.04574956586441101,
+            0.019469625791600158
+          ],
+          "orientation_xyzw": [
+            0.0574092152021201,
+            0.9859863547900565,
+            0.09015877028977108,
+            -0.12808780706035103
+          ],
+          "translation_error_m": 0.0004578343234791297,
+          "rotation_error_rad": 0.0012043939647946467,
+          "steps_used": 9,
+          "elapsed_s": 2.2941909190267324,
+          "termination_reason": "reached"
+        },
+        "gripper_receipt": {
+          "backend": "ladder",
+          "simulated": true,
+          "opening": 0.47497549653053284,
+          "acquired_at": 1797046576.1179855,
+          "command_completed": true,
+          "target_opening": 0.0,
+          "stable": true,
+          "steps_used": 8,
+          "target_reached": false
+        },
+        "before": "3bb34797f9f04568a785fe8eb6b2e471",
+        "object_id": "fb216c186bbd49e2b56f9298fb8b2845",
+        "point_cloud_ref": "3bb34797f9f04568a785fe8eb6b2e471/instance-c7e3c27596094477944344624ee2afa0/points.npy",
+        "proposals_ref": "3bb34797f9f04568a785fe8eb6b2e471/grasp-199887f4a59643d8863c504eb69e629b/proposals.npz",
+        "features": [
+          0.004885131288195652,
+          0.5681886720804845,
+          0.13416947003613433,
+          0.4762065974206025
+        ],
+        "sample_index": 307,
+        "after": [
+          "627e648685e14e7f84ecafeb93243dc5",
+          "3bb34797f9f04568a785fe8eb6b2e471",
+          "3bb34797f9f04568a785fe8eb6b2e471"
+        ],
+        "verification_operation": "143a5d3da46a48e6a6a4faf0ce9b8521"
+      },
+      "operation": "143a5d3da46a48e6a6a4faf0ce9b8521"
+    },
+    {
+      "status": "PASS",
+      "reason": "The same green-handled spoon seen on the table in the first image is visibly grasped and lifted clear of the table by the gripper in the second image.",
+      "effect": "payload_held",
+      "target": "spoon",
+      "method": "vlm",
+      "source_operation_ids": [
+        "200411933b6f4074a8ada73b881f8a84",
+        "540e42c656be4776b284045bade928cb",
+        "f68d1b6333ce4731a167c5bbcb7a5ff5",
+        "4f654d6b85d2450dbd5b575c1cbee9c3",
+        "d65d6ee792ad4c03bdc92cea21379c6a",
+        "d99c8cd13fa442539a0dcc77fda74acb",
+        "983ea2a173fe45a3867edbbe069eb9f6",
+        "84eda484249e42fcb3bc2b8d95d4fdb7"
+      ],
+      "grasp_attempt": {
+        "candidate": "a6af304dfab04b3b9f35c7fb02e4b2dc-24",
+        "recovery_costs": {
+          "estimated_remaining": 77,
+          "from_stage": "inspection",
+          "alternatives": [
+            {
+              "source_rank": 0,
+              "steps_to_recheck": 62,
+              "steps_to_completion": 97
+            },
+            {
+              "source_rank": 2,
+              "steps_to_recheck": 62,
+              "steps_to_completion": 97
+            }
+          ],
+          "unallocated_steps": -20,
+          "requires_current_observation": true
+        },
+        "plan_operation": "9868ec00091945d8a41c71b6d52b9b8d",
+        "close_operation": "f68d1b6333ce4731a167c5bbcb7a5ff5",
+        "motion_operation": "d65d6ee792ad4c03bdc92cea21379c6a",
+        "observed_contact": {
+          "simulated": true,
+          "frame_id": "base",
+          "position_m": [
+            0.37072964130751035,
+            0.1021231447489564,
+            0.01895241910912588
+          ],
+          "target_reached": true,
+          "command_completed": true,
+          "command_may_have_been_sent": true,
+          "target_position_m": [
+            0.3708412631012491,
+            0.10186181323450122,
+            0.018048167726471057
+          ],
+          "orientation_xyzw": [
+            0.019367190386232035,
+            0.9114110918267252,
+            0.04144203569691229,
+            0.40894656290162906
+          ],
+          "translation_error_m": 0.0009478523874095852,
+          "rotation_error_rad": 0.0017074410511208112,
+          "steps_used": 9,
+          "elapsed_s": 2.230372159043327,
+          "termination_reason": "reached"
+        },
+        "gripper_receipt": {
+          "backend": "ladder",
+          "simulated": true,
+          "opening": 0.2665427029132843,
+          "acquired_at": 1797046611.3520648,
+          "command_completed": true,
+          "target_opening": 0.0,
+          "stable": true,
+          "steps_used": 6,
+          "target_reached": false
+        },
+        "before": "3dc5e9d6330e4a81a725645fe930f531",
+        "object_id": "ffc3bbecf8f74bbd833e9314dde7c41d",
+        "point_cloud_ref": "3dc5e9d6330e4a81a725645fe930f531/instance-4583bba530114ff79c6a76ce8db550c3/points.npy",
+        "proposals_ref": "3dc5e9d6330e4a81a725645fe930f531/grasp-a6af304dfab04b3b9f35c7fb02e4b2dc/proposals.npz",
+        "features": [
+          0.4551131117871886,
+          0.7528261269304581,
+          0.01005770625503857,
+          0.29160950878662195
+        ],
+        "sample_index": 24,
+        "after": [
+          "f4e6dd6e2d984718a013028be3ac600e",
+          "3dc5e9d6330e4a81a725645fe930f531",
+          "3dc5e9d6330e4a81a725645fe930f531",
+          "3dc5e9d6330e4a81a725645fe930f531"
+        ],
+        "verification_operation": "b1e75c47e8944de38b07ec0a72352418"
+      },
+      "operation": "b1e75c47e8944de38b07ec0a72352418"
+    },
+    {
+      "status": "UNKNOWN",
+      "reason": "inspection_motion_missing",
+      "effect": "payload_held",
+      "target": "spoon",
+      "method": "provenance",
+      "source_operation_ids": [
+        "daac2234bd414ae1a02da003c56ebf3c",
+        "f68d1b6333ce4731a167c5bbcb7a5ff5"
+      ],
+      "grasp_attempt": {
+        "candidate": "a6af304dfab04b3b9f35c7fb02e4b2dc-24",
+        "recovery_costs": {
+          "estimated_remaining": 56,
+          "from_stage": "inspection",
+          "alternatives": [
+            {
+              "source_rank": 0,
+              "steps_to_recheck": 62,
+              "steps_to_completion": 97
+            },
+            {
+              "source_rank": 2,
+              "steps_to_recheck": 62,
+              "steps_to_completion": 97
+            }
+          ],
+          "unallocated_steps": -41,
+          "requires_current_observation": true
+        },
+        "plan_operation": "9868ec00091945d8a41c71b6d52b9b8d",
+        "close_operation": "f68d1b6333ce4731a167c5bbcb7a5ff5",
+        "motion_operation": "d65d6ee792ad4c03bdc92cea21379c6a",
+        "observed_contact": {
+          "simulated": true,
+          "frame_id": "base",
+          "position_m": [
+            0.37072964130751035,
+            0.1021231447489564,
+            0.01895241910912588
+          ],
+          "target_reached": true,
+          "command_completed": true,
+          "command_may_have_been_sent": true,
+          "target_position_m": [
+            0.3708412631012491,
+            0.10186181323450122,
+            0.018048167726471057
+          ],
+          "orientation_xyzw": [
+            0.019367190386232035,
+            0.9114110918267252,
+            0.04144203569691229,
+            0.40894656290162906
+          ],
+          "translation_error_m": 0.0009478523874095852,
+          "rotation_error_rad": 0.0017074410511208112,
+          "steps_used": 9,
+          "elapsed_s": 2.230372159043327,
+          "termination_reason": "reached"
+        },
+        "gripper_receipt": {
+          "backend": "ladder",
+          "simulated": true,
+          "opening": 0.2665427029132843,
+          "acquired_at": 1797046611.3520648,
+          "command_completed": true,
+          "target_opening": 0.0,
+          "stable": true,
+          "steps_used": 6,
+          "target_reached": false
+        },
+        "before": "3dc5e9d6330e4a81a725645fe930f531",
+        "object_id": "ffc3bbecf8f74bbd833e9314dde7c41d",
+        "point_cloud_ref": "3dc5e9d6330e4a81a725645fe930f531/instance-4583bba530114ff79c6a76ce8db550c3/points.npy",
+        "proposals_ref": "3dc5e9d6330e4a81a725645fe930f531/grasp-a6af304dfab04b3b9f35c7fb02e4b2dc/proposals.npz",
+        "features": [
+          0.4551131117871886,
+          0.7528261269304581,
+          0.01005770625503857,
+          0.29160950878662195
+        ],
+        "sample_index": 24,
+        "after": [
+          "b317380ec6db47a0a4a42889c5380dd6"
+        ],
+        "verification_operation": "edf2b429f35d48b488b478e2d2de3312"
+      },
+      "operation": "edf2b429f35d48b488b478e2d2de3312"
+    },
+    {
+      "status": "UNKNOWN",
+      "reason": "inspection_motion_missing",
+      "effect": "payload_held",
+      "target": "spoon",
+      "method": "provenance",
+      "source_operation_ids": [
+        "2e0f7d7ac5cb4e468e8ff51dd0e2d090",
+        "f68d1b6333ce4731a167c5bbcb7a5ff5"
+      ],
+      "grasp_attempt": {
+        "candidate": "a6af304dfab04b3b9f35c7fb02e4b2dc-24",
+        "recovery_costs": {
+          "estimated_remaining": 16,
+          "from_stage": "inspection",
+          "alternatives": [
+            {
+              "source_rank": 0,
+              "steps_to_recheck": 62,
+              "steps_to_completion": 97
+            },
+            {
+              "source_rank": 2,
+              "steps_to_recheck": 62,
+              "steps_to_completion": 97
+            }
+          ],
+          "unallocated_steps": -81,
+          "requires_current_observation": true
+        },
+        "plan_operation": "9868ec00091945d8a41c71b6d52b9b8d",
+        "close_operation": "f68d1b6333ce4731a167c5bbcb7a5ff5",
+        "motion_operation": "d65d6ee792ad4c03bdc92cea21379c6a",
+        "observed_contact": {
+          "simulated": true,
+          "frame_id": "base",
+          "position_m": [
+            0.37072964130751035,
+            0.1021231447489564,
+            0.01895241910912588
+          ],
+          "target_reached": true,
+          "command_completed": true,
+          "command_may_have_been_sent": true,
+          "target_position_m": [
+            0.3708412631012491,
+            0.10186181323450122,
+            0.018048167726471057
+          ],
+          "orientation_xyzw": [
+            0.019367190386232035,
+            0.9114110918267252,
+            0.04144203569691229,
+            0.40894656290162906
+          ],
+          "translation_error_m": 0.0009478523874095852,
+          "rotation_error_rad": 0.0017074410511208112,
+          "steps_used": 9,
+          "elapsed_s": 2.230372159043327,
+          "termination_reason": "reached"
+        },
+        "gripper_receipt": {
+          "backend": "ladder",
+          "simulated": true,
+          "opening": 0.2665427029132843,
+          "acquired_at": 1797046611.3520648,
+          "command_completed": true,
+          "target_opening": 0.0,
+          "stable": true,
+          "steps_used": 6,
+          "target_reached": false
+        },
+        "before": "3dc5e9d6330e4a81a725645fe930f531",
+        "object_id": "ffc3bbecf8f74bbd833e9314dde7c41d",
+        "point_cloud_ref": "3dc5e9d6330e4a81a725645fe930f531/instance-4583bba530114ff79c6a76ce8db550c3/points.npy",
+        "proposals_ref": "3dc5e9d6330e4a81a725645fe930f531/grasp-a6af304dfab04b3b9f35c7fb02e4b2dc/proposals.npz",
+        "features": [
+          0.4551131117871886,
+          0.7528261269304581,
+          0.01005770625503857,
+          0.29160950878662195
+        ],
+        "sample_index": 24,
+        "after": [
+          "5457034b47584b23a77e2bc83befd298"
+        ],
+        "verification_operation": "0d09f8f9a5454a04846050761c5aff69"
+      },
+      "operation": "0d09f8f9a5454a04846050761c5aff69"
+    },
+    {
+      "status": "UNKNOWN",
+      "reason": "inspection_motion_missing",
+      "effect": "payload_held",
+      "target": "spoon",
+      "method": "provenance",
+      "source_operation_ids": [
+        "f904551a57014e2884377aaab0052839",
+        "f68d1b6333ce4731a167c5bbcb7a5ff5"
+      ],
+      "grasp_attempt": {
+        "candidate": "a6af304dfab04b3b9f35c7fb02e4b2dc-24",
+        "recovery_costs": {
+          "estimated_remaining": 16,
+          "from_stage": "inspection",
+          "alternatives": [
+            {
+              "source_rank": 0,
+              "steps_to_recheck": 62,
+              "steps_to_completion": 97
+            },
+            {
+              "source_rank": 2,
+              "steps_to_recheck": 62,
+              "steps_to_completion": 97
+            }
+          ],
+          "unallocated_steps": -81,
+          "requires_current_observation": true
+        },
+        "plan_operation": "9868ec00091945d8a41c71b6d52b9b8d",
+        "close_operation": "f68d1b6333ce4731a167c5bbcb7a5ff5",
+        "motion_operation": "d65d6ee792ad4c03bdc92cea21379c6a",
+        "observed_contact": {
+          "simulated": true,
+          "frame_id": "base",
+          "position_m": [
+            0.37072964130751035,
+            0.1021231447489564,
+            0.01895241910912588
+          ],
+          "target_reached": true,
+          "command_completed": true,
+          "command_may_have_been_sent": true,
+          "target_position_m": [
+            0.3708412631012491,
+            0.10186181323450122,
+            0.018048167726471057
+          ],
+          "orientation_xyzw": [
+            0.019367190386232035,
+            0.9114110918267252,
+            0.04144203569691229,
+            0.40894656290162906
+          ],
+          "translation_error_m": 0.0009478523874095852,
+          "rotation_error_rad": 0.0017074410511208112,
+          "steps_used": 9,
+          "elapsed_s": 2.230372159043327,
+          "termination_reason": "reached"
+        },
+        "gripper_receipt": {
+          "backend": "ladder",
+          "simulated": true,
+          "opening": 0.2665427029132843,
+          "acquired_at": 1797046611.3520648,
+          "command_completed": true,
+          "target_opening": 0.0,
+          "stable": true,
+          "steps_used": 6,
+          "target_reached": false
+        },
+        "before": "3dc5e9d6330e4a81a725645fe930f531",
+        "object_id": "ffc3bbecf8f74bbd833e9314dde7c41d",
+        "point_cloud_ref": "3dc5e9d6330e4a81a725645fe930f531/instance-4583bba530114ff79c6a76ce8db550c3/points.npy",
+        "proposals_ref": "3dc5e9d6330e4a81a725645fe930f531/grasp-a6af304dfab04b3b9f35c7fb02e4b2dc/proposals.npz",
+        "features": [
+          0.4551131117871886,
+          0.7528261269304581,
+          0.01005770625503857,
+          0.29160950878662195
+        ],
+        "sample_index": 24,
+        "after": [
+          "6eb64951aade4b509dc1e7c47bf66001"
+        ],
+        "verification_operation": "b1f1559b2d3b4f848939b80801ed05f3"
+      },
+      "operation": "b1f1559b2d3b4f848939b80801ed05f3"
+    },
+    {
+      "status": "UNKNOWN",
+      "reason": "release_not_confirmed",
+      "effect": "supported_by",
+      "target": "spoon",
+      "method": "sensor",
+      "source_operation_ids": [
+        "f904551a57014e2884377aaab0052839",
+        "af88882fbf044905a7733801a84a1182",
+        "f68d1b6333ce4731a167c5bbcb7a5ff5"
+      ],
+      "grasp_attempt": null,
+      "operation": "02501beabd0d40ad95fe949e216f5b52"
+    },
+    {
+      "status": "UNKNOWN",
+      "reason": "release_not_confirmed",
+      "effect": "supported_by",
+      "target": "spoon",
+      "method": "sensor",
+      "source_operation_ids": [
+        "f904551a57014e2884377aaab0052839",
+        "81479e6a65954b0aae58dfe38fe92279",
+        "f68d1b6333ce4731a167c5bbcb7a5ff5"
+      ],
+      "grasp_attempt": null,
+      "operation": "dd2b3f9d2f434d29904548042d842ef5"
+    },
+    {
+      "status": "UNKNOWN",
+      "reason": "release_not_confirmed",
+      "effect": "supported_by",
+      "target": "carrot",
+      "method": "sensor",
+      "source_operation_ids": [
+        "ccfc51d0e1fb434ba474370ead7f0453",
+        "0086bacaaa014d038cd11b11d3509414",
+        "f68d1b6333ce4731a167c5bbcb7a5ff5"
+      ],
+      "grasp_attempt": null,
+      "operation": "6b30e554054f4f02971c123c14ffdb81"
+    },
+    {
+      "status": "UNKNOWN",
+      "reason": "inspection_motion_missing",
+      "effect": "payload_held",
+      "target": "spoon",
+      "method": "provenance",
+      "source_operation_ids": [
+        "b8f2228cc8fc410db875b52e1ae6c807",
+        "f68d1b6333ce4731a167c5bbcb7a5ff5"
+      ],
+      "grasp_attempt": {
+        "candidate": "a6af304dfab04b3b9f35c7fb02e4b2dc-24",
+        "recovery_costs": {
+          "estimated_remaining": 16,
+          "from_stage": "inspection",
+          "alternatives": [
+            {
+              "source_rank": 0,
+              "steps_to_recheck": 62,
+              "steps_to_completion": 97
+            },
+            {
+              "source_rank": 2,
+              "steps_to_recheck": 62,
+              "steps_to_completion": 97
+            }
+          ],
+          "unallocated_steps": -81,
+          "requires_current_observation": true
+        },
+        "plan_operation": "9868ec00091945d8a41c71b6d52b9b8d",
+        "close_operation": "f68d1b6333ce4731a167c5bbcb7a5ff5",
+        "motion_operation": "d65d6ee792ad4c03bdc92cea21379c6a",
+        "observed_contact": {
+          "simulated": true,
+          "frame_id": "base",
+          "position_m": [
+            0.37072964130751035,
+            0.1021231447489564,
+            0.01895241910912588
+          ],
+          "target_reached": true,
+          "command_completed": true,
+          "command_may_have_been_sent": true,
+          "target_position_m": [
+            0.3708412631012491,
+            0.10186181323450122,
+            0.018048167726471057
+          ],
+          "orientation_xyzw": [
+            0.019367190386232035,
+            0.9114110918267252,
+            0.04144203569691229,
+            0.40894656290162906
+          ],
+          "translation_error_m": 0.0009478523874095852,
+          "rotation_error_rad": 0.0017074410511208112,
+          "steps_used": 9,
+          "elapsed_s": 2.230372159043327,
+          "termination_reason": "reached"
+        },
+        "gripper_receipt": {
+          "backend": "ladder",
+          "simulated": true,
+          "opening": 0.2665427029132843,
+          "acquired_at": 1797046611.3520648,
+          "command_completed": true,
+          "target_opening": 0.0,
+          "stable": true,
+          "steps_used": 6,
+          "target_reached": false
+        },
+        "before": "3dc5e9d6330e4a81a725645fe930f531",
+        "object_id": "ffc3bbecf8f74bbd833e9314dde7c41d",
+        "point_cloud_ref": "3dc5e9d6330e4a81a725645fe930f531/instance-4583bba530114ff79c6a76ce8db550c3/points.npy",
+        "proposals_ref": "3dc5e9d6330e4a81a725645fe930f531/grasp-a6af304dfab04b3b9f35c7fb02e4b2dc/proposals.npz",
+        "features": [
+          0.4551131117871886,
+          0.7528261269304581,
+          0.01005770625503857,
+          0.29160950878662195
+        ],
+        "sample_index": 24,
+        "after": [
+          "743915d5034b40d886d74034999fbf8f"
+        ],
+        "verification_operation": "ee959e86b418476c96b985692cae98a6"
+      },
+      "operation": "ee959e86b418476c96b985692cae98a6"
+    },
+    {
+      "status": "UNKNOWN",
+      "reason": "inspection_motion_missing",
+      "effect": "payload_held",
+      "target": "spoon",
+      "method": "provenance",
+      "source_operation_ids": [
+        "b8f2228cc8fc410db875b52e1ae6c807",
+        "f68d1b6333ce4731a167c5bbcb7a5ff5"
+      ],
+      "grasp_attempt": {
+        "candidate": "a6af304dfab04b3b9f35c7fb02e4b2dc-24",
+        "recovery_costs": {
+          "estimated_remaining": 16,
+          "from_stage": "inspection",
+          "alternatives": [
+            {
+              "source_rank": 0,
+              "steps_to_recheck": 62,
+              "steps_to_completion": 97
+            },
+            {
+              "source_rank": 2,
+              "steps_to_recheck": 62,
+              "steps_to_completion": 97
+            }
+          ],
+          "unallocated_steps": -81,
+          "requires_current_observation": true
+        },
+        "plan_operation": "9868ec00091945d8a41c71b6d52b9b8d",
+        "close_operation": "f68d1b6333ce4731a167c5bbcb7a5ff5",
+        "motion_operation": "d65d6ee792ad4c03bdc92cea21379c6a",
+        "observed_contact": {
+          "simulated": true,
+          "frame_id": "base",
+          "position_m": [
+            0.37072964130751035,
+            0.1021231447489564,
+            0.01895241910912588
+          ],
+          "target_reached": true,
+          "command_completed": true,
+          "command_may_have_been_sent": true,
+          "target_position_m": [
+            0.3708412631012491,
+            0.10186181323450122,
+            0.018048167726471057
+          ],
+          "orientation_xyzw": [
+            0.019367190386232035,
+            0.9114110918267252,
+            0.04144203569691229,
+            0.40894656290162906
+          ],
+          "translation_error_m": 0.0009478523874095852,
+          "rotation_error_rad": 0.0017074410511208112,
+          "steps_used": 9,
+          "elapsed_s": 2.230372159043327,
+          "termination_reason": "reached"
+        },
+        "gripper_receipt": {
+          "backend": "ladder",
+          "simulated": true,
+          "opening": 0.2665427029132843,
+          "acquired_at": 1797046611.3520648,
+          "command_completed": true,
+          "target_opening": 0.0,
+          "stable": true,
+          "steps_used": 6,
+          "target_reached": false
+        },
+        "before": "3dc5e9d6330e4a81a725645fe930f531",
+        "object_id": "ffc3bbecf8f74bbd833e9314dde7c41d",
+        "point_cloud_ref": "3dc5e9d6330e4a81a725645fe930f531/instance-4583bba530114ff79c6a76ce8db550c3/points.npy",
+        "proposals_ref": "3dc5e9d6330e4a81a725645fe930f531/grasp-a6af304dfab04b3b9f35c7fb02e4b2dc/proposals.npz",
+        "features": [
+          0.4551131117871886,
+          0.7528261269304581,
+          0.01005770625503857,
+          0.29160950878662195
+        ],
+        "sample_index": 24,
+        "after": [
+          "743915d5034b40d886d74034999fbf8f"
+        ],
+        "verification_operation": "a524dca400744f37a8d3afd0193805d1"
+      },
+      "operation": "a524dca400744f37a8d3afd0193805d1"
+    },
+    {
+      "status": "UNKNOWN",
+      "reason": "missing_current_instance_pair",
+      "effect": "supported_by",
+      "target": "spoon",
+      "method": "geometry",
+      "source_operation_ids": [
+        "b8f2228cc8fc410db875b52e1ae6c807"
+      ],
+      "grasp_attempt": null,
+      "operation": "62fdb10317a04a63a96e3a01b22e63e9"
+    },
+    {
+      "status": "UNKNOWN",
+      "reason": "owned_image_unavailable",
+      "effect": "supported_by",
+      "target": "carrot",
+      "method": "provenance",
+      "source_operation_ids": [],
+      "grasp_attempt": null,
+      "operation": "09abea20a6aa44a184b9e0386ecaaa78"
+    }
+  ],
+  "plan_estimates": [
+    {
+      "operation": "718061857b804cde88a969587316188e",
+      "source": "c7e3c27596094477944344624ee2afa0",
+      "feedback": null,
+      "status": "PASS",
+      "reason": "qualified_candidates",
+      "budget": {
+        "remaining": 200,
+        "estimated": 77,
+        "later_goals": 1,
+        "later_estimate": 77,
+        "headroom": 46,
+        "basis": "current_feasible_plan"
+      }
+    },
+    {
+      "operation": "5177632946ca4d9eb59fe06a6d5398d6",
+      "source": "4dee615232be46998417e1abdfbbf46b",
+      "feedback": null,
+      "status": "PASS",
+      "reason": "qualified_candidates",
+      "budget": {
+        "remaining": 200,
+        "estimated": 83,
+        "later_goals": 1,
+        "later_estimate": 83,
+        "headroom": 34,
+        "basis": "current_feasible_plan"
+      }
+    },
+    {
+      "operation": "9868ec00091945d8a41c71b6d52b9b8d",
+      "source": "4583bba530114ff79c6a76ce8db550c3",
+      "feedback": null,
+      "status": "PASS",
+      "reason": "qualified_candidates",
+      "budget": {
+        "remaining": 118,
+        "estimated": 74,
+        "later_goals": 0,
+        "later_estimate": 0,
+        "headroom": 44,
+        "basis": "current_feasible_plan"
+      }
+    },
+    {
+      "operation": "d4b3f6660103468590fb0c4e520fa08d",
+      "source": "07b82b98632b4a2faec676c7e21f84cd",
+      "feedback": null,
+      "status": "UNKNOWN",
+      "reason": "expected_unique_instance_in_current_observation",
+      "budget": null
+    },
+    {
+      "operation": "a43cdfc7fc6e47f6a192241c5f6b97f4",
+      "source": "07b82b98632b4a2faec676c7e21f84cd",
+      "feedback": null,
+      "status": "UNKNOWN",
+      "reason": "expected_unique_instance_in_current_observation",
+      "budget": null
+    },
+    {
+      "operation": "348ac2b331f64460b165996c57747deb",
+      "source": "07b82b98632b4a2faec676c7e21f84cd",
+      "feedback": null,
+      "status": "UNKNOWN",
+      "reason": "expected_unique_instance_in_current_observation",
+      "budget": null
+    },
+    {
+      "operation": "d5783fd13c0346f8b6ccfbfef24bb59c",
+      "source": "07b82b98632b4a2faec676c7e21f84cd",
+      "feedback": null,
+      "status": "UNKNOWN",
+      "reason": "insufficient_remaining_steps",
+      "budget": {
+        "remaining": 16,
+        "least_feasible_estimate": 68
+      }
+    },
+    {
+      "operation": "1982d98afff84a11a817b7bbf9e8159b",
+      "source": "07b82b98632b4a2faec676c7e21f84cd",
+      "feedback": null,
+      "status": "PASS",
+      "reason": "qualified_candidates",
+      "budget": null
+    }
+  ],
+  "spent": {
+    "attempts": 0,
+    "model_calls": 65,
+    "recoveries": 8,
+    "revisions": 37,
+    "tokens": 986756
+  },
+  "budget": {
+    "attempts": null,
+    "model_calls": null,
+    "recoveries": null,
+    "revisions": null,
+    "seconds": 1800,
+    "tokens": 1000000
+  },
+  "capabilities": {
+    "llm.chat": 65,
+    "robot.status": 10,
+    "robot.snapshot": 17,
+    "robot.pixel_to_base": 3,
+    "perception.compare_instance": 5,
+    "evidence.bind_targets": 1,
+    "perception.locate": 27,
+    "grasp.plan": 8,
+    "operation.read": 5,
+    "robot.move_tip": 17,
+    "robot.set_gripper": 5,
+    "evidence.verify": 12,
+    "capability.describe": 22,
+    "capability.search": 6,
+    "robot.gripper_state": 3,
+    "geometry.spatial_relation": 3,
+    "push.plan": 1
+  }
+}

@@ -1,0 +1,127 @@
+{
+  "acb": "42378c1d215543d1838f72c3159ead86",
+  "status": "SUCCEEDED",
+  "old_epoch": 1,
+  "new_epoch": 2,
+  "physical_commands": [],
+  "original_spent": {
+    "attempts": 0,
+    "model_calls": 63,
+    "recoveries": 2,
+    "revisions": 6,
+    "tokens": 883379
+  },
+  "final_spent": {
+    "attempts": 0,
+    "model_calls": 68,
+    "recoveries": 2,
+    "revisions": 6,
+    "tokens": 907400
+  },
+  "same_deadline": true,
+  "same_budget": true,
+  "new_operations": [
+    {
+      "operation": "71faa9bc0cd946bea3153bc4d3e17c23",
+      "capability": "llm.chat",
+      "state": "succeeded",
+      "queue": "model"
+    },
+    {
+      "operation": "f24f5c1997414f0081b48df319a4dc07",
+      "capability": "llm.chat",
+      "state": "succeeded",
+      "queue": "model"
+    },
+    {
+      "operation": "d7623687bdca4b3c87e8fab15ca11132",
+      "capability": "evidence.verify",
+      "state": "succeeded",
+      "queue": null
+    },
+    {
+      "operation": "be7b9221fe4c436699f4b26b72a969a4",
+      "capability": "llm.chat",
+      "state": "succeeded",
+      "queue": "model"
+    },
+    {
+      "operation": "cc187c5155364f6288966b4d3807c66b",
+      "capability": "llm.chat",
+      "state": "succeeded",
+      "queue": "model"
+    },
+    {
+      "operation": "0f64fc9b035f4da4b7ad6bb338055168",
+      "capability": "llm.chat",
+      "state": "succeeded",
+      "queue": "model"
+    },
+    {
+      "operation": "f85b44dcf8774c499ddb4ed47b46cd28",
+      "capability": "evidence.verify",
+      "state": "succeeded",
+      "queue": null
+    }
+  ],
+  "evidence": [
+    {
+      "id": "f85b44dcf8774c499ddb4ed47b46cd28",
+      "result": {
+        "verified": true,
+        "status": "PASS",
+        "reason": "The orange carrot and a white spoon are both lying on the blue towel.",
+        "method": "vlm",
+        "checks": [
+          {
+            "method": "vlm",
+            "status": "PASS",
+            "reason": "The orange carrot and a white spoon are both lying on the blue towel."
+          }
+        ],
+        "acquired_at": 1797047968.394871,
+        "missing_evidence": [],
+        "supplement": null,
+        "verdict": "yes",
+        "effect": null,
+        "goal": "put the carrot and the spoon on the blue towel",
+        "target": null,
+        "observation": "The orange carrot and a white spoon are both lying on the blue towel.",
+        "source_operation_id": "e636ffaa6fb044ea8dc5c8d057c02585",
+        "source_operation_ids": [
+          "e636ffaa6fb044ea8dc5c8d057c02585",
+          "0f64fc9b035f4da4b7ad6bb338055168"
+        ],
+        "artifact_ids": [
+          "0bba3523afb24255a57a7a4faf6e620d"
+        ]
+      }
+    }
+  ],
+  "events": [
+    "acb.resume",
+    "agent.initialized",
+    "context.compacted",
+    "model.input",
+    "model.output",
+    "model.input",
+    "model.output",
+    "goal.observed",
+    "agent.feedback",
+    "model.input",
+    "agent.feedback",
+    "model.output",
+    "model.input",
+    "model.output",
+    "model.input",
+    "model.output",
+    "goal.observed",
+    "agent.feedback",
+    "acb.completed",
+    "memory.experience"
+  ],
+  "status_error_field": {
+    "code": "arguments",
+    "message": "$.messages: invalid array length"
+  }
+}

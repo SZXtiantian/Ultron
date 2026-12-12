@@ -1,0 +1,368 @@
+{
+  "version": "v12",
+  "task": "all2_towel",
+  "layout": 12,
+  "acb": "waiting_human",
+  "error": "ask_user",
+  "official": {
+    "success": "0/1",
+    "goal_progress": "1/2",
+    "goal_progress_best": "1/2"
+  },
+  "official_steps": 200,
+  "last_acknowledged_step": 161,
+  "close_commands": 2,
+  "agent_wall_s": 220.85757778794505,
+  "episode_wall_s": 249.26444862608332,
+  "metrics": {
+    "model_calls": 23,
+    "model_queue_s": 0.10098886489868164,
+    "model_service_s": 125.64879274368286,
+    "device_service_s": 41.20181941986084,
+    "confirmed_local_adaptations": 0,
+    "replans": 8,
+    "failure_replans": 1,
+    "completed_reused": 23,
+    "ready_inputs_reused": 0,
+    "acb_elapsed_s": 220.08513617515564,
+    "graph_revisions": 9,
+    "cpu_perception_calls": 2,
+    "cpu_perception_s": 0.486431360244751,
+    "evidence_vlm_calls": 2,
+    "evidence_vlm_s": 6.625336170196533,
+    "model_calls_with_images": 20,
+    "verification_outcomes": {
+      "PASS": 3,
+      "FAIL": 1
+    },
+    "evidence_refreshes": 0
+  },
+  "cost_comparison": [
+    {
+      "before": 0,
+      "predicted": 31,
+      "actual": 31,
+      "error": 0
+    },
+    {
+      "before": 31,
+      "predicted": 8,
+      "actual": 9,
+      "error": -1
+    },
+    {
+      "before": 48,
+      "predicted": 5,
+      "actual": 6,
+      "error": -1
+    },
+    {
+      "before": 54,
+      "predicted": 11,
+      "actual": 12,
+      "error": -1
+    },
+    {
+      "before": 66,
+      "predicted": 6,
+      "actual": 5,
+      "error": 1
+    },
+    {
+      "before": 77,
+      "predicted": 5,
+      "actual": 5,
+      "error": 0
+    },
+    {
+      "before": 82,
+      "predicted": 12,
+      "actual": 15,
+      "error": -3
+    },
+    {
+      "before": 97,
+      "predicted": 9,
+      "actual": 11,
+      "error": -2
+    },
+    {
+      "before": 115,
+      "predicted": 6,
+      "actual": 8,
+      "error": -2
+    }
+  ],
+  "verified_effects": [
+    {
+      "status": "PASS",
+      "reason": "source_vacated_and_instance_moved_with_tip",
+      "effect": "payload_held",
+      "target": "carrot",
+      "method": "geometry",
+      "source_operation_ids": [
+        "4ae396f14adc4352a5ce61ca8b36afcd",
+        "948902e6ee53420c8d66d3a329d3365b",
+        "6556738143784a0bb61a9f0e6600dd1e",
+        "7d9ed2cac2d340ecbfc8af3a6c0bd9f1",
+        "943c8e3434f145f9af9c3531139489f9",
+        "d7971ffa72a248b6adf1199031a4fd75",
+        "d7ba9481aa9a4a5abefb717e75b717d6"
+      ],
+      "grasp_attempt": {
+        "candidate": "a200f7f60f914cbf902dd4f01768696b-307",
+        "plan_operation": "0a2b0ec6ce8c4b76898deaccc4eb9258",
+        "close_operation": "6556738143784a0bb61a9f0e6600dd1e",
+        "motion_operation": "943c8e3434f145f9af9c3531139489f9",
+        "observed_contact": {
+          "simulated": true,
+          "frame_id": "base",
+          "position_m": [
+            0.3281878909319288,
+            0.04549927995787933,
+            0.01981337981191103
+          ],
+          "target_reached": true,
+          "command_completed": true,
+          "command_may_have_been_sent": true,
+          "target_position_m": [
+            0.328018178215059,
+            0.04574956586441101,
+            0.019469625791600158
+          ],
+          "orientation_xyzw": [
+            0.0574092152021201,
+            0.9859863547900565,
+            0.09015877028977108,
+            -0.12808780706035103
+          ],
+          "translation_error_m": 0.0004578343234791297,
+          "rotation_error_rad": 0.0012043939647946467,
+          "steps_used": 9,
+          "elapsed_s": 2.56058902409859,
+          "termination_reason": "reached"
+        },
+        "gripper_receipt": {
+          "backend": "ladder",
+          "simulated": true,
+          "opening": 0.47497549653053284,
+          "acquired_at": 1797043621.4807708,
+          "command_completed": true,
+          "target_opening": 0.0,
+          "stable": true,
+          "steps_used": 8,
+          "target_reached": false
+        },
+        "before": "fbd2761cef894b3bb0af3c6349c1c240",
+        "object_id": "aa42d2323b934ecfb26220d286d34324",
+        "point_cloud_ref": "fbd2761cef894b3bb0af3c6349c1c240/instance-8eff948abdf34358b318a37ccc9f1309/points.npy",
+        "proposals_ref": "fbd2761cef894b3bb0af3c6349c1c240/grasp-a200f7f60f914cbf902dd4f01768696b/proposals.npz",
+        "features": [
+          0.004885131288195652,
+          0.5681886720804845,
+          0.13416947003613433,
+          0.4762065974206025
+        ],
+        "sample_index": 307,
+        "after": [
+          "980566a1e4c641108f7580aaa7934594",
+          "fbd2761cef894b3bb0af3c6349c1c240",
+          "fbd2761cef894b3bb0af3c6349c1c240"
+        ],
+        "verification_operation": "bd609f76e4a64500b30c1c55838974ad"
+      },
+      "operation": "bd609f76e4a64500b30c1c55838974ad"
+    },
+    {
+      "status": "PASS",
+      "reason": "In the final frame, the same orange carrot is resting on the blue towel, and the gripper is open/released above it.",
+      "effect": "supported_by",
+      "target": "carrot",
+      "method": "vlm",
+      "source_operation_ids": [
+        "7285850fa33148faaf3328638bac2f18",
+        "9baea39c812443d89954e521d20f8b9a",
+        "3dae6c34aea9453d93a6e61d65fc4227",
+        "d7971ffa72a248b6adf1199031a4fd75",
+        "948902e6ee53420c8d66d3a329d3365b",
+        "ce718d5cacaa457bb96fb548f935bdc0",
+        "9bf018b2ee594f4f89a6429dcbb89e4b"
+      ],
+      "grasp_attempt": null,
+      "operation": "d302a86d0ac846649499223194a72b53"
+    },
+    {
+      "status": "FAIL",
+      "reason": "target_remains_at_source_after_inspection",
+      "effect": "payload_held",
+      "target": "spoon",
+      "method": "geometry",
+      "source_operation_ids": [
+        "c74fc032999f4ee0ad037e378b16de07",
+        "7285850fa33148faaf3328638bac2f18",
+        "f24e3343b3a343fe9594c60ea7176549",
+        "9e283df449234d9792e6a789ff5228b8",
+        "c95a5ac9c03f4de98c548e834693e629",
+        "d6bb2d6746e84282ae507a95a7340229",
+        "d765c5d5ea374eec8a49988cfe3dbca7"
+      ],
+      "grasp_attempt": {
+        "candidate": "a9cc2aa7d6e046afb30e536d81add3fb-115",
+        "plan_operation": "813a3915e9b745cfbeec0a79c3b5903a",
+        "close_operation": "f24e3343b3a343fe9594c60ea7176549",
+        "motion_operation": "c95a5ac9c03f4de98c548e834693e629",
+        "observed_contact": {
+          "simulated": true,
+          "frame_id": "base",
+          "position_m": [
+            0.3705937040804123,
+            0.1064782540389246,
+            0.017000150333245753
+          ],
+          "target_reached": true,
+          "command_completed": true,
+          "command_may_have_been_sent": true,
+          "target_position_m": [
+            0.3706225854042963,
+            0.10638997537116315,
+            0.01691976922494203
+          ],
+          "orientation_xyzw": [
+            -0.1351533013841163,
+            0.9887629326981796,
+            -0.0038209072581538274,
+            -0.0637718489209302
+          ],
+          "translation_error_m": 0.0001228347533199074,
+          "rotation_error_rad": 0.09176693437261817,
+          "steps_used": 11,
+          "elapsed_s": 2.6266735980752856,
+          "termination_reason": "reached"
+        },
+        "gripper_receipt": {
+          "backend": "ladder",
+          "simulated": true,
+          "opening": 0.24273234605789185,
+          "acquired_at": 1797043674.5722084,
+          "command_completed": true,
+          "target_opening": 0.0,
+          "stable": true,
+          "steps_used": 7,
+          "target_reached": false
+        },
+        "before": "30064963c9334e2eb27a7013d0620d77",
+        "object_id": "37cfddee702c423e8bdc450b5ded006a",
+        "point_cloud_ref": "30064963c9334e2eb27a7013d0620d77/instance-34d99342e1d7436f9bea7823520eef63/points.npy",
+        "proposals_ref": "30064963c9334e2eb27a7013d0620d77/grasp-a9cc2aa7d6e046afb30e536d81add3fb/proposals.npz",
+        "features": [
+          0.21725668923727928,
+          0.7043637378415484,
+          0.29859128623791037,
+          0.34334000641995926
+        ],
+        "sample_index": 115,
+        "after": [
+          "ec5518c8501f4f91bb642a562f0adcf6",
+          "30064963c9334e2eb27a7013d0620d77",
+          "30064963c9334e2eb27a7013d0620d77"
+        ],
+        "verification_operation": "ac5a9409f0da4723ba57e3570f0c939f"
+      },
+      "operation": "ac5a9409f0da4723ba57e3570f0c939f"
+    },
+    {
+      "status": "PASS",
+      "reason": "The carrot is visible resting on the blue towel in the final frame, with the gripper released and no longer holding it.",
+      "effect": "supported_by",
+      "target": "carrot",
+      "method": "vlm",
+      "source_operation_ids": [
+        "4ce4882390504334a8563016f4fdbc72",
+        "62f9a595303b41b0bec9761cd23df02e",
+        "0ff3b3d38f054b5d97fce106ece68859",
+        "d7971ffa72a248b6adf1199031a4fd75",
+        "948902e6ee53420c8d66d3a329d3365b",
+        "f63f3b3e5fc3409ea5f029b053f207ed",
+        "7285850fa33148faaf3328638bac2f18",
+        "26d51128a23946b4a4ccfbebbf95fc0a"
+      ],
+      "grasp_attempt": null,
+      "operation": "8d11a93f59564854bd4ef981362f945c"
+    }
+  ],
+  "plan_estimates": [
+    {
+      "operation": "0a2b0ec6ce8c4b76898deaccc4eb9258",
+      "source": "8eff948abdf34358b318a37ccc9f1309",
+      "feedback": null,
+      "status": "PASS",
+      "reason": "qualified_candidates",
+      "budget": {
+        "remaining": 200,
+        "estimated": 77,
+        "later_goals": 1,
+        "later_estimate": 77,
+        "headroom": 46,
+        "basis": "current_feasible_plan"
+      }
+    },
+    {
+      "operation": "813a3915e9b745cfbeec0a79c3b5903a",
+      "source": "34d99342e1d7436f9bea7823520eef63",
+      "feedback": null,
+      "status": "PASS",
+      "reason": "qualified_candidates",
+      "budget": {
+        "remaining": 118,
+        "estimated": 69,
+        "later_goals": 0,
+        "later_estimate": 0,
+        "headroom": 49,
+        "basis": "same_acb_measured"
+      }
+    },
+    {
+      "operation": "12ec225f889b4eab872e3b3d47fa9090",
+      "source": "e17b7040c7bc4e3ca148786dd48a3900",
+      "feedback": null,
+      "status": "UNKNOWN",
+      "reason": "insufficient_remaining_steps",
+      "budget": {
+        "remaining": 39,
+        "least_feasible_estimate": 77
+      }
+    }
+  ],
+  "spent": {
+    "attempts": 0,
+    "model_calls": 23,
+    "recoveries": 1,
+    "revisions": 9,
+    "tokens": 246791
+  },
+  "budget": {
+    "attempts": null,
+    "model_calls": null,
+    "recoveries": null,
+    "revisions": null,
+    "seconds": 1800,
+    "tokens": 1000000
+  },
+  "capabilities": {
+    "llm.chat": 23,
+    "robot.status": 3,
+    "robot.snapshot": 5,
+    "perception.locate": 10,
+    "grasp.plan": 3,
+    "operation.read": 2,
+    "robot.move_tip": 10,
+    "robot.set_gripper": 4,
+    "perception.compare_instance": 2,
+    "evidence.verify": 4,
+    "geometry.spatial_relation": 2,
+    "capability.search": 5,
+    "robot.arm_pose": 1,
+    "robot.gripper_state": 1,
+    "skill.search": 1
+  }
+}

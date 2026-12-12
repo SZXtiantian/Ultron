@@ -1,0 +1,88 @@
+[
+  {
+    "name": "plate",
+    "frame": "3f8897b2fc704b8ead9126de516cd22a",
+    "original": "2b732760f23b4680901045e8867f9a35",
+    "current": "2b732760f23b4680901045e8867f9a35",
+    "source": null
+  },
+  {
+    "name": "carrot left",
+    "frame": "3f8897b2fc704b8ead9126de516cd22a",
+    "original": "8b7a8f59176c49ddb44dc14ce399c2dc",
+    "current": "8b7a8f59176c49ddb44dc14ce399c2dc",
+    "source": null
+  },
+  {
+    "name": "carrot right",
+    "frame": "3f8897b2fc704b8ead9126de516cd22a",
+    "original": "6c4a8892b0cf4925bfa88f0c8a98a6b5",
+    "current": "6c4a8892b0cf4925bfa88f0c8a98a6b5",
+    "source": null
+  },
+  {
+    "name": "eggplant",
+    "frame": "3f8897b2fc704b8ead9126de516cd22a",
+    "original": "b4120a34f76c4c459252006734016a97",
+    "current": "b4120a34f76c4c459252006734016a97",
+    "source": null
+  },
+  {
+    "name": "spoon",
+    "frame": "3f8897b2fc704b8ead9126de516cd22a",
+    "original": "63ccee1b2e3b4e76a50db1872a49b9c7",
+    "current": "63ccee1b2e3b4e76a50db1872a49b9c7",
+    "source": null
+  },
+  {
+    "name": "eggplant",
+    "frame": "1a017e538d8b45288c12ecde675b718b",
+    "original": "b4120a34f76c4c459252006734016a97",
+    "current": "b4120a34f76c4c459252006734016a97",
+    "source": "adddbc8b2af44e4793cf5afd68cdccc5"
+  },
+  {
+    "operation": "9e31da4e20234667b924379d41e0e6cc",
+    "prior": "physical_state_changed_after_feedback",
+    "feedback": {
+      "status": "UNKNOWN",
+      "reason": "physical_state_changed_after_feedback",
+      "historical_operation": "fcca191a98a8401aa823558223f68797"
+    }
+  },
+  {
+    "name": "carrot",
+    "frame": "cc41813c792d4ee490fcb49b324a108b",
+    "original": "44a9c0824ad94b9f8e93616531e23749",
+    "current": "8b7a8f59176c49ddb44dc14ce399c2dc",
+    "source": "a314102ca12346c7a7e288089019827d"
+  },
+  {
+    "name": "carrot",
+    "frame": "cc41813c792d4ee490fcb49b324a108b",
+    "original": "27ed817d0738436e810d0284b691ae90",
+    "current": "6c4a8892b0cf4925bfa88f0c8a98a6b5",
+    "source": "21abf6c4662d43d2a3c9fffff49ae613"
+  },
+  {
+    "name": "plate",
+    "frame": "cc41813c792d4ee490fcb49b324a108b",
+    "original": "2b732760f23b4680901045e8867f9a35",
+    "current": "2b732760f23b4680901045e8867f9a35",
+    "source": "614bc324df7443f592a57db3f942260f"
+  },
+  {
+    "name": "eggplant",
+    "frame": "cc41813c792d4ee490fcb49b324a108b",
+    "original": "b4120a34f76c4c459252006734016a97",
+    "current": "b4120a34f76c4c459252006734016a97",
+    "source": "2b231df1dae9421093e6fa4ba75276f3"
+  },
+  {
+    "name": "spoon",
+    "frame": "cc41813c792d4ee490fcb49b324a108b",
+    "original": "585ad7afd6ef416ca8f44f15e6d9ece6",
+    "current": "585ad7afd6ef416ca8f44f15e6d9ece6",
+    "source": null
+  }
+]

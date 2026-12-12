@@ -1,0 +1,218 @@
+[
+  {
+    "verification": "2b2899ad2a8040d0a71630867fe29a9c",
+    "prior": "unresolved_target_identity",
+    "resolved": "f748ba9c0eaf4be197f8ece0f9e0bd7d",
+    "expected": "f748ba9c0eaf4be197f8ece0f9e0bd7d",
+    "remaining": {
+      "estimated_remaining": 347,
+      "from_stage": "inspection",
+      "alternatives": [
+        {
+          "source_rank": 2,
+          "steps_to_recheck": 54,
+          "steps_to_completion": 81
+        },
+        {
+          "source_rank": 1,
+          "steps_to_recheck": 45,
+          "steps_to_completion": 95
+        }
+      ],
+      "unallocated_steps": 266,
+      "requires_current_observation": true
+    }
+  },
+  {
+    "verification": "a4079b6280a44f17a070107de12c454d",
+    "prior": "unresolved_target_identity",
+    "resolved": "f748ba9c0eaf4be197f8ece0f9e0bd7d",
+    "expected": "f748ba9c0eaf4be197f8ece0f9e0bd7d",
+    "remaining": {
+      "estimated_remaining": 347,
+      "from_stage": "inspection",
+      "alternatives": [
+        {
+          "source_rank": 2,
+          "steps_to_recheck": 54,
+          "steps_to_completion": 81
+        },
+        {
+          "source_rank": 1,
+          "steps_to_recheck": 45,
+          "steps_to_completion": 95
+        }
+      ],
+      "unallocated_steps": 266,
+      "requires_current_observation": true
+    }
+  },
+  {
+    "verification": "0514c2a810f94195881b37faff006a1a",
+    "prior": "unresolved_target_identity",
+    "resolved": "f748ba9c0eaf4be197f8ece0f9e0bd7d",
+    "expected": "f748ba9c0eaf4be197f8ece0f9e0bd7d",
+    "remaining": {
+      "estimated_remaining": 347,
+      "from_stage": "inspection",
+      "alternatives": [
+        {
+          "source_rank": 2,
+          "steps_to_recheck": 54,
+          "steps_to_completion": 81
+        },
+        {
+          "source_rank": 1,
+          "steps_to_recheck": 45,
+          "steps_to_completion": 95
+        }
+      ],
+      "unallocated_steps": 266,
+      "requires_current_observation": true
+    }
+  },
+  {
+    "verification": "9212ffab93c44fb3aefa0817107be66f",
+    "prior": "unresolved_target_identity",
+    "resolved": "f748ba9c0eaf4be197f8ece0f9e0bd7d",
+    "expected": "f748ba9c0eaf4be197f8ece0f9e0bd7d",
+    "remaining": {
+      "estimated_remaining": 347,
+      "from_stage": "inspection",
+      "alternatives": [
+        {
+          "source_rank": 2,
+          "steps_to_recheck": 54,
+          "steps_to_completion": 81
+        },
+        {
+          "source_rank": 1,
+          "steps_to_recheck": 45,
+          "steps_to_completion": 95
+        }
+      ],
+      "unallocated_steps": 266,
+      "requires_current_observation": true
+    }
+  },
+  {
+    "verification": "81b43957a4be458bbc1904070c1f16a2",
+    "prior": "receipt_does_not_match_active_grip",
+    "resolved": "f748ba9c0eaf4be197f8ece0f9e0bd7d",
+    "expected": "f748ba9c0eaf4be197f8ece0f9e0bd7d",
+    "remaining": {
+      "estimated_remaining": 347,
+      "from_stage": "inspection",
+      "alternatives": [
+        {
+          "source_rank": 2,
+          "steps_to_recheck": 54,
+          "steps_to_completion": 81
+        },
+        {
+          "source_rank": 1,
+          "steps_to_recheck": 45,
+          "steps_to_completion": 95
+        }
+      ],
+      "unallocated_steps": 266,
+      "requires_current_observation": true
+    }
+  },
+  {
+    "verification": "5595fe71b0594c42b4a7b5629840ffc4",
+    "prior": "unresolved_target_identity",
+    "resolved": "f748ba9c0eaf4be197f8ece0f9e0bd7d",
+    "expected": "f748ba9c0eaf4be197f8ece0f9e0bd7d",
+    "remaining": {
+      "estimated_remaining": 347,
+      "from_stage": "inspection",
+      "alternatives": [
+        {
+          "source_rank": 2,
+          "steps_to_recheck": 54,
+          "steps_to_completion": 81
+        },
+        {
+          "source_rank": 1,
+          "steps_to_recheck": 45,
+          "steps_to_completion": 95
+        }
+      ],
+      "unallocated_steps": 266,
+      "requires_current_observation": true
+    }
+  },
+  {
+    "verification": "3206a04bcf6440f1bfdea256e136ed59",
+    "prior": "unresolved_target_identity",
+    "resolved": "f748ba9c0eaf4be197f8ece0f9e0bd7d",
+    "expected": "f748ba9c0eaf4be197f8ece0f9e0bd7d",
+    "remaining": {
+      "estimated_remaining": 347,
+      "from_stage": "inspection",
+      "alternatives": [
+        {
+          "source_rank": 2,
+          "steps_to_recheck": 54,
+          "steps_to_completion": 81
+        },
+        {
+          "source_rank": 1,
+          "steps_to_recheck": 45,
+          "steps_to_completion": 95
+        }
+      ],
+      "unallocated_steps": 266,
+      "requires_current_observation": true
+    }
+  },
+  {
+    "verification": "1128b8b186da4b42aaf4ab1339cec750",
+    "prior": "receipt_does_not_match_active_grip",
+    "resolved": "f748ba9c0eaf4be197f8ece0f9e0bd7d",
+    "expected": "f748ba9c0eaf4be197f8ece0f9e0bd7d",
+    "remaining": {
+      "estimated_remaining": 347,
+      "from_stage": "inspection",
+      "alternatives": [
+        {
+          "source_rank": 2,
+          "steps_to_recheck": 54,
+          "steps_to_completion": 81
+        },
+        {
+          "source_rank": 1,
+          "steps_to_recheck": 45,
+          "steps_to_completion": 95
+        }
+      ],
+      "unallocated_steps": 266,
+      "requires_current_observation": true
+    }
+  },
+  {
+    "verification": "b81bba9468c245e5b8a3605da16aeeee",
+    "prior": "The same left carrot is visibly grasped and lifted by the gripper in the second image, clear of the table and displaced from its original support.",
+    "resolved": "f748ba9c0eaf4be197f8ece0f9e0bd7d",
+    "expected": "f748ba9c0eaf4be197f8ece0f9e0bd7d",
+    "remaining": {
+      "estimated_remaining": 347,
+      "from_stage": "inspection",
+      "alternatives": [
+        {
+          "source_rank": 2,
+          "steps_to_recheck": 54,
+          "steps_to_completion": 81
+        },
+        {
+          "source_rank": 1,
+          "steps_to_recheck": 45,
+          "steps_to_completion": 95
+        }
+      ],
+      "unallocated_steps": 266,
+      "requires_current_observation": true
+    }
+  }
+]

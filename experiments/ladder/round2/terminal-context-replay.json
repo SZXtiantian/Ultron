@@ -1,0 +1,49 @@
+{
+  "acb": "42378c1d215543d1838f72c3159ead86",
+  "error": {
+    "code": "arguments",
+    "message": "$.messages: invalid array length"
+  },
+  "old": 67,
+  "new": 4,
+  "maxItems": 64,
+  "compaction": {
+    "before": {
+      "input_bytes": 71882,
+      "images": 2,
+      "message_count": 67,
+      "estimated_input": 31873,
+      "reservation_input": 81098
+    },
+    "after": {
+      "input_bytes": 20540,
+      "images": 0,
+      "message_count": 4,
+      "estimated_input": 8280,
+      "reservation_input": 21564
+    },
+    "remaining": 116621,
+    "window": 64000,
+    "reserved_output": 8192,
+    "future_work": 14577
+  },
+  "remaining_cumulative_tokens": 116621,
+  "terminal_artifacts": {
+    "terminal_sequence": {
+      "operation": "bb3aaba40722457e9a90ddd338f70b2e",
+      "status": "PASS",
+      "artifact_id": "fa0d5c9d613d4b11980a7339c9cdf04c",
+      "acquired_at": 1797047933.1968377,
+      "step": 180,
+      "source_operation_id": "674ad14208da48299ddf6130e80901bb"
+    },
+    "terminal_final": {
+      "operation": "e636ffaa6fb044ea8dc5c8d057c02585",
+      "status": "PASS",
+      "artifact_id": "0bba3523afb24255a57a7a4faf6e620d",
+      "acquired_at": 1797047933.1968377,
+      "step": 180,
+      "source_operation_id": "674ad14208da48299ddf6130e80901bb"
+    }
+  }
+}

@@ -1,0 +1,143 @@
+{
+  "official": {
+    "success": "0/1",
+    "goal_progress": "0/2",
+    "goal_progress_best": "0/2"
+  },
+  "acb": "WAITING_HUMAN",
+  "error": {
+    "code": "agent_error",
+    "message": "'str' object has no attribute 'get'"
+  },
+  "wall": 4.078312154044397,
+  "official_steps": 200,
+  "last_receipt": 0,
+  "max_z": null,
+  "sampled_m": 0,
+  "sampled_rad": 0,
+  "strokes": [],
+  "checks": [],
+  "commands": [],
+  "explicit": [],
+  "plans": [],
+  "terminal": [],
+  "failures": [],
+  "budget": {
+    "attempts": null,
+    "model_calls": null,
+    "recoveries": null,
+    "revisions": null,
+    "seconds": 1800,
+    "tokens": 1000000
+  },
+  "spent": {
+    "attempts": 0,
+    "model_calls": 3,
+    "recoveries": 0,
+    "revisions": 0,
+    "tokens": 6896
+  },
+  "reservations": {
+    "621e5d9a47ff4b0599c86e257308423c": {
+      "completion_tokens": 90,
+      "estimated_input": 5345,
+      "images": 1,
+      "input_bytes": 10482,
+      "output_limit": 8192,
+      "prompt_bound": 15602,
+      "prompt_tokens": 2655,
+      "reservation_input": 15602,
+      "state": "settled",
+      "tokens": 2745
+    },
+    "9938b244379c46d1a423a3fc303533b8": {
+      "completion_tokens": 199,
+      "estimated_input": 4796,
+      "images": 1,
+      "input_bytes": 9229,
+      "output_limit": 8192,
+      "prompt_bound": 14349,
+      "prompt_tokens": 2329,
+      "reservation_input": 14349,
+      "state": "settled",
+      "tokens": 2528
+    },
+    "c6c87314841b448fa3a9b42f0f5bd2cf": {
+      "completion_tokens": 56,
+      "estimated_input": 3012,
+      "images": 0,
+      "input_bytes": 7449,
+      "output_limit": 8192,
+      "prompt_bound": 8473,
+      "prompt_tokens": 1567,
+      "reservation_input": 8473,
+      "state": "settled",
+      "tokens": 1623
+    }
+  },
+  "models": [
+    {
+      "operation": "8bf3bc7eaede455bab5c98b78830a1ce",
+      "usage": {
+        "prompt_tokens": 1567,
+        "completion_tokens": 56,
+        "total_tokens": 1623,
+        "prompt_tokens_details": {
+          "cached_tokens": 512
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 12
+        },
+        "prompt_cache_hit_tokens": 512,
+        "prompt_cache_miss_tokens": 1055
+      },
+      "state": "succeeded"
+    },
+    {
+      "operation": "eceacf5af9bc4d76a13a3b836f04a9c9",
+      "usage": {
+        "prompt_tokens": 2329,
+        "completion_tokens": 199,
+        "total_tokens": 2528,
+        "prompt_tokens_details": {
+          "cached_tokens": 1536
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 60
+        },
+        "prompt_cache_hit_tokens": 1536,
+        "prompt_cache_miss_tokens": 793
+      },
+      "state": "succeeded"
+    },
+    {
+      "operation": "bf9d3de22c87418488ce6ce9e04374f5",
+      "usage": {
+        "prompt_tokens": 2655,
+        "completion_tokens": 90,
+        "total_tokens": 2745,
+        "prompt_tokens_details": {
+          "cached_tokens": 2304
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 8
+        },
+        "prompt_cache_hit_tokens": 2304,
+        "prompt_cache_miss_tokens": 351
+      },
+      "state": "succeeded"
+    }
+  ],
+  "compressions": [],
+  "graph_revisions": [],
+  "recovery_chains": [],
+  "model_totals": {
+    "prompt_tokens": 6551,
+    "completion_tokens": 345,
+    "total_tokens": 6896
+  },
+  "ledger_total": 6896,
+  "unsettled": [],
+  "verified_release_intervals": [],
+  "grip_verdict_by_closure": {}
+}

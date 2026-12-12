@@ -1,0 +1,59 @@
+{
+  "operation": "9868ec00091945d8a41c71b6d52b9b8d",
+  "destination": "28cb1fcb20de4c5db49c3859ff3f9e2f",
+  "radius_mm": 8.0,
+  "xy_m": [
+    0.33260536193847656,
+    -0.07564148306846619
+  ],
+  "destination_center_z_mm": 5.242219324774005,
+  "scene_column_z_mm": 164.3072657757921,
+  "destination_pixels_in_column": 160,
+  "all_public_points_in_column": 1556,
+  "destination_z_range_mm": [
+    7.746021747589111,
+    8.97312068939209
+  ],
+  "points_over_destination_by_50mm": 980,
+  "of_those_with_confirmed_robot_surface_match": 135,
+  "release_tip_z_mm": 185.5357227908843,
+  "trajectory_check": "baseline_endpoint_ik_depth_corridor",
+  "new_status": "PASS",
+  "new_reason": "qualified_candidates",
+  "rejected": null,
+  "new_candidate": "a6af304dfab04b3b9f35c7fb02e4b2dc-24",
+  "old_candidate": "a6af304dfab04b3b9f35c7fb02e4b2dc-24",
+  "old_steps": 74,
+  "new_steps": 81,
+  "new_check": "baseline_endpoint_ik_depth_corridor",
+  "new_transit": {
+    "position_m": [
+      0.39981810457005484,
+      -0.07032949810127274,
+      0.16391001936697255
+    ],
+    "orientation_xyzw": [
+      0.3403783255196057,
+      0.8460522671070181,
+      -0.10570511329276683,
+      0.39643988934428337
+    ],
+    "speed_scale": 0.65,
+    "estimated_steps": 14
+  },
+  "new_release": {
+    "position_m": [
+      0.39981810457005484,
+      -0.07032949810127274,
+      0.029838790578506712
+    ],
+    "orientation_xyzw": [
+      0.3403783255196057,
+      0.8460522671070181,
+      -0.10570511329276683,
+      0.39643988934428337
+    ],
+    "speed_scale": 0.4,
+    "estimated_steps": 16
+  }
+}

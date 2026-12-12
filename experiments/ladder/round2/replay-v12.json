@@ -1,0 +1,52 @@
+[
+  {
+    "verification": "bd609f76e4a64500b30c1c55838974ad",
+    "prior": "source_vacated_and_instance_moved_with_tip",
+    "resolved": "aa42d2323b934ecfb26220d286d34324",
+    "expected": "aa42d2323b934ecfb26220d286d34324",
+    "remaining": {
+      "estimated_remaining": 146,
+      "from_stage": "inspection",
+      "alternatives": [
+        {
+          "source_rank": 1,
+          "steps_to_recheck": 45,
+          "steps_to_completion": 98
+        },
+        {
+          "source_rank": 2,
+          "steps_to_recheck": 60,
+          "steps_to_completion": 113
+        }
+      ],
+      "unallocated_steps": 48,
+      "requires_current_observation": true
+    }
+  },
+  {
+    "verification": "ac5a9409f0da4723ba57e3570f0c939f",
+    "prior": "target_remains_at_source_after_inspection",
+    "resolved": "37cfddee702c423e8bdc450b5ded006a",
+    "expected": "37cfddee702c423e8bdc450b5ded006a",
+    "remaining": {
+      "estimated_remaining": 77,
+      "from_stage": "inspection",
+      "alternatives": [
+        {
+          "source_rank": 0,
+          "steps_to_recheck": 37,
+          "steps_to_completion": 73
+        },
+        {
+          "source_rank": 2,
+          "steps_to_recheck": 38,
+          "steps_to_completion": 74
+        }
+      ],
+      "unallocated_steps": 4,
+      "requires_current_observation": true
+    },
+    "feedback": "confirmed_failed_contact",
+    "pose_confirmed": true
+  }
+]

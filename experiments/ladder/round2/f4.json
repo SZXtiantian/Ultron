@@ -1,0 +1,826 @@
+{
+  "version": "f4",
+  "task": "all2_plate",
+  "layout": 4,
+  "acb": "waiting_human",
+  "error": "ask_user",
+  "official": {
+    "success": "0/1",
+    "goal_progress": "1/2",
+    "goal_progress_best": "1/2"
+  },
+  "official_steps": 200,
+  "last_acknowledged_step": 185,
+  "close_commands": 2,
+  "agent_wall_s": 534.2403043870581,
+  "episode_wall_s": 551.7412922569783,
+  "metrics": {
+    "model_calls": 68,
+    "model_queue_s": 0.33128786087036133,
+    "model_service_s": 406.8444974422455,
+    "device_service_s": 49.84124040603638,
+    "confirmed_local_adaptations": 0,
+    "replans": 14,
+    "failure_replans": 4,
+    "completed_reused": 4,
+    "ready_inputs_reused": 0,
+    "acb_elapsed_s": 533.4497220516205,
+    "graph_revisions": 15,
+    "cpu_perception_calls": 8,
+    "cpu_perception_s": 15.338337898254395,
+    "evidence_vlm_calls": 6,
+    "evidence_vlm_s": 34.50872874259949,
+    "model_calls_with_images": 66,
+    "verification_outcomes": {
+      "UNKNOWN": 8,
+      "PASS": 3,
+      "FAIL": 2
+    },
+    "evidence_refreshes": 1
+  },
+  "cost_comparison": [
+    {
+      "before": 0,
+      "predicted": 27,
+      "actual": 27,
+      "error": 0
+    },
+    {
+      "before": 27,
+      "predicted": 8,
+      "actual": 9,
+      "error": -1
+    },
+    {
+      "before": 42,
+      "predicted": 13,
+      "actual": 13,
+      "error": 0
+    },
+    {
+      "before": 175,
+      "predicted": 9,
+      "actual": 10,
+      "error": -1
+    }
+  ],
+  "verified_effects": [
+    {
+      "status": "UNKNOWN",
+      "reason": "inspection_motion_missing",
+      "effect": "payload_held",
+      "target": "carrot",
+      "method": "provenance",
+      "source_operation_ids": [
+        "b68ac30f112449c08790443b1768dcfb",
+        "bbeda3aeafe24b53898cd50aad6c95b2"
+      ],
+      "grasp_attempt": {
+        "candidate": "6d38d18574864b44ab29ce89cb94f41b-418",
+        "plan_operation": "41d76784ae8c424e9639cd5377fea9bc",
+        "close_operation": "bbeda3aeafe24b53898cd50aad6c95b2",
+        "motion_operation": "cc0e428a21014854937b7e55aea0c4f1",
+        "observed_contact": {
+          "simulated": true,
+          "frame_id": "base",
+          "position_m": [
+            0.29160188654578867,
+            -0.019536046315524296,
+            0.018110886596552106
+          ],
+          "target_reached": true,
+          "command_completed": true,
+          "command_may_have_been_sent": true,
+          "target_position_m": [
+            0.29162461936211115,
+            -0.018824601990171535,
+            0.017667573146470876
+          ],
+          "orientation_xyzw": [
+            -0.26649487987652914,
+            0.9349217017330886,
+            0.19955689964999174,
+            0.12279631277112217
+          ],
+          "translation_error_m": 0.0008385681987993103,
+          "rotation_error_rad": 0.0023242517618779234,
+          "steps_used": 9,
+          "elapsed_s": 2.5333787029376253,
+          "termination_reason": "reached"
+        },
+        "gripper_receipt": {
+          "backend": "ladder",
+          "simulated": true,
+          "opening": 0.48928314447402954,
+          "acquired_at": 1797042223.5259776,
+          "command_completed": true,
+          "target_opening": 0.0,
+          "stable": true,
+          "steps_used": 6,
+          "target_reached": false
+        },
+        "before": "45022155f2624a92bb06324f752322f0",
+        "object_id": "107fadfc236f439080507d00dacbf507",
+        "point_cloud_ref": "45022155f2624a92bb06324f752322f0/instance-2b7dc4cb51dc4b3f8a6e39d277040bde/points.npy",
+        "proposals_ref": "45022155f2624a92bb06324f752322f0/grasp-6d38d18574864b44ab29ce89cb94f41b/proposals.npz",
+        "features": [
+          0.07767329882617655,
+          0.525641844129368,
+          0.5486181211958027,
+          0.4912028910565277
+        ],
+        "sample_index": 418,
+        "after": [
+          "50b3a360655d4684ab3f45d17eedf98e"
+        ],
+        "verification_operation": "a5b73ff9c19646b29111cf50184b6c16"
+      },
+      "operation": "a5b73ff9c19646b29111cf50184b6c16"
+    },
+    {
+      "status": "PASS",
+      "reason": "source_vacated_and_instance_moved_with_tip",
+      "effect": "payload_held",
+      "target": "carrot",
+      "method": "geometry",
+      "source_operation_ids": [
+        "d7ec3188a2094316b46a92b8a0975992",
+        "d6992d36f0744135b010b8da19c4c7f7",
+        "bbeda3aeafe24b53898cd50aad6c95b2",
+        "516264017604458785b75078873ada43",
+        "cc0e428a21014854937b7e55aea0c4f1",
+        "4b2335ec50b741b482bef5ffdcd46055",
+        "d4f366cf85bb4a6188196708e808f186"
+      ],
+      "grasp_attempt": {
+        "candidate": "6d38d18574864b44ab29ce89cb94f41b-418",
+        "plan_operation": "41d76784ae8c424e9639cd5377fea9bc",
+        "close_operation": "bbeda3aeafe24b53898cd50aad6c95b2",
+        "motion_operation": "cc0e428a21014854937b7e55aea0c4f1",
+        "observed_contact": {
+          "simulated": true,
+          "frame_id": "base",
+          "position_m": [
+            0.29160188654578867,
+            -0.019536046315524296,
+            0.018110886596552106
+          ],
+          "target_reached": true,
+          "command_completed": true,
+          "command_may_have_been_sent": true,
+          "target_position_m": [
+            0.29162461936211115,
+            -0.018824601990171535,
+            0.017667573146470876
+          ],
+          "orientation_xyzw": [
+            -0.26649487987652914,
+            0.9349217017330886,
+            0.19955689964999174,
+            0.12279631277112217
+          ],
+          "translation_error_m": 0.0008385681987993103,
+          "rotation_error_rad": 0.0023242517618779234,
+          "steps_used": 9,
+          "elapsed_s": 2.5333787029376253,
+          "termination_reason": "reached"
+        },
+        "gripper_receipt": {
+          "backend": "ladder",
+          "simulated": true,
+          "opening": 0.48928314447402954,
+          "acquired_at": 1797042223.5259776,
+          "command_completed": true,
+          "target_opening": 0.0,
+          "stable": true,
+          "steps_used": 6,
+          "target_reached": false
+        },
+        "before": "45022155f2624a92bb06324f752322f0",
+        "object_id": "107fadfc236f439080507d00dacbf507",
+        "point_cloud_ref": "45022155f2624a92bb06324f752322f0/instance-2b7dc4cb51dc4b3f8a6e39d277040bde/points.npy",
+        "proposals_ref": "45022155f2624a92bb06324f752322f0/grasp-6d38d18574864b44ab29ce89cb94f41b/proposals.npz",
+        "features": [
+          0.07767329882617655,
+          0.525641844129368,
+          0.5486181211958027,
+          0.4912028910565277
+        ],
+        "sample_index": 418,
+        "after": [
+          "1c09f577f2be41f9bab4fdd4083fb136",
+          "45022155f2624a92bb06324f752322f0",
+          "45022155f2624a92bb06324f752322f0"
+        ],
+        "verification_operation": "5fd5beb6d994495bbfcd18ba35bf3551"
+      },
+      "operation": "5fd5beb6d994495bbfcd18ba35bf3551"
+    },
+    {
+      "status": "UNKNOWN",
+      "reason": "inspection_motion_missing",
+      "effect": "payload_held",
+      "target": "carrot",
+      "method": "provenance",
+      "source_operation_ids": [
+        "6526cbe965b941cf846e80c4415574ea",
+        "bbeda3aeafe24b53898cd50aad6c95b2"
+      ],
+      "grasp_attempt": {
+        "candidate": "6d38d18574864b44ab29ce89cb94f41b-418",
+        "plan_operation": "41d76784ae8c424e9639cd5377fea9bc",
+        "close_operation": "bbeda3aeafe24b53898cd50aad6c95b2",
+        "motion_operation": "cc0e428a21014854937b7e55aea0c4f1",
+        "observed_contact": {
+          "simulated": true,
+          "frame_id": "base",
+          "position_m": [
+            0.29160188654578867,
+            -0.019536046315524296,
+            0.018110886596552106
+          ],
+          "target_reached": true,
+          "command_completed": true,
+          "command_may_have_been_sent": true,
+          "target_position_m": [
+            0.29162461936211115,
+            -0.018824601990171535,
+            0.017667573146470876
+          ],
+          "orientation_xyzw": [
+            -0.26649487987652914,
+            0.9349217017330886,
+            0.19955689964999174,
+            0.12279631277112217
+          ],
+          "translation_error_m": 0.0008385681987993103,
+          "rotation_error_rad": 0.0023242517618779234,
+          "steps_used": 9,
+          "elapsed_s": 2.5333787029376253,
+          "termination_reason": "reached"
+        },
+        "gripper_receipt": {
+          "backend": "ladder",
+          "simulated": true,
+          "opening": 0.48928314447402954,
+          "acquired_at": 1797042223.5259776,
+          "command_completed": true,
+          "target_opening": 0.0,
+          "stable": true,
+          "steps_used": 6,
+          "target_reached": false
+        },
+        "before": "45022155f2624a92bb06324f752322f0",
+        "object_id": "107fadfc236f439080507d00dacbf507",
+        "point_cloud_ref": "45022155f2624a92bb06324f752322f0/instance-2b7dc4cb51dc4b3f8a6e39d277040bde/points.npy",
+        "proposals_ref": "45022155f2624a92bb06324f752322f0/grasp-6d38d18574864b44ab29ce89cb94f41b/proposals.npz",
+        "features": [
+          0.07767329882617655,
+          0.525641844129368,
+          0.5486181211958027,
+          0.4912028910565277
+        ],
+        "sample_index": 418,
+        "after": [
+          "d3af127645ca490b802b7e4ce4287e8d"
+        ],
+        "verification_operation": "b490ecbc5a224c1f8a8e96944477f38b"
+      },
+      "operation": "b490ecbc5a224c1f8a8e96944477f38b"
+    },
+    {
+      "status": "UNKNOWN",
+      "reason": "The carrot is absent from its original tabletop position in the second image, but the gripper and carrot are largely cropped out at the top edge, so it is not possible to confirm that the carrot is visibly supported by the gripper.",
+      "effect": "payload_held",
+      "target": "carrot",
+      "method": "vlm",
+      "source_operation_ids": [
+        "1f8729b162c7464585c27729db310217",
+        "d6992d36f0744135b010b8da19c4c7f7",
+        "bbeda3aeafe24b53898cd50aad6c95b2",
+        "aeb2f5789f9f46beb82e9cdd849fa2f7",
+        "cc0e428a21014854937b7e55aea0c4f1",
+        "4b2335ec50b741b482bef5ffdcd46055",
+        "df34038980ed4c37baad1d0d1cd66199",
+        "3b624b50d833495e8f014588a715ef8d"
+      ],
+      "grasp_attempt": {
+        "candidate": "6d38d18574864b44ab29ce89cb94f41b-418",
+        "plan_operation": "41d76784ae8c424e9639cd5377fea9bc",
+        "close_operation": "bbeda3aeafe24b53898cd50aad6c95b2",
+        "motion_operation": "cc0e428a21014854937b7e55aea0c4f1",
+        "observed_contact": {
+          "simulated": true,
+          "frame_id": "base",
+          "position_m": [
+            0.29160188654578867,
+            -0.019536046315524296,
+            0.018110886596552106
+          ],
+          "target_reached": true,
+          "command_completed": true,
+          "command_may_have_been_sent": true,
+          "target_position_m": [
+            0.29162461936211115,
+            -0.018824601990171535,
+            0.017667573146470876
+          ],
+          "orientation_xyzw": [
+            -0.26649487987652914,
+            0.9349217017330886,
+            0.19955689964999174,
+            0.12279631277112217
+          ],
+          "translation_error_m": 0.0008385681987993103,
+          "rotation_error_rad": 0.0023242517618779234,
+          "steps_used": 9,
+          "elapsed_s": 2.5333787029376253,
+          "termination_reason": "reached"
+        },
+        "gripper_receipt": {
+          "backend": "ladder",
+          "simulated": true,
+          "opening": 0.48928314447402954,
+          "acquired_at": 1797042223.5259776,
+          "command_completed": true,
+          "target_opening": 0.0,
+          "stable": true,
+          "steps_used": 6,
+          "target_reached": false
+        },
+        "before": "45022155f2624a92bb06324f752322f0",
+        "object_id": "107fadfc236f439080507d00dacbf507",
+        "point_cloud_ref": "45022155f2624a92bb06324f752322f0/instance-2b7dc4cb51dc4b3f8a6e39d277040bde/points.npy",
+        "proposals_ref": "45022155f2624a92bb06324f752322f0/grasp-6d38d18574864b44ab29ce89cb94f41b/proposals.npz",
+        "features": [
+          0.07767329882617655,
+          0.525641844129368,
+          0.5486181211958027,
+          0.4912028910565277
+        ],
+        "sample_index": 418,
+        "after": [
+          "1b9aa08fe19e418192d02a76bd8fd5f4",
+          "45022155f2624a92bb06324f752322f0",
+          "45022155f2624a92bb06324f752322f0"
+        ],
+        "verification_operation": "68ec413743594037ae599da27d9c1be2"
+      },
+      "operation": "68ec413743594037ae599da27d9c1be2"
+    },
+    {
+      "status": "UNKNOWN",
+      "reason": "stale_observation",
+      "effect": "payload_held",
+      "target": "carrot",
+      "method": "provenance",
+      "source_operation_ids": [
+        "6526cbe965b941cf846e80c4415574ea"
+      ],
+      "grasp_attempt": {
+        "candidate": "6d38d18574864b44ab29ce89cb94f41b-418",
+        "plan_operation": "41d76784ae8c424e9639cd5377fea9bc",
+        "close_operation": "bbeda3aeafe24b53898cd50aad6c95b2",
+        "motion_operation": "cc0e428a21014854937b7e55aea0c4f1",
+        "observed_contact": {
+          "simulated": true,
+          "frame_id": "base",
+          "position_m": [
+            0.29160188654578867,
+            -0.019536046315524296,
+            0.018110886596552106
+          ],
+          "target_reached": true,
+          "command_completed": true,
+          "command_may_have_been_sent": true,
+          "target_position_m": [
+            0.29162461936211115,
+            -0.018824601990171535,
+            0.017667573146470876
+          ],
+          "orientation_xyzw": [
+            -0.26649487987652914,
+            0.9349217017330886,
+            0.19955689964999174,
+            0.12279631277112217
+          ],
+          "translation_error_m": 0.0008385681987993103,
+          "rotation_error_rad": 0.0023242517618779234,
+          "steps_used": 9,
+          "elapsed_s": 2.5333787029376253,
+          "termination_reason": "reached"
+        },
+        "gripper_receipt": {
+          "backend": "ladder",
+          "simulated": true,
+          "opening": 0.48928314447402954,
+          "acquired_at": 1797042223.5259776,
+          "command_completed": true,
+          "target_opening": 0.0,
+          "stable": true,
+          "steps_used": 6,
+          "target_reached": false
+        },
+        "before": "45022155f2624a92bb06324f752322f0",
+        "object_id": "107fadfc236f439080507d00dacbf507",
+        "point_cloud_ref": "45022155f2624a92bb06324f752322f0/instance-2b7dc4cb51dc4b3f8a6e39d277040bde/points.npy",
+        "proposals_ref": "45022155f2624a92bb06324f752322f0/grasp-6d38d18574864b44ab29ce89cb94f41b/proposals.npz",
+        "features": [
+          0.07767329882617655,
+          0.525641844129368,
+          0.5486181211958027,
+          0.4912028910565277
+        ],
+        "sample_index": 418,
+        "after": [
+          "d3af127645ca490b802b7e4ce4287e8d"
+        ],
+        "verification_operation": "db43197c8b244a509a2686e1f8ad7d0c"
+      },
+      "operation": "db43197c8b244a509a2686e1f8ad7d0c"
+    },
+    {
+      "status": "UNKNOWN",
+      "reason": "The carrot is no longer on the table in the second image, but the gripper is cropped at the top and the carrot/grip is not clearly visible, so retention by the gripper cannot be confirmed.",
+      "effect": "payload_held",
+      "target": "carrot",
+      "method": "vlm",
+      "source_operation_ids": [
+        "0a9090cf9e6d4a2f9810082d20650668",
+        "d6992d36f0744135b010b8da19c4c7f7",
+        "bbeda3aeafe24b53898cd50aad6c95b2",
+        "aeb2f5789f9f46beb82e9cdd849fa2f7",
+        "cc0e428a21014854937b7e55aea0c4f1",
+        "4b2335ec50b741b482bef5ffdcd46055",
+        "624acd03e4554de48ea7703b27a24849",
+        "3ff0b7405ec94c44892d60161128358d"
+      ],
+      "grasp_attempt": {
+        "candidate": "6d38d18574864b44ab29ce89cb94f41b-418",
+        "plan_operation": "41d76784ae8c424e9639cd5377fea9bc",
+        "close_operation": "bbeda3aeafe24b53898cd50aad6c95b2",
+        "motion_operation": "cc0e428a21014854937b7e55aea0c4f1",
+        "observed_contact": {
+          "simulated": true,
+          "frame_id": "base",
+          "position_m": [
+            0.29160188654578867,
+            -0.019536046315524296,
+            0.018110886596552106
+          ],
+          "target_reached": true,
+          "command_completed": true,
+          "command_may_have_been_sent": true,
+          "target_position_m": [
+            0.29162461936211115,
+            -0.018824601990171535,
+            0.017667573146470876
+          ],
+          "orientation_xyzw": [
+            -0.26649487987652914,
+            0.9349217017330886,
+            0.19955689964999174,
+            0.12279631277112217
+          ],
+          "translation_error_m": 0.0008385681987993103,
+          "rotation_error_rad": 0.0023242517618779234,
+          "steps_used": 9,
+          "elapsed_s": 2.5333787029376253,
+          "termination_reason": "reached"
+        },
+        "gripper_receipt": {
+          "backend": "ladder",
+          "simulated": true,
+          "opening": 0.48928314447402954,
+          "acquired_at": 1797042223.5259776,
+          "command_completed": true,
+          "target_opening": 0.0,
+          "stable": true,
+          "steps_used": 6,
+          "target_reached": false
+        },
+        "before": "45022155f2624a92bb06324f752322f0",
+        "object_id": "107fadfc236f439080507d00dacbf507",
+        "point_cloud_ref": "45022155f2624a92bb06324f752322f0/instance-2b7dc4cb51dc4b3f8a6e39d277040bde/points.npy",
+        "proposals_ref": "45022155f2624a92bb06324f752322f0/grasp-6d38d18574864b44ab29ce89cb94f41b/proposals.npz",
+        "features": [
+          0.07767329882617655,
+          0.525641844129368,
+          0.5486181211958027,
+          0.4912028910565277
+        ],
+        "sample_index": 418,
+        "after": [
+          "da68fb0dbb5549e9acbcabee4eba25c7",
+          "45022155f2624a92bb06324f752322f0",
+          "45022155f2624a92bb06324f752322f0"
+        ],
+        "verification_operation": "85a239f8b0e142bdb16cd39a3b50ac11"
+      },
+      "operation": "85a239f8b0e142bdb16cd39a3b50ac11"
+    },
+    {
+      "status": "UNKNOWN",
+      "reason": "The carrot is on the table in the first image and absent from the tabletop in the second, but only a cropped carrot fragment appears at the top edge and no gripper is visibly supporting it; retention by the gripper cannot be confirmed.",
+      "effect": "payload_held",
+      "target": "carrot",
+      "method": "vlm",
+      "source_operation_ids": [
+        "757c3e0f499444588151b8a477d33782",
+        "d6992d36f0744135b010b8da19c4c7f7",
+        "bbeda3aeafe24b53898cd50aad6c95b2",
+        "aeb2f5789f9f46beb82e9cdd849fa2f7",
+        "d017a3db934347eeb1db29e860f27283"
+      ],
+      "grasp_attempt": {
+        "candidate": "6d38d18574864b44ab29ce89cb94f41b-418",
+        "plan_operation": "41d76784ae8c424e9639cd5377fea9bc",
+        "close_operation": "bbeda3aeafe24b53898cd50aad6c95b2",
+        "motion_operation": "cc0e428a21014854937b7e55aea0c4f1",
+        "observed_contact": {
+          "simulated": true,
+          "frame_id": "base",
+          "position_m": [
+            0.29160188654578867,
+            -0.019536046315524296,
+            0.018110886596552106
+          ],
+          "target_reached": true,
+          "command_completed": true,
+          "command_may_have_been_sent": true,
+          "target_position_m": [
+            0.29162461936211115,
+            -0.018824601990171535,
+            0.017667573146470876
+          ],
+          "orientation_xyzw": [
+            -0.26649487987652914,
+            0.9349217017330886,
+            0.19955689964999174,
+            0.12279631277112217
+          ],
+          "translation_error_m": 0.0008385681987993103,
+          "rotation_error_rad": 0.0023242517618779234,
+          "steps_used": 9,
+          "elapsed_s": 2.5333787029376253,
+          "termination_reason": "reached"
+        },
+        "gripper_receipt": {
+          "backend": "ladder",
+          "simulated": true,
+          "opening": 0.48928314447402954,
+          "acquired_at": 1797042223.5259776,
+          "command_completed": true,
+          "target_opening": 0.0,
+          "stable": true,
+          "steps_used": 6,
+          "target_reached": false
+        },
+        "before": "45022155f2624a92bb06324f752322f0",
+        "object_id": "107fadfc236f439080507d00dacbf507",
+        "point_cloud_ref": "45022155f2624a92bb06324f752322f0/instance-2b7dc4cb51dc4b3f8a6e39d277040bde/points.npy",
+        "proposals_ref": "45022155f2624a92bb06324f752322f0/grasp-6d38d18574864b44ab29ce89cb94f41b/proposals.npz",
+        "features": [
+          0.07767329882617655,
+          0.525641844129368,
+          0.5486181211958027,
+          0.4912028910565277
+        ],
+        "sample_index": 418,
+        "after": [
+          "25ac939ff5594fbca80ec40d4c5721c2",
+          "45022155f2624a92bb06324f752322f0"
+        ],
+        "verification_operation": "5948da02c50f45b7b8b9bec165c73152"
+      },
+      "operation": "5948da02c50f45b7b8b9bec165c73152"
+    },
+    {
+      "status": "FAIL",
+      "reason": "target_remains_at_source_after_inspection",
+      "effect": "payload_held",
+      "target": "spoon",
+      "method": "geometry",
+      "source_operation_ids": [
+        "4fb67725d1a04a048c0ae2ebbe737cb7",
+        "4b1cb30db7bb4b5e97009f16fca8fbf7",
+        "89a0a728b7f6409f85cdffe93020a789",
+        "2ea17129a7614ff99438c4cebf9dfde5",
+        "7c26bebeeef342dd8ba6983e49b0f0ec",
+        "12683c7378104c12bf8daf85e43922a7",
+        "1247bc0c35c5476ebb76145c0c7e10fe"
+      ],
+      "grasp_attempt": null,
+      "operation": "5cd5db5f6064468c9687df623a3abd7d"
+    },
+    {
+      "status": "FAIL",
+      "reason": "In the second image the carrot is still on the yellow plate with the gripper overlapping it, not visibly displaced clear of its support or clearly held aloft.",
+      "effect": "payload_held",
+      "target": "carrot",
+      "method": "vlm",
+      "source_operation_ids": [
+        "718af9f0f58d42d5a305ffff83565f8b",
+        "4b1cb30db7bb4b5e97009f16fca8fbf7",
+        "89a0a728b7f6409f85cdffe93020a789",
+        "2ea17129a7614ff99438c4cebf9dfde5",
+        "0d7984a5c5824e51a8a398dacaa4c870",
+        "7c26bebeeef342dd8ba6983e49b0f0ec",
+        "258f4687d90f4ef8ba7bce26ac956ff0",
+        "d14b8217f1ed4f17ac7b94e98fcec086",
+        "36f5c596796d4696b6d9c799f378e241"
+      ],
+      "grasp_attempt": null,
+      "operation": "f80d7b98311d466f8df9686d6c960c56"
+    },
+    {
+      "status": "PASS",
+      "reason": "The same orange carrot is resting on the same yellow plate in the final frame, and the gripper is open and no longer holding it.",
+      "effect": "supported_by",
+      "target": "carrot",
+      "method": "vlm",
+      "source_operation_ids": [
+        "bca180e4b8a34ed0aa5eb9ff1cf37498",
+        "3384fb1375d84cb0893e634e75a516dd",
+        "c2e9febe7cc3477c8cb8c709508e829b",
+        "4b2335ec50b741b482bef5ffdcd46055",
+        "d6992d36f0744135b010b8da19c4c7f7",
+        "07c1b3195c77462fa5358ed648a93028",
+        "a3e2c7bca7aa4adeb683846288290ce7"
+      ],
+      "grasp_attempt": null,
+      "operation": "21279c069c634461a761742f36d0599e"
+    },
+    {
+      "status": "PASS",
+      "reason": "The orange carrot is visibly resting on the yellow plate in the final frame, with no gripper holding it; the release receipt confirms the gripper opened.",
+      "effect": "supported_by",
+      "target": "carrot",
+      "method": "vlm",
+      "source_operation_ids": [
+        "bca180e4b8a34ed0aa5eb9ff1cf37498",
+        "e6f36c7cd604409aa794dd7832fce13f",
+        "c2e9febe7cc3477c8cb8c709508e829b",
+        "258f4687d90f4ef8ba7bce26ac956ff0",
+        "0d7984a5c5824e51a8a398dacaa4c870",
+        "07c1b3195c77462fa5358ed648a93028",
+        "d0a924c88f0741f39edc215ec32797f2"
+      ],
+      "grasp_attempt": null,
+      "operation": "15130cb55ac8442680a140abbe055575"
+    },
+    {
+      "status": "UNKNOWN",
+      "reason": "missing_current_instance_pair",
+      "effect": "supported_by",
+      "target": "carrot",
+      "method": "geometry",
+      "source_operation_ids": [
+        "260bad74f6af4be7bb29a4c360184ead"
+      ],
+      "grasp_attempt": null,
+      "operation": "f3269320793144ffad766fb7de362112"
+    },
+    {
+      "status": "UNKNOWN",
+      "reason": "missing_current_instance_pair",
+      "effect": "supported_by",
+      "target": "spoon",
+      "method": "geometry",
+      "source_operation_ids": [
+        "260bad74f6af4be7bb29a4c360184ead"
+      ],
+      "grasp_attempt": null,
+      "operation": "9caf6e52576e41bbbbd3119ccb3658ca"
+    }
+  ],
+  "plan_estimates": [
+    {
+      "operation": "d41221b6ee624616ace250d982070026",
+      "source": "87b5d8cd92e04130a202c16b4fd0c274",
+      "feedback": null,
+      "status": "PASS",
+      "reason": "qualified_candidates",
+      "budget": {
+        "remaining": 200,
+        "estimated": 60,
+        "later_goals": 1,
+        "later_estimate": 60,
+        "headroom": 80,
+        "basis": "current_feasible_plan"
+      }
+    },
+    {
+      "operation": "41d76784ae8c424e9639cd5377fea9bc",
+      "source": "2b7dc4cb51dc4b3f8a6e39d277040bde",
+      "feedback": null,
+      "status": "PASS",
+      "reason": "qualified_candidates",
+      "budget": {
+        "remaining": 200,
+        "estimated": 76,
+        "later_goals": 1,
+        "later_estimate": 76,
+        "headroom": 48,
+        "basis": "current_feasible_plan"
+      }
+    },
+    {
+      "operation": "82f2ee17566440768e824696c96290e1",
+      "source": "37c080ede77c42708f32565e8479b3b2",
+      "feedback": null,
+      "status": "PASS",
+      "reason": "qualified_candidates",
+      "budget": {
+        "remaining": 81,
+        "estimated": 69,
+        "later_goals": 0,
+        "later_estimate": 0,
+        "headroom": 12,
+        "basis": "current_feasible_plan"
+      }
+    },
+    {
+      "operation": "ee26f66439414c39ad0d4a4ee976b0e8",
+      "source": "37c080ede77c42708f32565e8479b3b2",
+      "feedback": null,
+      "status": "PASS",
+      "reason": null,
+      "budget": {
+        "remaining": 81,
+        "estimated": 78,
+        "later_goals": 0,
+        "later_estimate": 0,
+        "headroom": 3,
+        "basis": "current_feasible_plan"
+      }
+    },
+    {
+      "operation": "6a803b93ff7d4a18ae545004f7bb9071",
+      "source": "0e6962da938d4d00ae243912cc1f4353",
+      "feedback": null,
+      "status": "UNKNOWN",
+      "reason": "insufficient_remaining_steps",
+      "budget": {
+        "remaining": 25,
+        "least_feasible_estimate": 68
+      }
+    },
+    {
+      "operation": "4582beeb39c04232b3cbd05e59b5e182",
+      "source": "0e6962da938d4d00ae243912cc1f4353",
+      "feedback": null,
+      "status": "UNKNOWN",
+      "reason": "insufficient_remaining_steps",
+      "budget": {
+        "remaining": 25,
+        "least_feasible_estimate": 68
+      }
+    },
+    {
+      "operation": "6777bc5ae9794333ac0c3a23b3b70f17",
+      "source": "0e6962da938d4d00ae243912cc1f4353",
+      "feedback": null,
+      "status": "UNKNOWN",
+      "reason": "insufficient_remaining_steps",
+      "budget": {
+        "remaining": 25,
+        "least_feasible_estimate": 77
+      }
+    }
+  ],
+  "spent": {
+    "attempts": 0,
+    "model_calls": 68,
+    "recoveries": 5,
+    "revisions": 15,
+    "tokens": 934843
+  },
+  "budget": {
+    "attempts": null,
+    "model_calls": null,
+    "recoveries": null,
+    "revisions": null,
+    "seconds": 1800,
+    "tokens": 1000000
+  },
+  "capabilities": {
+    "llm.chat": 68,
+    "robot.status": 3,
+    "robot.snapshot": 15,
+    "perception.compare_instance": 8,
+    "evidence.bind_targets": 1,
+    "perception.locate": 15,
+    "grasp.plan": 7,
+    "operation.read": 3,
+    "robot.move_tip": 13,
+    "robot.set_gripper": 4,
+    "evidence.verify": 13,
+    "robot.arm_pose": 1,
+    "placement.plan": 2,
+    "capability.describe": 14,
+    "capability.search": 17,
+    "geometry.spatial_relation": 2,
+    "evidence.terminal_frame": 1
+  }
+}

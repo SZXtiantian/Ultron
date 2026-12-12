@@ -1,0 +1,122 @@
+[
+  {
+    "name": "blue towel",
+    "frame": "1b2bc483877540ae8ea86c5b51f5b4d3",
+    "original": "e5e4b64be4294982973dac9dd06e82ec",
+    "current": "e5e4b64be4294982973dac9dd06e82ec",
+    "source": null
+  },
+  {
+    "name": "carrot",
+    "frame": "1b2bc483877540ae8ea86c5b51f5b4d3",
+    "original": "45813abfab4d422ba3f9efbad3f1dfe2",
+    "current": "45813abfab4d422ba3f9efbad3f1dfe2",
+    "source": null
+  },
+  {
+    "name": "spoon",
+    "frame": "8c4a51e100794cdfa7a46df7e6684f36",
+    "original": "4a8a5267c2f44ae39b5d965c9131df35",
+    "current": "4a8a5267c2f44ae39b5d965c9131df35",
+    "source": null
+  },
+  {
+    "name": "orange carrot",
+    "frame": "a8d0a7bafbdb4583aaf37aae43783e47",
+    "original": "4f972abff93b4f49adc13aadd3580d3a",
+    "current": "45813abfab4d422ba3f9efbad3f1dfe2",
+    "source": "cb65a98e616c4a9eb6fa39d417a167cd"
+  },
+  {
+    "operation": "b5440836c736485b8c3a3ee810dd6269",
+    "prior": "physical_state_changed_after_feedback",
+    "feedback": {
+      "status": "PASS",
+      "reason": "confirmed_failed_contact",
+      "rejected": [
+        {
+          "object_id": "45813abfab4d422ba3f9efbad3f1dfe2",
+          "axis_fraction": -0.025607160395231043,
+          "yaw_rad": null,
+          "model_pose": [
+            [
+              -0.19242548942565918,
+              0.9807245135307312,
+              -0.033939480781555176,
+              0.33293572068214417
+            ],
+            [
+              0.81123286485672,
+              0.17843997478485107,
+              0.5568307638168335,
+              -0.019847378134727478
+            ],
+            [
+              0.5521537065505981,
+              0.07961562275886536,
+              -0.8299323320388794,
+              0.11151881515979767
+            ],
+            [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ]
+          ],
+          "candidate_id": "aabc97ead02248978cd86521e03aee74-385",
+          "features": [
+            0.04598303071368492,
+            0.6060509692300955,
+            0.1937149639294206,
+            0.5061175147991879
+          ],
+          "observed_center_m": [
+            0.33275922298420424,
+            0.038085303308326726,
+            0.016107260493039052
+          ],
+          "observed_extent_m": [
+            0.10429439943377447,
+            0.024101603482740895,
+            0.03058651686034955
+          ],
+          "axis_yaw_rad": -0.001589824551372132,
+          "width_m": 0.02892718426203922,
+          "position_m": [
+            0.330093764125196,
+            0.04137367015579971,
+            0.020712777589298577
+          ],
+          "reason": "confirmed_empty_or_lost",
+          "operation_id": "128784dc154147ae91cf4bfd93fdd0ad"
+        }
+      ],
+      "failure_class": "The orange carrot remains on the table in the second image and is not visibly held or displaced by the gripper; the gripper appears to be holding a different white/green object.",
+      "prior_trajectory_valid": false,
+      "gripper_state": "observed_open",
+      "feedback_operation": "128784dc154147ae91cf4bfd93fdd0ad"
+    }
+  },
+  {
+    "name": "blue towel",
+    "frame": "a8d0a7bafbdb4583aaf37aae43783e47",
+    "original": "e5e4b64be4294982973dac9dd06e82ec",
+    "current": "e5e4b64be4294982973dac9dd06e82ec",
+    "source": "5109badda6344db2a0e0e45fa6bb780e"
+  },
+  {
+    "name": "spoon",
+    "frame": "e3d24d6034f64df3acb871c853401b7d",
+    "original": "d16b0a1b94744cc78cdff408b30f29ea",
+    "current": "d16b0a1b94744cc78cdff408b30f29ea",
+    "source": null
+  },
+  {
+    "name": "blue towel",
+    "frame": "e3d24d6034f64df3acb871c853401b7d",
+    "original": "e5e4b64be4294982973dac9dd06e82ec",
+    "current": "e5e4b64be4294982973dac9dd06e82ec",
+    "source": "8ca892819bdb4ffe9429ea142f14693d"
+  }
+]

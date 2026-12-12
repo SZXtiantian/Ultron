@@ -1,0 +1,389 @@
+{
+  "version": "rec12",
+  "task": "all2_towel",
+  "layout": 12,
+  "acb": "failed",
+  "error": "budget",
+  "official": {
+    "success": "0/1",
+    "goal_progress": "1/2",
+    "goal_progress_best": "1/2"
+  },
+  "official_steps": 200,
+  "last_acknowledged_step": 127,
+  "close_commands": 2,
+  "agent_wall_s": 814.8466701220023,
+  "episode_wall_s": 850.1741281440482,
+  "metrics": {
+    "model_calls": 73,
+    "model_queue_s": 0.35811710357666016,
+    "model_service_s": 690.3028590679169,
+    "device_service_s": 37.042076110839844,
+    "confirmed_local_adaptations": 0,
+    "replans": 19,
+    "failure_replans": 10,
+    "completed_reused": 18,
+    "ready_inputs_reused": 0,
+    "acb_elapsed_s": 814.0815961360931,
+    "graph_revisions": 20,
+    "cpu_perception_calls": 5,
+    "cpu_perception_s": 16.32847499847412,
+    "evidence_vlm_calls": 2,
+    "evidence_vlm_s": 23.55766010284424,
+    "model_calls_with_images": 48,
+    "verification_outcomes": {
+      "PASS": 1,
+      "UNKNOWN": 1,
+      "FAIL": 1
+    },
+    "evidence_refreshes": 0
+  },
+  "cost_comparison": [
+    {
+      "before": 0,
+      "predicted": 5,
+      "actual": 7,
+      "error": -2
+    },
+    {
+      "before": 7,
+      "predicted": 14,
+      "actual": 12,
+      "error": 2
+    },
+    {
+      "before": 25,
+      "predicted": 7,
+      "actual": 7,
+      "error": 0
+    },
+    {
+      "before": 32,
+      "predicted": 11,
+      "actual": 12,
+      "error": -1
+    },
+    {
+      "before": 44,
+      "predicted": 6,
+      "actual": 5,
+      "error": 1
+    },
+    {
+      "before": 61,
+      "predicted": 30,
+      "actual": 29,
+      "error": 1
+    },
+    {
+      "before": 90,
+      "predicted": 8,
+      "actual": 8,
+      "error": 0
+    },
+    {
+      "before": 106,
+      "predicted": 8,
+      "actual": 8,
+      "error": 0
+    },
+    {
+      "before": 121,
+      "predicted": 6,
+      "actual": 6,
+      "error": 0
+    }
+  ],
+  "verified_effects": [
+    {
+      "status": "PASS",
+      "reason": "source_vacated_and_instance_moved_with_tip",
+      "effect": "payload_held",
+      "target": "carrot",
+      "method": "geometry",
+      "source_operation_ids": [
+        "2b87591e88224965b7c2fed6266b72c9",
+        "3f21a3354b4f4b34bef6cbbea186dca6",
+        "5ac2fb799d614da99892aca91cc9c84e",
+        "43ec26c6e3754074bc452b914105926f",
+        "281cbdb911fe4b46b76154f35af73f1b",
+        "fb8cb9e1fa8f4568bbe342566f4ad161",
+        "89b0d85bd7ba476f9b8ca77278b6a903"
+      ],
+      "grasp_attempt": null,
+      "operation": "4056adfb58444bae85906f3a1c50b19c"
+    },
+    {
+      "status": "UNKNOWN",
+      "reason": "missing_current_instance_pair",
+      "effect": "supported_by",
+      "target": "carrot",
+      "method": "geometry",
+      "source_operation_ids": [
+        "f6dacaf026064047a983bb5af84ca12f"
+      ],
+      "grasp_attempt": null,
+      "operation": "672ba74cbffd4e178ee5c426c62567a5"
+    },
+    {
+      "status": "FAIL",
+      "reason": "target_remains_at_source_after_inspection",
+      "effect": "payload_held",
+      "target": "spoon",
+      "method": "geometry",
+      "source_operation_ids": [
+        "6b596bccd6c849f1911b6b433617e815",
+        "c72079e079a242438e46eecb57cdcdb6",
+        "eb7e04ef6ce44d7b99547a9661e409d7",
+        "b3842d9bfef744e59d51c7634091a395",
+        "0df97886f9f74ba582b70f4f0f48e648",
+        "24c0781fec0d4b1e9692e5819d7c397a",
+        "1b655b06da5c4709a571d4d99b203fba"
+      ],
+      "grasp_attempt": {
+        "candidate": "65c86077d3ca4e2d827a1b1c938127ac-146",
+        "recovery_costs": {
+          "estimated_remaining": 86,
+          "from_stage": "inspection",
+          "alternatives": [
+            {
+              "source_rank": 1,
+              "steps_to_recheck": 37,
+              "steps_to_completion": 73
+            },
+            {
+              "source_rank": 2,
+              "steps_to_recheck": 38,
+              "steps_to_completion": 74
+            }
+          ],
+          "unallocated_steps": 13,
+          "requires_current_observation": true
+        },
+        "plan_operation": "fda85484889d49d79a7e468877a9cadf",
+        "close_operation": "eb7e04ef6ce44d7b99547a9661e409d7",
+        "motion_operation": "0df97886f9f74ba582b70f4f0f48e648",
+        "observed_contact": {
+          "simulated": true,
+          "frame_id": "base",
+          "position_m": [
+            0.3777668958954044,
+            0.10234161144250205,
+            0.01472048632532294
+          ],
+          "target_reached": true,
+          "command_completed": true,
+          "command_may_have_been_sent": true,
+          "target_position_m": [
+            0.37736177161756146,
+            0.10272688334560351,
+            0.013891536771071392
+          ],
+          "orientation_xyzw": [
+            -0.12906193513830388,
+            0.983682188420686,
+            0.08275153128418113,
+            -0.09415175597071802
+          ],
+          "translation_error_m": 0.0009998587316771472,
+          "rotation_error_rad": 0.0020737832100716034,
+          "steps_used": 8,
+          "elapsed_s": 2.2303980690194294,
+          "termination_reason": "reached"
+        },
+        "gripper_receipt": {
+          "backend": "ladder",
+          "simulated": true,
+          "opening": 0.2926918566226959,
+          "acquired_at": 1797045002.0523536,
+          "command_completed": true,
+          "target_opening": 0.0,
+          "stable": true,
+          "steps_used": 8,
+          "target_reached": false
+        },
+        "before": "008146fe32404890a869f9919f44c83a",
+        "object_id": "802fba50409c4cb4aae9b33913d52e5b",
+        "point_cloud_ref": "008146fe32404890a869f9919f44c83a/instance-9d9767557c49402b8744a2e4b5592ed1/points.npy",
+        "proposals_ref": "008146fe32404890a869f9919f44c83a/grasp-65c86077d3ca4e2d827a1b1c938127ac/proposals.npz",
+        "features": [
+          0.060750104342087725,
+          0.5718196366467612,
+          0.18513558563800644,
+          0.3319799917969351
+        ],
+        "sample_index": 146,
+        "after": [
+          "1af217a18a694699b443b4357679870d",
+          "008146fe32404890a869f9919f44c83a",
+          "008146fe32404890a869f9919f44c83a"
+        ],
+        "verification_operation": "ab6fba52ed0f4b21911968d3f22cabb3"
+      },
+      "operation": "ab6fba52ed0f4b21911968d3f22cabb3"
+    }
+  ],
+  "plan_estimates": [
+    {
+      "operation": "6ee2f543f0b2494abb49c02750cad7fc",
+      "source": "cb5e2e7de23b4399b962544c8c157f26",
+      "feedback": null,
+      "status": "UNKNOWN",
+      "reason": "no_feasible_observed_transfer",
+      "budget": {
+        "remaining": 200,
+        "least_feasible_estimate": null
+      }
+    },
+    {
+      "operation": "c98a39557a6c48e9ad00bed0d0a44fe1",
+      "source": "cb5e2e7de23b4399b962544c8c157f26",
+      "feedback": null,
+      "status": "UNKNOWN",
+      "reason": "no_feasible_observed_transfer",
+      "budget": {
+        "remaining": 200,
+        "least_feasible_estimate": null
+      }
+    },
+    {
+      "operation": "305f5bd5ecdb4d84b08f4c821caa24c6",
+      "source": "291c97d776504762a30adcfd6c85c67e",
+      "feedback": null,
+      "status": "PASS",
+      "reason": null,
+      "budget": {
+        "remaining": 200,
+        "estimated": 56,
+        "later_goals": 1,
+        "later_estimate": 56,
+        "headroom": 88,
+        "basis": "current_feasible_plan"
+      }
+    },
+    {
+      "operation": "fe31d62df97845148d8dbc4ac5c99c6d",
+      "source": "f2d3fe2a9d2f49bd93564696b604c021",
+      "feedback": null,
+      "status": "PASS",
+      "reason": null,
+      "budget": {
+        "remaining": 145,
+        "estimated": 77,
+        "later_goals": 0,
+        "later_estimate": 0,
+        "headroom": 68,
+        "basis": "current_feasible_plan"
+      }
+    },
+    {
+      "operation": "ada41d3b8c2c4cb3ba32d75549a2572d",
+      "source": "f2d3fe2a9d2f49bd93564696b604c021",
+      "feedback": null,
+      "status": "PASS",
+      "reason": "qualified_candidates",
+      "budget": {
+        "remaining": 145,
+        "estimated": 92,
+        "later_goals": 0,
+        "later_estimate": 0,
+        "headroom": 53,
+        "basis": "current_feasible_plan"
+      }
+    },
+    {
+      "operation": "61869dcee2c247e581ab87c8fc38c00a",
+      "source": "e75ea884ff7a4ce8abf6f04dd1a1ee1a",
+      "feedback": null,
+      "status": "PASS",
+      "reason": "qualified_candidates",
+      "budget": {
+        "remaining": 145,
+        "estimated": 73,
+        "later_goals": 0,
+        "later_estimate": 0,
+        "headroom": 72,
+        "basis": "current_feasible_plan"
+      }
+    },
+    {
+      "operation": "132e6dfcb62c4921a5f04ffebcac8cdb",
+      "source": "125351de7e2046308564d6542b0cbe8f",
+      "feedback": null,
+      "status": "PASS",
+      "reason": "qualified_candidates",
+      "budget": {
+        "remaining": 145,
+        "estimated": 71,
+        "later_goals": 0,
+        "later_estimate": 0,
+        "headroom": 74,
+        "basis": "current_feasible_plan"
+      }
+    },
+    {
+      "operation": "ee58bc1f7298424aac52b6b50d75c9ff",
+      "source": "513f1fbe812b4c679b10442c3bd7666e",
+      "feedback": null,
+      "status": "PASS",
+      "reason": null,
+      "budget": {
+        "remaining": 145,
+        "estimated": 77,
+        "later_goals": 0,
+        "later_estimate": 0,
+        "headroom": 68,
+        "basis": "current_feasible_plan"
+      }
+    },
+    {
+      "operation": "fda85484889d49d79a7e468877a9cadf",
+      "source": "9d9767557c49402b8744a2e4b5592ed1",
+      "feedback": null,
+      "status": "PASS",
+      "reason": "qualified_candidates",
+      "budget": {
+        "remaining": 145,
+        "estimated": 91,
+        "later_goals": 0,
+        "later_estimate": 0,
+        "headroom": 54,
+        "basis": "current_feasible_plan"
+      }
+    }
+  ],
+  "spent": {
+    "attempts": 0,
+    "model_calls": 73,
+    "recoveries": 10,
+    "revisions": 20,
+    "tokens": 989249
+  },
+  "budget": {
+    "attempts": null,
+    "model_calls": null,
+    "recoveries": null,
+    "revisions": null,
+    "seconds": 1800,
+    "tokens": 1000000
+  },
+  "capabilities": {
+    "llm.chat": 73,
+    "robot.snapshot": 15,
+    "robot.status": 4,
+    "perception.compare_instance": 5,
+    "evidence.bind_targets": 3,
+    "perception.locate": 24,
+    "grasp.plan": 9,
+    "push.plan": 1,
+    "robot.move_tip": 16,
+    "robot.set_gripper": 5,
+    "evidence.verify": 3,
+    "robot.gripper_state": 3,
+    "capability.describe": 34,
+    "operation.read": 9,
+    "capability.search": 6,
+    "robot.pixel_to_base": 5,
+    "robot.arm_pose": 1
+  }
+}

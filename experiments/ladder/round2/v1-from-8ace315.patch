@@ -1,0 +1,208 @@
+--- a/agentic/adapters/graspgenx_ladder.py
++++ b/agentic/adapters/graspgenx_ladder.py
+@@ -91,16 +91,6 @@
+         np.savez_compressed(folder/'proposals.npz',base_from_model=poses,confidence=scores)
+         key=lambda name: str((folder/name).relative_to(store))
+         old=[r for r in args.get('_rejected',[]) if r.get('object_id')==info['object_id']]
+-        # Map prior contact into today's base frame only for pose-consistent RGB-D reidentification.
+-        # A large or ambiguous pose change retains the failure receipt without penalizing a new contact.
+-        mapped=[]
+-        for prior in old:
+-            if prior.get('observed_center_m') is None or prior.get('axis_yaw_rad') is None:continue
+-            displacement=np.asarray(info['center_m'])-np.asarray(prior['observed_center_m'])
+-            yaw_delta=np.arctan2(np.sin(info['yaw_rad']-prior['axis_yaw_rad']),np.cos(info['yaw_rad']-prior['axis_yaw_rad']))
+-            if np.linalg.norm(displacement)>.012 or abs(yaw_delta)>.12:continue
+-            mapped.append({**prior,'position_m':(np.asarray(prior['position_m'])+displacement).tolist()})
+-        old=mapped
+         mode=args.get('_adaptation','zero')
+         selected=[]
+         rejected=Counter()
+--- a/agentic/adapters/instance_geometry.py
++++ b/agentic/adapters/instance_geometry.py
+@@ -63,23 +63,7 @@
+ 
+ def write_instance(store,info):
+     path=store/info['observation_id']/('instance-'+info['instance_id'])/'instance.json'
+-    # The LADDER sensor worker runs on Linux. Serialize publication only in this camera frame.
+-    import fcntl, os
+-    fd=os.open(path.parent.parent,os.O_RDONLY)
+-    try:
+-        fcntl.flock(fd,fcntl.LOCK_EX)
+-        for previous in path.parent.parent.glob('instance-*/instance.json'):
+-            if previous==path:continue
+-            prior=json.loads(previous.read_bytes())
+-            if prior.get('object_id')!=info['object_id']:continue
+-            mask=cv2.imread(str(store/info['mask_ref']),0)>0
+-            other=cv2.imread(str(store/prior['mask_ref']),0)>0
+-            if (mask & other).sum()<.80*(mask | other).sum():
+-                raise ValueError('ambiguous_object_track_in_current_frame')
+-        temp=path.with_suffix('.tmp')
+-        temp.write_text(json.dumps(info));temp.replace(path)
+-    finally:
+-        os.close(fd)
++    path.write_text(json.dumps(info))
+     return info
+ 
+ 
+@@ -280,7 +264,7 @@
+             return dict(status='UNKNOWN',reason='no_ik_confirmed_grasp' if model else 'missing_calibrated_joint_feedback',
+                         candidates=[],geometric_candidates=choices)
+         result.update(candidates[0])
+-        result.update(recovery_operation=params.get('_feedback_operation'),candidates=candidates,sections=obj.cross_section_m(),object_id=info.get('object_id',info['instance_id']))
++        result.update(candidates=candidates,sections=obj.cross_section_m(),object_id=info.get('object_id',info['instance_id']))
+         if params.get('destination_id'):
+             from transfer_planning import complete_plans
+             return complete_plans(store,params,info,obj,scene,model,metadata,result)
+--- a/agentic/adapters/transfer_planning.py
++++ b/agentic/adapters/transfer_planning.py
+@@ -160,11 +160,6 @@
+     paths.sort(key=lambda p:(p["dominated"],p["source_rank"]//2,p["estimated_steps"]+p["next_approach_steps"],
+                              not p["retry_fits_budget"],p["source_rank"]))
+     chosen=paths[0]
+-    for path in paths:
+-        path["effect_requirements"]={"payload_held":{"after":["contact","close","inspection"],
+-            "evidence":"current post-inspection observation and original target instance",
+-            "gates":["clearance","transit","release"]}}
+-        path["rank_cost"]=path["estimated_steps"]+path["next_approach_steps"]
+     ordered=[result["candidates"][p["source_rank"]] for p in paths]
+     for index,path in enumerate(paths):path["candidate_index"]=index
+     alternatives=[next(p for p in paths if p["source_rank"]==alt["source_rank"]) for alt in chosen["switch_options"]]
+--- a/agentic/execution/acb/context.py
++++ b/agentic/execution/acb/context.py
+@@ -5,7 +5,7 @@
+ 
+ def measure(messages, reservations=()):
+     raw=len(json.dumps(messages,ensure_ascii=False,separators=(',',':')).encode())
+-    images=sum(1 for m in messages if isinstance(m['content'],list) for p in m['content'] if isinstance(p,dict) and p.get('type')=='image_artifact')
++    images=sum(1 for m in messages if isinstance(m['content'],list) for p in m['content'] if p.get('type')=='image_artifact')
+     ratios=[r['prompt_tokens']/r['input_bytes'] for r in reservations if r.get('prompt_tokens') and r.get('input_bytes')]
+     density=max([.4,*ratios[-8:]])
+     estimate=math.ceil(raw*density)+images*1024+16*len(messages)
+@@ -17,14 +17,13 @@
+     if isinstance(value,list):
+         return [project(v) for v in value]
+     if not isinstance(value,dict):return value
+-    if isinstance(value.get('operation_plan'),dict) and isinstance(value.get('candidates'),list) and 'candidate_index' in value['operation_plan']:
++    if 'operation_plan' in value:
+         plan=value['operation_plan']
+         return {**{k:value[k] for k in ('status','reason','instance_id','object_id','observation_id','step_budget','recovery_operation') if k in value},
+-                'operation_plan':{k:v for k,v in plan.items() if k in ('approach','contact','inspection','clearance','transit','release','retreat','estimated_steps','trajectory_check','effect_requirements')},
+-                'selected_index':plan.get('candidate_index'),
++                'operation_plan_fields':list(plan),'selected_index':plan.get('candidate_index'),
+                 'candidate_count':len(value.get('candidates',[])),
+                 'alternatives':[{k:p.get(k) for k in ('candidate_index','candidate_id','estimated_steps')} for p in value.get('alternatives',[])]}
+-    if isinstance(value.get('candidates'),list) and value['candidates'] and isinstance(value['candidates'][0],dict) and 'position_m' in value['candidates'][0]:
++    if value.get('candidates') and isinstance(value['candidates'],list):
+         return {**{k:value[k] for k in ('status','reason','method','instance_id','object_id','observation_id') if k in value},
+                 'candidate_count':len(value['candidates']),'candidate_fields':list(value['candidates'][0])}
+     return {k:project(v) for k,v in value.items()}
+@@ -32,25 +31,18 @@
+ 
+ def facts(row,ops):
+     graph=row.get('execution_state') or {}
+-    identities={};effects={};plans={};failures=[];latest={};last_motion=0
++    identities={};effects={};failures=[];latest={};last_motion=0
+     for op in ops:
+         name=op['capability'];v=op.get('result') or {}
+         if not isinstance(v,dict):continue
+-        if op.get('kind')=='command':last_motion=max(last_motion,op.get('finished_at') or op.get('started_at') or 0)
++        if op.get('kind')=='command':last_motion=max(last_motion,op.get('started_at') or 0)
+         keys=('status','reason','object_id','instance_id','observation_id','artifact_id','name','effect','target',
+-              'position_m','angles_rad','orientation_xyzw','center_m','extent_m','acquired_at','step_budget','opening','target_opening','target_reached','command_completed','remaining_steps','step')
++              'position_m','orientation_xyzw','opening','target_opening','target_reached','command_completed','remaining_steps','step')
+         rec={'operation':op['id'],**{k:v[k] for k in keys if k in v}}
+         if name=='perception.locate' and v.get('status')=='PASS' and v.get('object_id'):identities[v['object_id']]=rec
+-        if name=='grasp.plan' and v.get('status')=='PASS' and v.get('operation_plan'):
+-            plan=v['operation_plan']
+-            plans[v.get('object_id',op['id'])]=dict(operation=op['id'],object_id=v.get('object_id'),
+-                    observation_id=v.get('observation_id'),destination_id=plan.get('destination_id'),
+-                    steps=plan.get('estimated_steps'),selected=plan.get('candidate_id'),
+-                    stages=[k for k in ('approach','contact','inspection','clearance','transit','release','retreat') if k in plan],
+-                    result_reference='operation.read')
+         if name=='evidence.verify':
+-            effects[(v.get('effect'),json.dumps(v.get('target'),sort_keys=True),v.get('destination_id'))]=rec
+-        if v.get('status') in ('FAIL','UNKNOWN') or op.get('state') in ('failed','unknown'):
++            effects[(v.get('effect'),v.get('target'),v.get('destination_id'))]=rec
++        if v.get('status')=='FAIL' or op.get('state') in ('failed','unknown'):
+             failures.append({'operation':op['id'],'capability':name,'error':op.get('error'),'status':v.get('status'),'reason':v.get('reason')})
+         if op.get('state')=='succeeded' and name in ('robot.status','robot.snapshot','robot.arm_pose','robot.move_tip','robot.set_gripper','robot.gripper_state'):
+             latest[name]=rec
+@@ -59,13 +51,10 @@
+     states=graph.get('states',{})
+     return dict(goal=row['current_goal'],original_goal=row['original_goal'],constraints=row['goal_constraints'],criteria=row['acceptance_criteria'],
+                 verified_progress=row.get('verified_progress',{}),policy_revision=row.get('policy_revision'),graph_revision=row['graph_revision'],
+-                state_revision=graph.get('state_revision'),nodes={s:[n for n,value in states.items() if value==s] for s in sorted(set(states.values()))},
+-                ready_dependencies={n:{'cached_input':True,'graph_revision':row['graph_revision'],'node':n}
+-                                    for n in graph.get('ready_inputs',{})},
+-                evidence_refs=row.get('evidence_refs',[]),errors=graph.get('errors',{}),
++                state_revision=graph.get('state_revision'),nodes={s:[n for n,value in states.items() if value==s] for s in set(states)},
++                ready_dependencies={n:graph.get('operation_refs',{}).get(n) for n in graph.get('ready_inputs',{})},
+                 device=latest,objects=list(identities.values()),effects=list(effects.values()),failures=failures,
+-                current_barriers=graph.get('effect_barriers',{}),plans=list(plans.values()),
+-                policy_ref={'revision':row.get('policy_revision'),'graph':row['graph_revision']})
++                current_barriers=graph.get('effect_barriers',{}))
+ 
+ 
+ def prepare(context,state,row,ops,client,force=False):
+--- a/agentic/execution/acb/planning.py
++++ b/agentic/execution/acb/planning.py
+@@ -32,13 +32,14 @@
+ If a prerequisite fails, stop that dependent path, including later attempts on another target that
+ assume the device is free. Supply evidence for the original goal after the final physical change.
+ For COMPLETE supply "evidence" as an array of successful observation operation IDs and "answer".
+-For transfers, request complete paths from grasp.plan with a measured destination_id in the same frame; use operation_plan named poses and rates, checking each motion receipt and verification. When a capability supplies ranked alternatives, a policy may branch on the verification status. Use verification_result.operation_id as recovery_from.
++For transfers, request complete paths from grasp.plan with a measured destination_id in the same frame; use operation_plan named poses and rates, checking each motion receipt and verification. When a capability supplies ranked alternatives, a policy may branch on a confirmed failure,
++branch in your own policy on the verification status. Use verification_result.operation_id as recovery_from.
+ After a confirmed failure obtain a fresh snapshot after any necessary legal reopen/retreat, locate the persistent object_id and destination in that frame,
+-and bind those returned instance IDs and artifact_id directly to grasp.plan. Bind returned plan fields directly to movement calls. Each named pose contains position_m, orientation_xyzw and speed_scale. Use the selected inspection, transit, release and retreat fields, including their orientations. Use optional clearance only when present. The planner-recommended waypoints and original receipt remain readable by operation ID.
++and bind those returned instance IDs and artifact_id directly to grasp.plan. Bind returned plan fields directly to movement calls.
+ Across revisions you may read an owned plan by await sdk.invoke("operation.read",id=...) and use its ["result"].
+ After any motion snapshot again before asking for new geometry. Historical frame IDs remain valid only for verification before/after comparisons.
+ Select a new feasible contact from the current measured pose and remaining step_budget. Preserve object_id and verified subgoals.
+-Avoid redundant commands when the measured gripper opening already satisfies the next stage. Read the bound device's effect requirements. A held check on a device requiring inspection needs an acknowledged inspection displacement after closure and a subsequent image; checking before that displacement cannot establish retention.
++Avoid redundant commands when the measured gripper opening already satisfies the next stage. Check inspection motion before a held check.
+ If holding is confirmed but a motion missed, repair only the remaining path. If retention is uncertain supplement evidence in place.
+ Use the pose angles returned with each candidate or waypoint. You can request verification of a relation
+ on a fresh image with earlier tracked IDs. Uncertain identities need new measurements.
+@@ -338,7 +339,7 @@
+                 state['model_allowance']={'remaining_total':calls_left,'planning_before_last_call':max(0,calls_left-1),
+                                           'last_call_uses':['verification','recovery','policy submission']}
+             if row['agent_turn']==1:
+-                state['registered_sdk']=self.kernel.discovery.abi
++                state['registered_sdk']={name:desc.get('arguments') if name in ('capability.search','capability.describe','operation.read','robot.snapshot') else list(desc.get('arguments',{})) for name,desc in self.kernel.discovery.abi.items()}
+             from .context import prepare
+             journal=self.history(key)
+             messages,compaction=prepare(row['agent_context'],state,row,journal,self.kernel.config.client)
+--- a/agentic/kernel/services/discovery.py
++++ b/agentic/kernel/services/discovery.py
+@@ -181,7 +181,7 @@
+                                 if event['status']=='PASS':
+                                     feedback['_feedback_operation']=event_id
+                                     rejected=event['rejected']
+-                                else:rejected=[]
++                                else:rejected=[r for r in rejected if r['operation_id']!=event_id]
+                         return _output(await compare(kernel,python,dict(operation=_name,_tracks=tracks,_rejected=rejected,**feedback,_urdf=kernel.config.vision.get('kinematics_urdf'),**params)))
+                     meta={'input_schema':schema,'parameters':list(schema['properties']),'output_schema':contract.output_schema}
+                     self.catalog.register(Capability(name,description,gpu if name in ('grasp.plan','perception.locate','geometry.spatial_relation') else (),geometric,partial(validate,schema=schema),
+@@ -325,9 +325,8 @@
+         if not commands or commands[-1]['id']!=record['operation']:return unknown('terminal_command_ownership_changed')
+         episode=self.root.parent/'runs'/record['episode']
+         if episode.resolve().parent!=(self.root.parent/'runs').resolve():return unknown('invalid_episode')
++        if (self.root/'var/run/ladder-device.sock').exists():return unknown('live_device_use_snapshot')
+         video=episode/'terminal-camera.mp4'
+-        if not video.is_file() and (self.root/'var/run/ladder-device.sock').exists() and not (episode/'finish').exists():
+-            return unknown('live_device_use_snapshot')
+         for _ in range(60):
+             if video.is_file():break
+             if (episode/'finish').exists():return unknown('terminal_frame_unavailable')
+--- a/agentic/kernel/services/physical_evidence.py
++++ b/agentic/kernel/services/physical_evidence.py
+@@ -179,7 +179,7 @@
+                                    and x['state']=='succeeded' and x['result'].get('instance_id')==p.get('instance_id')), {})
+                     rejected.append(dict(object_id=p.get('object_id'),axis_fraction=c['axis_fraction'],yaw_rad=c.get('yaw_rad'),
+                                          model_pose=c.get('model_pose'),candidate_id=c.get('candidate_id'),features=c.get('features'),
+-                                         observed_center_m=observed.get('center_m'),observed_extent_m=observed.get('extent_m'),axis_yaw_rad=observed.get('yaw_rad'),width_m=c.get('width_m'),
++                                         axis_yaw_rad=observed.get('yaw_rad'),width_m=c.get('width_m'),
+                                          position_m=c['position_m'],reason='confirmed_empty_or_lost',operation_id=verify['id']))
+                     break
+             else:continue

@@ -1,0 +1,6 @@
+Executing <Task pending name='Task-1' coro=<IsolatedAsyncioTestCase._asyncioLoopRunner() running at /opt/conda/lib/python3.10/unittest/async_case.py:101> wait_for=<_GatheringFuture pending cb=[Task.task_wakeup()] created at /opt/conda/lib/python3.10/asyncio/tasks.py:665> created at /opt/conda/lib/python3.10/unittest/async_case.py:117> took 0.105 seconds
+.........................
+----------------------------------------------------------------------
+Ran 25 tests in 11.195s
+
+OK

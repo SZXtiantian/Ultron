@@ -1,0 +1,193 @@
+{
+  "open_operation": "e0505f8925944feabf5d6149fb189552",
+  "command": 0.6,
+  "measured": 1.0,
+  "confirmed": false,
+  "receipt": {
+    "backend": "ladder",
+    "simulated": true,
+    "opening": 1.0,
+    "acquired_at": 1797044423.2386284,
+    "command_completed": true,
+    "target_opening": 0.6,
+    "stable": true,
+    "steps_used": 6,
+    "target_reached": false,
+    "release_scope": "outstanding",
+    "release_requirement": {
+      "opening": 1,
+      "target_reached": true
+    }
+  },
+  "denials": [
+    {
+      "operation": "ebcb28f6acea487799f7e96f03ac8bc1",
+      "reason": {
+        "code": "precondition_unknown",
+        "message": "The last opening command did not establish full release. If release is intended and the current pose is safe, this device requires a full-open command with opening=1 and target_reached=true. Verify object support separately. If continued carrying is intended, obtain fresh payload evidence.",
+        "details": {
+          "command_may_have_been_sent": false,
+          "release_attempt": {
+            "operation_id": "e0505f8925944feabf5d6149fb189552",
+            "commanded_opening": 0.6,
+            "measured_opening": 1.0,
+            "target_reached": false,
+            "stable": true,
+            "required_opening_for_release": 1
+          },
+          "grip_operation": "5ac2fb799d614da99892aca91cc9c84e",
+          "measured_position_m": [
+            0.361911134453988,
+            -0.08480594742186183,
+            0.0280471432134219
+          ]
+        }
+      }
+    },
+    {
+      "operation": "297bf3ac25e6491d907611de062b7480",
+      "reason": {
+        "code": "precondition_unknown",
+        "message": "The last opening command did not establish full release. If release is intended and the current pose is safe, this device requires a full-open command with opening=1 and target_reached=true. Verify object support separately. If continued carrying is intended, obtain fresh payload evidence.",
+        "details": {
+          "command_may_have_been_sent": false,
+          "release_attempt": {
+            "operation_id": "e0505f8925944feabf5d6149fb189552",
+            "commanded_opening": 0.6,
+            "measured_opening": 1.0,
+            "target_reached": false,
+            "stable": true,
+            "required_opening_for_release": 1
+          },
+          "grip_operation": "5ac2fb799d614da99892aca91cc9c84e",
+          "measured_position_m": [
+            0.361911134453988,
+            -0.08480594742186183,
+            0.0280471432134219
+          ]
+        }
+      }
+    },
+    {
+      "operation": "460b6672907347498ea49947dd3adf3f",
+      "reason": {
+        "code": "precondition_unknown",
+        "message": "The last opening command did not establish full release. If release is intended and the current pose is safe, this device requires a full-open command with opening=1 and target_reached=true. Verify object support separately. If continued carrying is intended, obtain fresh payload evidence.",
+        "details": {
+          "command_may_have_been_sent": false,
+          "release_attempt": {
+            "operation_id": "e0505f8925944feabf5d6149fb189552",
+            "commanded_opening": 0.6,
+            "measured_opening": 1.0,
+            "target_reached": false,
+            "stable": true,
+            "required_opening_for_release": 1
+          },
+          "grip_operation": "5ac2fb799d614da99892aca91cc9c84e",
+          "measured_position_m": [
+            0.361911134453988,
+            -0.08480594742186183,
+            0.0280471432134219
+          ]
+        }
+      }
+    },
+    {
+      "operation": "cdfdd47cf1ee488fafd4bc14b99747ec",
+      "reason": {
+        "code": "precondition_unknown",
+        "message": "The last opening command did not establish full release. If release is intended and the current pose is safe, this device requires a full-open command with opening=1 and target_reached=true. Verify object support separately. If continued carrying is intended, obtain fresh payload evidence.",
+        "details": {
+          "command_may_have_been_sent": false,
+          "release_attempt": {
+            "operation_id": "e0505f8925944feabf5d6149fb189552",
+            "commanded_opening": 0.6,
+            "measured_opening": 1.0,
+            "target_reached": false,
+            "stable": true,
+            "required_opening_for_release": 1
+          },
+          "grip_operation": "5ac2fb799d614da99892aca91cc9c84e",
+          "measured_position_m": [
+            0.361911134453988,
+            -0.08480594742186183,
+            0.0280471432134219
+          ]
+        }
+      }
+    },
+    {
+      "operation": "9bc776f9e42a403bb0d4ce964f02e0ea",
+      "reason": {
+        "code": "precondition_unknown",
+        "message": "The last opening command did not establish full release. If release is intended and the current pose is safe, this device requires a full-open command with opening=1 and target_reached=true. Verify object support separately. If continued carrying is intended, obtain fresh payload evidence.",
+        "details": {
+          "command_may_have_been_sent": false,
+          "release_attempt": {
+            "operation_id": "e0505f8925944feabf5d6149fb189552",
+            "commanded_opening": 0.6,
+            "measured_opening": 1.0,
+            "target_reached": false,
+            "stable": true,
+            "required_opening_for_release": 1
+          },
+          "grip_operation": "5ac2fb799d614da99892aca91cc9c84e",
+          "measured_position_m": [
+            0.361911134453988,
+            -0.08480594742186183,
+            0.0280471432134219
+          ]
+        }
+      }
+    },
+    {
+      "operation": "67bb560fc8e5498397c30bfda81ed629",
+      "reason": {
+        "code": "precondition_unknown",
+        "message": "The last opening command did not establish full release. If release is intended and the current pose is safe, this device requires a full-open command with opening=1 and target_reached=true. Verify object support separately. If continued carrying is intended, obtain fresh payload evidence.",
+        "details": {
+          "command_may_have_been_sent": false,
+          "release_attempt": {
+            "operation_id": "e0505f8925944feabf5d6149fb189552",
+            "commanded_opening": 0.6,
+            "measured_opening": 1.0,
+            "target_reached": false,
+            "stable": true,
+            "required_opening_for_release": 1
+          },
+          "grip_operation": "5ac2fb799d614da99892aca91cc9c84e",
+          "measured_position_m": [
+            0.361911134453988,
+            -0.08480594742186183,
+            0.0280471432134219
+          ]
+        }
+      }
+    },
+    {
+      "operation": "da4420d169d04ba0bfc951ff83562199",
+      "reason": {
+        "code": "precondition_unknown",
+        "message": "The last opening command did not establish full release. If release is intended and the current pose is safe, this device requires a full-open command with opening=1 and target_reached=true. Verify object support separately. If continued carrying is intended, obtain fresh payload evidence.",
+        "details": {
+          "command_may_have_been_sent": false,
+          "release_attempt": {
+            "operation_id": "e0505f8925944feabf5d6149fb189552",
+            "commanded_opening": 0.6,
+            "measured_opening": 1.0,
+            "target_reached": false,
+            "stable": true,
+            "required_opening_for_release": 1
+          },
+          "grip_operation": "5ac2fb799d614da99892aca91cc9c84e",
+          "measured_position_m": [
+            0.361911134453988,
+            -0.08480594742186183,
+            0.0280471432134219
+          ]
+        }
+      }
+    }
+  ],
+  "cleared_by": "b9c6b0863f0149c69c76049a242dd348"
+}

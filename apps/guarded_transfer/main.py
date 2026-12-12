@@ -38,7 +38,11 @@ async def run(sdk, before, source_id, destination_id, retries=2, context=None):
     async with context.scope(sdk, 'transfer'):
         feedback = None
         reverse = None
-        for index in range(retries+1):
+        for index in range(min(retries,2)+1):
+            if index==1 and feedback and attempts[-1].get('failed_contact')=='pickup':
+                # Bind both old surfaces before resolving any new instances on this frame.
+                for key in (source_id,destination_id):
+                    await sdk.perception.locate(before=before,object_id=key,confirm_stationary=True)
             state = await sdk.robot.gripper_state()
             if not state.simulated or state.opening < .95:
                 return finish('open_gripper_required')
@@ -75,13 +79,21 @@ async def run(sdk, before, source_id, destination_id, retries=2, context=None):
             old = [a for a in attempts if a.get('failed_contact')]
             relative = [x-y for x,y in zip(goal['position_m'],obj['center_m'])]
             depth_resolution = plan.get('depth_resolution_m',.008)
+            mode=plan.get('retry_mode','full' if feedback else 'initial')
             for a in old:
+                if mode=='fast' and a.get('candidate')==plan.get('previous_candidate_id'):
+                    if path['candidate_id']==a.get('candidate'):return finish('contact_repeated')
+                    continue
                 if (dist(relative,a['relative_m']) < .008 and
                         abs(relative[2]-a['relative_m'][2]) < max(depth_resolution,a['depth_resolution_m']) and
                         abs(sum(x*y for x,y in zip(goal['orientation_xyzw'],a['orientation']))) > .992):
                     return finish('contact_repeated')
             attempt = dict(candidate=path.get('candidate_id'),relative_m=relative,depth_resolution_m=depth_resolution,
                            orientation=goal['orientation_xyzw'],feedback=feedback,stage='approach')
+            attempt.update(retry_mode=mode,family_id=plan.get('family_id'),
+                           failed_operation_id=feedback,previous_candidate_id=plan.get('previous_candidate_id') or (old[-1]['candidate'] if old else None),
+                           retry_candidate_id=path.get('candidate_id') if feedback else None,
+                           graspgenx_calls=plan.get('inference_batches'))
             attempts.append(attempt)
             if feedback:
                 changes.append('reselect_contact')
@@ -146,7 +158,7 @@ async def run(sdk, before, source_id, destination_id, retries=2, context=None):
                                    orientation_xyzw=vantage.orientation_xyzw,speed_scale=path['approach']['speed_scale'])]
                     break
             if attempt.get('failed_contact'):
-                if index == retries:
+                if index == retries or mode=='full':
                     return finish('exhausted_contacts')
                 opened = await sdk.robot.set_gripper(opening=1.)
                 if not opened.target_reached:

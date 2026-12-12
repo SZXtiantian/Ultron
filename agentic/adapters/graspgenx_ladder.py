@@ -65,6 +65,37 @@ def pose_distance(a,b):
     return float(max(normal_angle,jaw_angle))
 
 
+def distinct_seed(candidate,failed):
+    if candidate['variant_id']==failed['variant_id']:return False
+    if abs(candidate['depth_delta_m']-failed['depth_delta_m'])>=.002:return True
+    return (len(candidate['faces'])==len(failed['faces'])==2 and
+            all(np.linalg.norm(np.subtract(a['point_m'],b['point_m']))>=.002
+                for a,b in zip(candidate['faces'],failed['faces'])))
+
+
+def authorized_seeds(store,context):
+    # The admission service builds this private context from its own operation journal.
+    path=store/context['audit']
+    if (path.resolve()!=path or path.parent.parent!=store/context['before'] or
+        not path.parent.name.startswith('grasp-') or path.name!='plan.json'):return []
+    audit=json.loads(path.read_bytes())
+    result=audit['result']
+    if (result['status']!='PASS' or result['observation_id']!=context['before']
+            or result['candidate_id']!=context['previous_candidate_id']):return []
+    failed=next((r for r in result['candidates'] if r['variant_id']==context['variant_id']
+                 and r['candidate_id']==context['previous_candidate_id'] and r['family_id']==context['family_id']),None)
+    if not failed:return []
+    seen=set()
+    pool=[]
+    for row in audit['depth_search']:
+        key=row['variant_id']
+        if (key in seen or row['family_id']!=failed['family_id'] or not row['valid']
+                or not distinct_seed(row,failed)):continue
+        seen.add(key)
+        pool.append((row,failed))
+    return pool
+
+
 class Planner:
     def __init__(self,root,urdf):
         self.root=root
@@ -80,6 +111,20 @@ class Planner:
         self.urdf=urdf
 
     def propose(self,store,args):
+        recovery=args.get('_fast')
+        if recovery:
+            try:
+                pool=authorized_seeds(store,recovery)
+            except (ValueError,OSError,KeyError,TypeError):
+                pool=[]
+            if pool:
+                result=self._propose(store,args,pool)
+                if result['status']=='PASS':return result
+                # Retain the unsuccessful replay, but never reuse its operation plan.
+                args=dict(args,_cached_rejection=result.get('audit_ref'))
+        return self._propose(store,args,None)
+
+    def _propose(self,store,args,pool):
         frame=store/args['before']
         shape,info=detection(store,frame.name,args['instance_id'])
         if info['frame_id']!='base' or info['observation_id']!=frame.name:
@@ -97,10 +142,14 @@ class Planner:
         # The release sampler handles centering and restores the input frame.
         start=time.monotonic()
         # One frozen draw per planning request. All further proposals have analytic provenance.
-        raw,scores=self.sampler.run_inference_batch([cloud],self.sampler,num_grasps=512,topk_num_grasps=512)[0]
-        poses=raw.cpu().numpy().astype(float)
-        scores=scores.cpu().numpy()
-        inference_s=time.monotonic()-start
+        if pool:
+            poses=np.asarray([v['model_pose'] for v,_ in pool],dtype=float)
+            scores=np.asarray([v['model_confidence'] for v,_ in pool])
+        else:
+            raw,scores=self.sampler.run_inference_batch([cloud],self.sampler,num_grasps=512,topk_num_grasps=512)[0]
+            poses=raw.cpu().numpy().astype(float)
+            scores=scores.cpu().numpy()
+        inference_s=0. if pool else time.monotonic()-start
         # Preserve all proposals, including rejected ones, with observation-owned provenance.
         trial=uuid.uuid4().hex
         folder=frame/('grasp-'+trial)
@@ -111,9 +160,25 @@ class Planner:
         context=ContactFrame(self.hand,cloud,outside,info['support_z_m'],observed_collision)
         indexed=context.indexed
         original_count=len(poses)
-        retained=refine_draw(self.hand,poses,scores,cloud,context,info['support_z_m'],observed_collision)
-        # Shared numerical anchors have one physical check and two provenance rows.
-        roles={'original':0,'analytic':1,'coarse':2,'fine':2}
+        if pool:
+            from contact_quality import nominal_contact_quality
+            retained=[]
+            for (prior,failed),p in zip(pool,poses):
+                row=dict(prior)
+                row.update(nominal_contact_quality(self.hand,p,cloud,context.normals,context,
+                                                  info['support_z_m'],context.error))
+                row.update(stage='cache_recheck',nominal_quality=row['Q'],retained=False)
+                context.audit.append(row)
+                if row['valid'] and distinct_seed(row,failed):
+                    retained.append(row)
+            retained=sorted(retained,key=lambda r:-r['Q'])[:3]
+            for row in retained:row['retained']=True
+            if not retained:
+                return dict(status='UNKNOWN',reason='no_valid_local_depth',candidates=[])
+        else:
+            retained=refine_draw(self.hand,poses,scores,cloud,context,info['support_z_m'],observed_collision)
+        # Both anchor roles survive search, but identical poses need one physical check.
+        roles={'cache_recheck':0,'original':0,'analytic':1,'coarse':2,'fine':2}
         seeds=[]
         seen=set()
         for v in sorted(retained,key=lambda r:roles[r['stage']]):
@@ -121,15 +186,15 @@ class Planner:
                 seeds.append(v)
                 seen.add(v['variant_id'])
         sample_ids=[v['parent_sample_index'] for v in seeds]
-        proposals=poses[sample_ids]
+        proposals=np.asarray([v['proposal_pose'] for v in seeds])
         poses=np.array([v['model_pose'] for v in seeds])
-        scores=scores[sample_ids]
+        scores=np.array([v['model_confidence'] for v in seeds]) if pool else scores[sample_ids]
         from instance_geometry import Scene
         from ladder_geometry import grasp_sections
         scene=Scene(xyz)
         # Independent top-down cross-sections. Both directions are generated from
         # the measured object axis, never by flipping a pretrained pose in place.
-        sections=grasp_sections(shape,info['support_z_m'],self.hand.descriptor['extents_open'][0],
+        sections=[] if pool else grasp_sections(shape,info['support_z_m'],self.hand.descriptor['extents_open'][0],
                                 scene.points,samples=9)
         supplements=[]
         for section in sections[:4]:
@@ -222,7 +287,7 @@ class Planner:
             jaw_support=self.hand.observed_jaw_support(inside+centre)
             if not reason and min(jaw_support['negative_side_points'],jaw_support['positive_side_points']) < 3:
                 reason='insufficient_observed_opposing_jaw_support'
-            if not reason and mode in ('feedback','learned'):
+            if not reason and not pool and mode in ('feedback','learned'):
                 for prior in old:
                     if (np.linalg.norm(tip-prior['position_m'])<.008 and prior.get('model_pose') is not None
                             and abs(tip[2]-prior['position_m'][2])<max(error,2*TCP_M)
@@ -319,7 +384,7 @@ class Planner:
                   candidates=selected,method='graspgenx',instance_id=info['instance_id'],object_id=info['object_id'],
                   observation_id=info['observation_id'],frame_id='base',point_cloud_ref=info['point_cloud_ref'],
                   proposals_ref=key('proposals.npz'),audit_ref=key('plan.json'),inference_s=inference_s,
-                  samples=original_count,inference_batches=1,evaluated_poses=len(poses),rejected=dict(rejected),adaptation=mode)
+                  samples=original_count,inference_batches=0 if pool else 1,evaluated_poses=len(poses),rejected=dict(rejected),adaptation=mode)
         if args.get('_feedback_operation'):
             data['recovery_operation']=args['_feedback_operation']
         if selected:
@@ -338,7 +403,10 @@ class Planner:
                      for j,(i,*_) in enumerate(survivors)})
 
         data.update(planning_s=timings,inference_s=inference_s,samples=original_count,
-                    inference_batches=1,audit_ref=key('plan.json'),proposals_ref=key('proposals.npz'))
+                    inference_batches=0 if pool else 1,
+                    retry_mode='fast' if pool else ('full' if args.get('_feedback_operation') else 'initial'),
+                    previous_candidate_id=(args.get('_fast') or {}).get('previous_candidate_id'),
+                    cache_rejection=args.get('_cached_rejection'),audit_ref=key('plan.json'),proposals_ref=key('proposals.npz'))
         (folder/'plan.json').write_text(json.dumps(dict(result=data,outcomes=status,source_indices=sample_ids,descriptor=self.hand.descriptor,
             excluded_from_previous_attempts=old,features=[v for _,_,v in measured],
             stages=audit,contact_evaluations=evaluated,depth_search=context.audit,contact_pairs=pairs,ranking=ranking.tolist(),public_camera_metadata=str(frame/'metadata.json'))))

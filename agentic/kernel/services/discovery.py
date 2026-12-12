@@ -174,6 +174,10 @@ class Discovery:
                                     feedback['_feedback_operation']=event_id
                                     if event.get('measured_recovery_pose'):feedback['_measured_recovery_pose']=event['measured_recovery_pose']
                                     rejected=event['rejected']
+                                    if params.get('recovery_from') and op.scope_id:
+                                        from agentic.kernel.services.physical_evidence import local_retry_context
+                                        cached=local_retry_context(journal,event_id,params,op.scope_id,photo['started_at'],foreign)
+                                        if cached:feedback['_fast']=cached
                                 else:rejected=[]
                         return _output(await compare(kernel,python,dict(operation=_name,_tracks=tracks,_rejected=rejected,**feedback,_urdf=kernel.config.vision.get('kinematics_urdf'),**params)))
                     meta={'input_schema':schema,'parameters':list(schema['properties']),'output_schema':contract.output_schema,

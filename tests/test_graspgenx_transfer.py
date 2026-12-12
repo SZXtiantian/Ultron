@@ -234,3 +234,71 @@ class ContactSearch(unittest.TestCase):
             return contact_cost_key(dict(reliability_score=r,E=e,confidence=conf),dict(estimated_steps=steps))
         values=[key(.6,.2,80,.1),key(.5,.4,90,.1),key(.5,.3,60,.1),key(.5,.3,61,.9),key(.5,.3,61,.8)]
         self.assertEqual(values,sorted(reversed(values)))
+
+
+class RetryAdmission(unittest.TestCase):
+    def test_local_retry_requires_verified_failure(self):
+        from agentic.kernel.services.physical_evidence import local_retry_context
+        event=dict(id='f',capability='evidence.verify',scope_id='s',app_call='guarded_transfer',
+                   state='succeeded',finished_at=3,result=dict(status='UNKNOWN',effect='payload_held'))
+        self.assertIsNone(local_retry_context([event],'f',dict(destination_id='d',recovery_from='f'),'s',4))
+
+    def test_qualified_first_failure_is_bound_to_its_audit(self):
+        from agentic.kernel.services.physical_evidence import local_retry_context
+        ops=[]
+        def add(key,cap,result,**params):
+            ops.append(dict(id=key,capability=cap,kind='command' if cap.startswith('robot.') else 'query',
+                       params=params,scope_id='s',app_call='guarded_transfer',result=result,
+                       state='succeeded',started_at=len(ops)+1,finished_at=len(ops)+1.5))
+        c=dict(candidate_id='selected',variant_id='v',family_id='one',features=[],sample_index=5,
+               position_m=[0,0,.03],orientation_xyzw=[0,0,0,1])
+        def locate(frame,obj):
+            add(frame+obj,'perception.locate',dict(status='PASS',observation_id=frame,instance_id=frame+obj,
+                object_id=obj,center_m=[0,0,.01],extent_m=[.03,.02,.015]))
+        for obj in ('a','b'):locate('old',obj)
+        add('p','grasp.plan',dict(observation_id='old',object_id='a',point_cloud_ref='pts',proposals_ref='raw',
+            candidates=[c],audit_ref='old/path',operation_plan=dict(candidate_id='selected',inspection=dict(position_m=[0,0,.06]))),
+            instance_id='olda',destination_id='oldb')
+        add('m','robot.move_tip',dict(c,target_reached=True,command_completed=True))
+        add('g','robot.set_gripper',dict(command_completed=True,stable=True,target_opening=0.))
+        add('i','robot.move_tip',dict(command_completed=True,target_reached=True,target_position_m=[0,0,.06]))
+        add('f','evidence.verify',dict(effect='payload_held',status='FAIL',source_operation_ids=['g']))
+        add('open','robot.set_gripper',dict(command_completed=True,target_reached=True,target_opening=1.))
+        for obj in ('a','b'):
+            add('check'+obj,'perception.locate',dict(status='PASS',reason='surface_stationary',
+                confirmed_id=obj,reference='old'+obj,current_frame='new'))
+            locate('new',obj)
+        def binding():
+            return local_retry_context(ops,'f',dict(before='new',destination_id='newb',instance_id='newa',
+                                                   recovery_from='f'),'s',9)
+        self.assertEqual(binding()['previous_candidate_id'],'selected')
+        ops[6]['result']['status']='UNKNOWN'
+        self.assertIsNone(binding())
+        ops[6]['result']['status']='FAIL'
+        ops[-1]['result']['center_m'][0]=.005
+        self.assertIsNone(binding())
+
+    def test_local_retry_rejects_moved_object(self):
+        from agentic.kernel.services.physical_evidence import stationary_centers
+        old=dict(center_m=[0,0,0],extent_m=[.040,.012,.015])
+        self.assertTrue(stationary_centers(old,dict(center_m=[.002,0,0])))
+        self.assertFalse(stationary_centers(old,dict(center_m=[0,.0021,0])))
+
+    def test_receipt_candidate_disambiguation(self):
+        from agentic.kernel.services.physical_evidence import _matching_contacts
+        options=[dict(position_m=[0,0,z]) for z in (.016,.02047)]
+        move=dict(result=dict(target_reached=True,position_m=[0,0,.0199],target_position_m=[0,0,.02047]))
+        self.assertEqual(_matching_contacts(options,move),options[1:])
+        move['result']['target_reached']=False
+        self.assertEqual(_matching_contacts(options,move),[])
+
+    def test_local_retry_preserves_budget(self):
+        import asyncio, importlib.util
+        from types import SimpleNamespace
+        spec=importlib.util.spec_from_file_location('transfer',Path(__file__).resolve().parents[1]/'apps/guarded_transfer/main.py')
+        mod=importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        ctx=SimpleNamespace(execution={'budget':{'max_local_retries':2}})
+        result=asyncio.run(mod.run(None,'b','s','d',3,ctx))
+        self.assertEqual(result['failure_type'],'invalid_retry_budget')
+        self.assertFalse(result['progress']['attempts'])

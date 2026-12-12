@@ -406,3 +406,65 @@ async def compare(kernel, python, params):
         if child.returncode is None:
             child.kill()
             await child.wait()
+
+
+
+def local_retry_context(history, event_id, params, scope, frame_time, foreign_command_at=None):
+    """A seed reference is only valid inside the first inspection's live transfer scope."""
+    if not scope or not params.get('destination_id') or params.get('recovery_from')!=event_id:return
+    owned=[op for op in history if op.get('scope_id')==scope and op.get('app_call')=='guarded_transfer']
+    if any(o.get('kind')=='command' and (o.get('uncertain_resources') or
+           not o.get('finished_at') or o['finished_at']>frame_time) for o in history):return
+    ledger={op['id']:op for op in owned if op.get('state')=='succeeded' and op.get('finished_at')}
+    event=ledger.get(event_id)
+    if not event or event['capability']!='evidence.verify':return
+    report=event.get('result') or {}
+    if report.get('effect')!='payload_held' or report.get('status')!='FAIL':return
+    plans=[o for o in owned if o['capability']=='grasp.plan' and o.get('started_at',0) and o['started_at']<frame_time]
+    if len(plans)!=1 or plans[0]['id'] not in ledger:return
+    op=plans[0]
+    if foreign_command_at is not None and foreign_command_at>=op['started_at']:return
+    if any(o.get('kind')=='command' and o.get('scope_id')!=scope and
+           o['finished_at']>=op['started_at'] for o in history):return
+    plan=op['result']
+    if not plan.get('audit_ref') or plan.get('recovery_operation'):return
+    commands=sorted([o for o in owned if o.get('kind')=='command'],key=lambda x:x.get('started_at') or 0)
+    if any(o['id'] not in ledger or o['finished_at']>frame_time or o.get('uncertain_resources')
+           or not (o.get('result') or {}).get('command_completed') for o in commands):return
+    grips=[o for o in commands if o['capability']=='robot.set_gripper']
+    if len(grips)!=2:return
+    closed,opened=grips
+    if (closed['id'] not in report.get('source_operation_ids',[]) or not closed['result'].get('stable')
+            or not opened['result'].get('target_reached') or opened['result'].get('target_opening')!=1.
+            or opened['started_at']<event['finished_at'] or commands[-1]!=opened):return
+    matched=measured_attempt(owned,closed['id'])
+    if not matched or matched['plan_operation']!=op['id']:return
+    post=commands[commands.index(closed)+1:-1]
+    if len(post)!=1 or post[0]['capability']!='robot.move_tip' or post[0]['finished_at']>event['started_at']:return
+    path=plan['operation_plan']
+    inspection=post[0]['result']
+    if (path['candidate_id']!=matched['candidate'] or not inspection.get('target_reached')
+            or not inspection.get('target_position_m')
+            or math.dist(inspection['target_position_m'],path['inspection']['position_m'])>1e-6):return
+    candidate=next((c for c in plan['candidates'] if c['candidate_id']==matched['candidate']),None)
+    if not candidate or not candidate.get('family_id'):return
+    readings=[o['result'] for o in ledger.values() if o['capability']=='perception.locate'
+              and (o.get('result') or {}).get('status')=='PASS']
+    for key in ('instance_id','destination_id'):
+        prior=next((r for r in readings if r.get('instance_id')==op['params'][key]
+                    and r.get('observation_id')==plan['observation_id']),None)
+        now=next((r for r in readings if r.get('instance_id')==params[key]
+                  and r.get('observation_id')==params['before']),None)
+        if not prior or not now or not now.get('object_id') or now['object_id']!=prior.get('object_id'):return
+        if not any(r.get('reference')==prior['instance_id'] and r.get('confirmed_id')==now['object_id']
+                   and r.get('current_frame')==params['before'] and r.get('reason')=='surface_stationary'
+                   for r in readings):return
+        if not stationary_centers(prior,now):return
+    return dict(audit=plan['audit_ref'],plan_operation=op['id'],before=plan['observation_id'],
+                failed_operation_id=event_id,previous_candidate_id=matched['candidate'],
+                family_id=candidate['family_id'],variant_id=candidate['variant_id'])
+
+
+def stationary_centers(old,new):
+    tol=min(.003,min(old['extent_m'][:2])/6.)
+    return math.dist(new['center_m'],old['center_m'])<=tol

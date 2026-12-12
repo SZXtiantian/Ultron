@@ -9,18 +9,29 @@ from agentic.sdk.errors import AgenticError
 from agentic.sdk.contracts import identifier
 
 
-def binding_for(history, target, before=None, binding_id=None):
+def binding_for(history, target, before=None, binding_id=None, instance_id=None):
     def terms(s):
         return set(re.findall(r'[^\W_]+',s.casefold()))
+    key=instance_id or (target if re.fullmatch('[0-9a-f]{32}',target) else None)
+    available=[o for o in history if o['capability']=='perception.locate' and o['state']=='succeeded'
+               and (not before or (o.get('result') or {}).get('observation_id')==before)
+               and (not binding_id or o['id']==binding_id)]
+    op=support_reference(available,key,target,binding_id)
+    if op:
+        info=op['result']
+        if key and re.fullmatch('[0-9a-f]{32}',target) and target not in (info.get('object_id'),info.get('instance_id')):
+            return None
+        if key and not re.fullmatch('[0-9a-f]{32}',target):
+            aliases={o['result']['name'].casefold() for o in history if o['capability']=='perception.locate'
+                     and (o.get('result') or {}).get('status')=='PASS' and o['result'].get('object_id')==info.get('object_id')}
+            if target.casefold() not in aliases:return None
+        source=next((o for o in history if o['state']=='succeeded' and isinstance(o.get('result'),dict)
+                     and o['result'].get('image_available') and o['result'].get('artifact_id')==info['observation_id']),None)
+        if source:
+            return op,dict(**{**info['region'],'name':info['name']},artifact_id=info['observation_id'],
+                           source_operation_id=source['id'],instance_id=info['instance_id'],object_id=info.get('object_id'))
+    if key:return None
     for op in reversed(history):
-        if op['capability']=='perception.locate' and op['state']=='succeeded':
-            info=op['result']
-            if info.get('status')=='PASS' and info['name'].casefold()==target.casefold() and (not binding_id or op['id']==binding_id) and (not before or info['observation_id']==before):
-                source=next((o for o in history if o['state']=='succeeded' and isinstance(o.get('result'),dict)
-                             and o['result'].get('image_available') and o['result'].get('artifact_id')==info['observation_id']),None)
-                if source:
-                    return op,dict(**info['region'],artifact_id=info['observation_id'],source_operation_id=source['id'],
-                                   instance_id=info['instance_id'])
         if op['capability']!='evidence.bind_targets' or op['state']!='succeeded':
             continue
         if binding_id and op['id']!=binding_id:

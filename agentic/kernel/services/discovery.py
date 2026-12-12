@@ -1,6 +1,7 @@
 """Read installed extensions through scheduled capabilities from the live catalog."""
 from functools import partial
 from pathlib import Path
+import re
 from agentic.execution.apps import Apps, direct_directories
 from agentic.execution.app_config import ID
 from agentic.kernel.catalog import Capability, arguments
@@ -587,8 +588,13 @@ class Discovery:
                     status,reason=sensor_verdict(feedback,fields,target)
                     checks.append(dict(method='sensor',status=status,reason=reason,receipt=grip['result']))
                     if status!='UNKNOWN':return answer(status,reason,'sensor')
+                prior=[o for o in history if o.get('finished_at') and o['finished_at']<=grip['started_at']]
+                binding=binding_for(prior,target,before_artifact_id,binding_operation_id,instance_id)
+                named={o['result'].get('object_id') for o in prior if o['capability']=='perception.locate'
+                       and (o.get('result') or {}).get('status')=='PASS' and o['result']['name'].casefold()==target.casefold()}
+                if not binding and (instance_id or re.fullmatch('[0-9a-f]{32}',target) or len(named)>1):
+                    return answer('UNKNOWN','unresolved_target_identity','provenance')
                 if 'geometry' in methods and 'perception.compare_instance' in self.catalog.capabilities:
-                    binding=binding_for(history,target,before_artifact_id,binding_operation_id)
                     if binding:
                         bind,instance=binding
                         source=next((o for o in history if o['id']==instance['source_operation_id']),None)
@@ -613,7 +619,16 @@ class Discovery:
                 causes.extend([before['id'], grip['id'], measured['id']])
                 context = {'images_in_order':['before closure','after measured inspection motion'],
                            'measured_tip_position_m':measured['result']['position_m']}
-                predicate = ('Verify retention of '+target+' across these two images. A yes requires the same '
+                label=target
+                if binding:
+                    bind,instance=binding
+                    anchor=next(o for o in prior if o['id']==instance['source_operation_id'])
+                    if anchor['id'] not in {f['id'] for f in frames}:frames.insert(0,anchor)
+                    label=instance['name']
+                    context.update(reference_region={k:instance.get(k) for k in ('artifact_id','name','pixel','bounds','instance_id','object_id')},
+                                   images_in_order=[f['result']['artifact_id'] for f in frames])
+                    refs.extend([bind['id'],anchor['id']]);causes.extend([bind['id'],anchor['id']]);artifacts.append(instance['artifact_id'])
+                predicate = ('Verify retention of '+label+' in the final image against the supplied reference. A yes requires the same '
                              'identifiable object visibly displaced from its original support, clear of it, '
                              'and supported by the gripper in the second image. Motion of the arm alone, '
                              'overlap in projection, or an occluded object is insufficient. '

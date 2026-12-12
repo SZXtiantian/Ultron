@@ -202,3 +202,15 @@ class EvidenceTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(binding_for([op],'block'))
         self.assertIsNone(binding_for([op],'green block','old'))
         self.assertEqual(binding_for([op],'green block')[1],candidates[1])
+
+    def test_instance_reference_resolves_to_measured_label_and_anchor(self):
+        from agentic.kernel.services.physical_evidence import binding_for
+        key='a'*32
+        photo=dict(capability='robot.snapshot',state='succeeded',id='camera',result={'image_available':True,'artifact_id':'f'})
+        locate=dict(capability='perception.locate',state='succeeded',id='loc',result=dict(
+            status='PASS',object_id='b'*32,instance_id=key,observation_id='f',name='tool',
+            region={'pixel':[5,7],'bounds':[1,2,9,10],'name':'tool'}))
+        self.assertEqual(binding_for([photo,locate],key)[1]['name'],'tool')
+        self.assertEqual(binding_for([photo,locate],'tool',instance_id=key)[1]['source_operation_id'],'camera')
+        self.assertIsNone(binding_for([photo,locate],'different tool',instance_id=key))
+

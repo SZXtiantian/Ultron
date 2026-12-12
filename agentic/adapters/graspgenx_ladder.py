@@ -65,6 +65,30 @@ def pose_distance(a,b):
     return float(max(normal_angle,jaw_angle))
 
 
+def paired_poses(hand, poses):
+    """Index all existing tool poses before adding any missing half turns."""
+    # The hand checks both finger faces and rotates about the pad centre.
+    # Round only to absorb floating point cancellation on the inverse turn.
+    def key(p):
+        return tuple(np.round(p[:3].ravel(), 9))
+    known = {key(p): i for i,p in enumerate(poses)}
+    sites = list(range(len(poses)))
+    extra, parents = [], []
+    for i, pose in enumerate(poses):
+        alternate = hand.symmetric_pose(pose)
+        if alternate is None:
+            continue
+        k = key(alternate)
+        if k not in known:
+            known[k] = len(sites)
+            extra.append(alternate)
+            parents.append(i)
+            sites.append(i)
+        j = known[k]
+        sites[i] = sites[j] = min(sites[i], sites[j])
+    return extra, parents, sites
+
+
 def distinct_seed(candidate,failed):
     if candidate['variant_id']==failed['variant_id']:return False
     if abs(candidate['depth_delta_m']-failed['depth_delta_m'])>=.002:return True
@@ -211,6 +235,21 @@ class Planner:
             proposals=np.concatenate([proposals,poses[sampled:]])
             sample_ids.extend([None]*len(supplements))
             scores=np.r_[scores,[s['score'] for s,_ in supplements]]
+        # Preserve the original draw and indices. Each extra pose enters the
+        # same TCP conversion, collision, IK, contact and route checks below.
+        from contact_quality import pose_id
+        extra, parents, sites = paired_poses(self.hand, poses)
+        provenance_by_index = dict(enumerate(seeds))
+        if extra:
+            for i,(parent,pose) in enumerate(zip(parents,extra), len(poses)):
+                if parent < sampled:
+                    seed=seeds[parent]
+                    provenance_by_index[i]=dict(seed,variant_id=pose_id(pose,seed['family_id']))
+                sample_ids.append(sample_ids[parent])
+            proposals=np.concatenate([proposals,[self.hand.symmetric_pose(proposals[i]) for i in parents]])
+            scores=np.r_[scores,scores[parents]]
+            poses=np.concatenate([poses,extra])
+        is_model=np.array([idx is not None for idx in sample_ids],dtype=bool)
         key=lambda name: str((folder/name).relative_to(store))
         old=[r for r in args.get('_rejected',[]) if r.get('object_id')==info['object_id']]
         # Map prior contact into today's base frame only for pose-consistent RGB-D reidentification.
@@ -265,7 +304,8 @@ class Planner:
         limit=args.get('top_k',3)
         status=[None]*len(poses)
         survivors=[]
-        for i in [*np.argsort(-ranking[:sampled],kind='stable'), *range(sampled,len(poses))]:
+        indices=np.flatnonzero(is_model)
+        for i in [*indices[np.argsort(-ranking[indices],kind='stable')], *np.flatnonzero(~is_model)]:
             i=int(i)
             pose=poses[i]
             direction=pose[:3,2]
@@ -326,20 +366,21 @@ class Planner:
         def rank_key(item):
             i=item[1][0]
             return contact_rank_key(dict(reliability_score=evaluated[i]['reliability_score'], E=evaluated[i]['E'],
-                                         model_confidence=float(scores[i]) if i<sampled else 0.,
+                                         model_confidence=float(scores[i]) if is_model[i] else 0.,
                                          candidate_id=trial+'-'+str(i)))
         feasible.sort(key=rank_key)
+        selected_sites=set()
         for j,(i,approach,tip,inspect,rot,inside,jaw_support) in feasible:
             pose=poses[i]
             direction=pose[:3,2]
             vector=measured[i][2]
             checks=batch[3*j:3*j+3]
             reason=None
-            if any((i>=sampled or sample_ids[i]!=c['sample_index']) and np.linalg.norm(tip-c['position_m'])<.005
+            if sites[i] not in selected_sites and any((not is_model[i] or sample_ids[i]!=c['sample_index']) and np.linalg.norm(tip-c['position_m'])<.005
                      and abs(tip[2]-c['position_m'][2])<2*TCP_M
                      and pose_distance(pose,c['model_pose'])<.22 for c in selected):
                 reason='similar_to_higher_ranked_candidate'
-            elif len(selected)>=max(16,limit) and i<sampled:
+            elif sites[i] not in selected_sites and len(selected_sites)>=max(16,limit) and is_model[i]:
                 reason='outside_path_beam'
             if not reason:
                 quality=robustness(self.hand,pose,cloud,outside,info['support_z_m'],error)
@@ -354,18 +395,20 @@ class Planner:
             width=float(np.ptp(inside[:,0]))
             control=dict(opening=0.,speed_scale=1.,settle_steps=3)
             provenance={}
-            if i<sampled:
-                provenance={k:seeds[i][k] for k in ('family_id','variant_id','parent_sample_index',
+            selected_sites.add(sites[i])
+            if is_model[i]:
+                provenance={k:provenance_by_index[i][k] for k in ('family_id','variant_id','parent_sample_index',
                             'depth_delta_m','refinement_axis','stage','model_confidence')}
             selected.append(dict(**provenance,robustness=quality,
                 reliability_score=quality['reliability_score'],E=quality['E'],faces=quality['faces'],depth_resolution_m=max(error,2*TCP_M),
                 position_m=tip.tolist(),orientation_xyzw=Rotation.from_matrix(rot).as_quat().tolist(),
-                model_pose=pose.tolist(),source='graspgenx' if i<sampled else 'geometry',proposal_pose=proposals[i].tolist(),
+                model_pose=pose.tolist(),source='graspgenx' if is_model[i] else 'geometry',proposal_pose=proposals[i].tolist(),
                 approach_direction=direction.tolist(),closing_direction=pose[:3,0].tolist(),
                 insertion_delta_z_m=float(pose[2,3]-proposals[i,2,3]),required_opening_m=width,
                 depth_m=float(max(0.,extents[2]/2-np.quantile(inside[:,2],.10))),
-                candidate_id=trial+'-'+str(i),sample_index=sample_ids[i],confidence=float(scores[i]) if i<sampled else None,
-                geometry_score=float(scores[i]) if i>=sampled else None,
+                candidate_id=trial+'-'+str(i),sample_index=sample_ids[i],confidence=float(scores[i]) if is_model[i] else None,
+                contact_site=sites[i],half_turn_generated=i>=len(poses)-len(extra),
+                geometry_score=None if is_model[i] else float(scores[i]),
                 approach_m=approach.tolist(),inspection_m=inspect.tolist(),kinematics=checks,ik='feasible',
                 width_m=width,jaw_support=jaw_support,axis_fraction=float((tip[:2]-shape.center_m[:2])@axis/max(.001,shape.extent_m[0])),
                 features=vector,rank_score=float(ranking[i]),control=control))
@@ -375,13 +418,20 @@ class Planner:
         contact_order=[c['candidate_id'] for c in selected]
         # A local top-k may miss the only reachable release. Search a bounded extra beam.
         if not args.get('destination_id'):
-            selected=selected[:limit]
+            from transfer_planning import prefer_short_turn
+            start=Rotation.from_matrix(np.asarray(stamp['proprioception']['flange_pose_base'])[:3,:3])
+            selected=prefer_short_turn(selected,lambda c:c,start)[:limit]
         else:
-            # Keep the existing transfer beam including ties on the two contact metrics.
-            end=max(9,limit)
-            while end<len(selected) and all(selected[end-1][k]==selected[end][k] for k in ('reliability_score','E')):
-                end+=1
-            selected=selected[:end]
+            # Keep the original beam in contact sites, including quality ties.
+            # Never trim one wrist direction before the full transfer checks.
+            beam=set()
+            boundary=None
+            for c in selected:
+                quality=(c['reliability_score'],c['E'])
+                if len(beam)>=max(9,limit) and quality!=boundary:break
+                beam.add(c['contact_site'])
+                boundary=quality
+            selected=[c for c in selected if c['contact_site'] in beam]
         data=dict(status='PASS' if selected else 'UNKNOWN',reason='qualified_candidates' if selected else 'no_executable_sample',
                   candidates=selected,method='graspgenx',instance_id=info['instance_id'],object_id=info['object_id'],
                   observation_id=info['observation_id'],frame_id='base',point_cloud_ref=info['point_cloud_ref'],
@@ -399,7 +449,8 @@ class Planner:
         data.setdefault('rejected',dict(rejected))
         if args.get('_feedback_operation'):
             data['recovery_operation']=args['_feedback_operation']
-        audit=dict(contact_order=contact_order,beam=[c['candidate_id'] for c in selected],
+        audit=dict(symmetry_error_m=self.hand.symmetry_error_m,contact_sites=sites,
+                   extra_pose_parents=parents,contact_order=contact_order,beam=[c['candidate_id'] for c in selected],
                    returned=[c['candidate_id'] for c in data['candidates']],
                    trial=trial,poses=poses.tolist(),endpoint_checks={i:batch[3*j:3*j+3]
                      for j,(i,*_) in enumerate(survivors)})

@@ -25,6 +25,36 @@ def measured_support(sites, radius, destination_points, scene):
     return heights
 
 
+def prefer_short_turn(ranked, candidate, start_rot):
+    """Tie-break only independently admitted orientations of the very same grasp."""
+    chosen=[]
+    first={}
+    for item in ranked:
+        c=candidate(item)
+        site=c.get('contact_site')
+        if site is None:
+            chosen.append(item)
+            continue
+        angle=float((start_rot.inv()*Rotation.from_quat(c['orientation_xyzw'])).magnitude())
+        c['wrist_turn_rad']=angle
+        if site not in first:
+            first[site]=len(chosen)
+            chosen.append(item)
+            continue
+        index=first[site]
+        previous=candidate(chosen[index])
+        if not all(math.isclose(previous[k],c[k],rel_tol=0.,abs_tol=1e-10)
+                   for k in ('reliability_score','E')):
+            chosen.append(item)
+            continue
+        if angle < previous['wrist_turn_rad']:
+            chosen[index]=item
+            previous,c=c,previous
+        previous['equivalent_orientation']=dict(candidate_id=c['candidate_id'],
+                                                 wrist_turn_rad=c['wrist_turn_rad'])
+    return chosen
+
+
 def complete_plans(store,args,info,target,scene,model,stamp,result,*,expanded=False):
     from instance_geometry import detection
     if not result.get("candidates") or not args.get("destination_id"):
@@ -177,6 +207,7 @@ def complete_plans(store,args,info,target,scene,model,stamp,result,*,expanded=Fa
                     instance_id=info["instance_id"],candidates=[],rejected_stages=dict(rejected))
     paths.sort(key=lambda p:contact_rank_key(result['candidates'][p['candidate_index']]))
     if guarded:
+        paths=prefer_short_turn(paths,lambda p:result['candidates'][p['candidate_index']],start_rot)
         paths=paths[:args.get("top_k",3)]
     for path in paths:
         path["source_rank"]=path["candidate_index"]

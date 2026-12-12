@@ -76,6 +76,30 @@ class WidowXHand:
 
         self.vertices = np.concatenate([v for _,v,_ in self.hulls])
 
+        self.symmetry_error_m=self.finger_error()
+
+    def finger_error(self):
+        from scipy.spatial import cKDTree
+        ctr=np.array(self.descriptor['offset_open'])
+        distances=[]
+        for parts in self.meshes.values():
+            faces=[]
+            for name in ('left_finger_link','right_finger_link'):
+                pts=np.vstack([v for (link,_),v in parts.items() if link==name])-ctr
+                faces.append(pts[np.isclose(abs(pts[:,0]),abs(pts[:,0]).min(),atol=1e-7)])
+            a,b=faces
+            a=a*[-1.,-1.,1.]
+            distances.extend(cKDTree(x).query(y)[0].max() for x,y in ((a,b),(b,a)))
+        return float(max(distances))
+
+    def symmetric_pose(self,pose):
+        if not self.symmetry_error_m<=.001:return None
+        ctr=np.asarray(self.descriptor['offset_open'])
+        sym=pose.copy()
+        sym[:3,:3]=pose[:3,:3]@np.diag([-1.,-1.,1.])
+        sym[:3,3]=pose[:3,3]+(pose[:3,:3]-sym[:3,:3])@ctr
+        return sym
+
     def observed_jaw_support(self, points_model):
         """Check observed material in both opposing finger travel ranges."""
         relative = points_model - self.closed_center

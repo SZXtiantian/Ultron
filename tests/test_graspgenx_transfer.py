@@ -105,6 +105,26 @@ class HandCalibration(unittest.TestCase):
         np.testing.assert_allclose(rot,flange[:3,:3]@CANONICAL_TO_WIDOWX.T)
         np.testing.assert_allclose(tip,flange[:3,3]+rot@ik.tip_offset)
 
+    def test_half_turn_preserves_finger_center_and_reuses_existing_pose(self):
+        import numpy as np
+        sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'agentic/adapters'))
+        from graspgenx_hand import WidowXHand
+        from graspgenx_ladder import paired_poses
+        from scipy.spatial.transform import Rotation
+        hand=WidowXHand(os.environ['ULTRON_TEST_WIDOWX_URDF'])
+        self.assertLessEqual(hand.symmetry_error_m,.001)
+        pose=np.eye(4)
+        pose[:3,:3]=Rotation.from_rotvec([.2,-.1,.35]).as_matrix()
+        pose[:3,3]=[.25,.1,.12]
+        extra,parents,sites=paired_poses(hand,[pose])
+        self.assertEqual((parents,sites),([0],[0,0]))
+        ctr=np.r_[hand.descriptor['offset_open'],1.]
+        np.testing.assert_allclose(extra[0]@ctr,pose@ctr)
+        np.testing.assert_allclose(extra[0][:3,:3],pose[:3,:3]@np.diag([-1.,-1.,1.]))
+        self.assertEqual(paired_poses(hand,[pose,extra[0]]),([],[],[0,0]))
+        hand.symmetry_error_m=.00101
+        self.assertEqual(paired_poses(hand,[pose]),([],[],[0]))
+
     def test_observed_blocker_and_support_survive_broad_phase(self):
         import numpy as np
         sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'agentic/adapters'))
@@ -227,6 +247,19 @@ class ContactSearch(unittest.TestCase):
         row=self.cq.nominal_contact_quality(*self.args)
         self.assertTrue(row['valid'])
         self.assertLess(row['G'],1.)
+
+    def test_wrist_choice_only_breaks_equivalent_valid_contact_ties(self):
+        from transfer_planning import prefer_short_turn
+        from scipy.spatial.transform import Rotation
+        long=dict(candidate_id='long',contact_site=1,reliability_score=.4,E=.5,orientation_xyzw=[0,0,1,0])
+        short=dict(long,candidate_id='short',orientation_xyzw=[0,0,0,1])
+        def choose(*items):
+            return [i['candidate_id'] for i in prefer_short_turn(list(items),lambda x:x,Rotation.identity())]
+        self.assertEqual(choose(long),['long'])
+        self.assertEqual(choose(long,dict(short,contact_site=2)),['long','short'])
+        self.assertEqual(choose(long,dict(short,reliability_score=.399)),['long','short'])
+        self.assertEqual(choose(long,short),['short'])
+        self.assertAlmostEqual(short['equivalent_orientation']['wrist_turn_rad'],self.np.pi)
 
     def test_contact_order_ignores_forecasts(self):
         from transfer_planning import contact_rank_key

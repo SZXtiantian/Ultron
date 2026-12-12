@@ -184,6 +184,8 @@ class SetGripperRequest(Request):
 
 @dataclass(frozen=True,kw_only=True)
 class SetGripperResult(Result):
+    release_scope: str | None = field(default=None, metadata={"omit_none":True})
+    release_requirement: dict | None = field(default=None, metadata={"omit_none":True})
     target_opening: float | None = None
     stable: bool | None = None
     steps_used: int | None = None
@@ -294,6 +296,7 @@ class MoveTipRequest(Request):
 
 @dataclass(frozen=True,kw_only=True)
 class MoveTipResult(Result):
+    executed_target_position_m: list[float] | None = field(default=None, metadata={"omit_none":True})
     orientation_xyzw: list[float] | None = None
     target_position_m: list[float] | None = None
     command_completed: bool | None = None

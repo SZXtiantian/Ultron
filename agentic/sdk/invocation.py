@@ -39,8 +39,10 @@ class Channel:
             raise AgenticError('arguments','Dependencies must be operation handles from this SDK instance')
         if call._used:raise AgenticError('call_consumed','SDK call can only be submitted once')
         duration=timeout if timeout is not None else call._timeout
-        if duration is None:duration=call._method.contract.timeout(call._params)
-        if isinstance(duration,bool) or not isinstance(duration,(int,float)) or not 0<duration<=86400:
+        # The existing verification operation inherits the ACB lifetime, including queued VLM work.
+        if duration is None and call._method.contract.name!='evidence.verify':
+            duration=call._method.contract.timeout(call._params)
+        if duration is not None and (isinstance(duration,bool) or not isinstance(duration,(int,float)) or not 0<duration<=86400):
             raise AgenticError('arguments','Invalid operation timeout')
         call._used=True
         value=await self._transport.request('submit',capability=call._method.contract.name,

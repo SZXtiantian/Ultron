@@ -7,8 +7,9 @@ from agentic.sdk.memory.client import MemorySDK
 
 class SDK:
     def __init__(self,transport):
-        from agentic.sdk.spatial import PerceptionSDK, GraspSDK, PlacementSDK, PushSDK, MotionSDK, GeometrySDK
+        from agentic.sdk.spatial import EvidenceSDK, PerceptionSDK, GraspSDK, PlacementSDK, PushSDK, MotionSDK, GeometrySDK
         self._channel=Channel(transport)
+        self.evidence=EvidenceSDK(self._channel)
         self.geometry=GeometrySDK(self._channel)
         self.perception=PerceptionSDK(self._channel)
         self.grasp=GraspSDK(self._channel)

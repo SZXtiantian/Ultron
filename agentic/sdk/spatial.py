@@ -11,8 +11,8 @@ key = TOKEN
 common = {'before':key,'instance_id':key}
 destination = {**common,'object_frame':key,'destination_id':key,'yaw_rad':{'type':'number','minimum':-3.141593,'maximum':3.141593}}
 SPECS = [
-    ('perception.locate','Segment a named region in a current snapshot, fit its calibrated point cloud and save mask and points. Use object_id for tracked identity. backend defaults to the configured perception adapter.',
-     {'before':key,'target':_TARGET,'object_id':key,'backend':{'type':'string','enum':['sam3','grabcut']}}, ('before',),
+    ('perception.locate','Segment a named region in a current snapshot, fit its calibrated point cloud and save mask and points. Use object_id for tracked identity. confirm_stationary checks only surface continuity and does not return an instance. backend defaults to the configured perception adapter.',
+     {'before':key,'target':_TARGET,'object_id':key,'confirm_stationary':{'type':'boolean'},'backend':{'type':'string','enum':['sam3','grabcut']}}, ('before',),
      ['instance_id','object_id','observation_id','center_m','extent_m','yaw_rad','support_z_m','mask_ref','point_cloud_ref','quality']),
     ('grasp.plan','Use a measured instance from before to plan a WidowX grasp. Returns ranked candidates using observed contact, tolerance and calibrated IK. Use top_k and exclude_sections on the current observation. Explicit section addresses the original five-slab grid. With backend=graspgenx, use each candidate orientation_xyzw unchanged throughout approach/contact/inspection. For a transfer, supply destination_id from the same snapshot and optional next_instance_id/later_goals. operation_plan contains named approach, contact, inspection, optional clearance (lift vertically before transit if present), transit, release and retreat poses; each has position_m, orientation_xyzw, speed_scale. Verify actual effects between stages. Alternatives include switch costs from the inspection pose. After confirmed empty or lost payload, obtain a fresh snapshot, rebind its identity, and pass recovery_from (verification Operation ID) before moving. UNKNOWN needs supplementary evidence in place. step_budget includes estimated later work and retry headroom.',
      {**common,'recovery_from':key,'destination_id':key,'next_instance_id':key,'later_goals':{'type':'integer','minimum':0,'maximum':32},'backend':{'type':'string','enum':['geometry','graspgenx']},'section':{'type':'integer','minimum':0,'maximum':4},'top_k':{'type':'integer','minimum':1,'maximum':9},'exclude_sections':{'type':'array','maxItems':9,'items':{'type':'integer','minimum':0,'maximum':8}}},tuple(common),
@@ -42,7 +42,8 @@ result_fields={
 CONTRACTS={}
 for name,description,properties,required,outputs in SPECS:
     output=obj({field:result_fields[field] for field in ['status','reason',*outputs]},('status',),extra=True)
-    CONTRACTS[name]=Contract(name,description,obj(properties,required),output)
+    CONTRACTS[name]=Contract(name,description,obj(properties,required),output,
+                             timeout_s=180 if name=='grasp.plan' else 30)
 
 class Query(Request):
     def __init__(self,params):
@@ -60,9 +61,28 @@ class SpatialSDK:
         return Call(self.channel,Method(CONTRACTS[name],Query,dict),Query(params))
 
 
+VERIFY_INPUT = obj({
+    'observation_id': _TEXT, 'artifact_id': _TEXT, 'predicate': _TEXT,
+    'effect': {'type': 'string', 'enum': ['payload_held','supported_by','tip_at']}, 'target': _TEXT,
+    'instance_id':_TEXT,'destination_id':_TEXT,
+    'position_m':{'type':'array','minItems':3,'maxItems':3,'items':{'type':'number'}},
+    'before_artifact_id': _TEXT, 'grip_operation_id': _TEXT, 'pose_operation_id': _TEXT,
+    'binding_operation_id': _TEXT,
+    'methods': {'type':'array','minItems':1,'maxItems':3,
+                'items':{'type':'string','enum':['sensor','geometry','vlm']}},
+})
+
+
+class EvidenceSDK(SpatialSDK):
+    def verify(self, **params):
+        contract=Contract('evidence.verify','Verify a physical effect using owned evidence.',
+                          VERIFY_INPUT,obj({'status':{'enum':['PASS','FAIL','UNKNOWN']}},('status',),extra=True))
+        return Call(self.channel,Method(contract,Query,dict),Query(params))
+
+
 class PerceptionSDK(SpatialSDK):
-    def locate(self,before,target=None,object_id=None,backend=None):
-        return self.call('perception.locate',dict(before=before,target=target,object_id=object_id,backend=backend))
+    def locate(self,before,target=None,object_id=None,backend=None,confirm_stationary=None):
+        return self.call('perception.locate',dict(before=before,target=target,object_id=object_id,backend=backend,confirm_stationary=confirm_stationary))
 
 
 class GraspSDK(SpatialSDK):

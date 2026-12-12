@@ -21,10 +21,24 @@ from rgbd_evidence import load_frame
 def observed_collision(hand, pose, environment, support, travel, margin=.001):
     """Test the swept open hand against the local support plane and measured obstacles."""
     rotation, origin = pose[:3,:3], pose[:3,3]
+    # Exact broad phase: the linear swept polytope is contained by the
+    # union AABB of its start/end vertices. Z-index includes points at both boundaries.
+    points = hand.vertices @ rotation.T + origin
+    lo, hi = points.min(axis=0), points.max(axis=0)
+    if lo[2] < support:
+        return 'support_collision'
+    shift = -travel*rotation[:,2]
+    # A margin is applied to each local AABB axis below. Project that enlargement too.
+    pad = np.abs(rotation).sum(axis=1)*max(margin,0.) + 1e-7
+    lo,hi = lo+np.minimum(0.,shift)-pad, hi+np.maximum(0.,shift)+pad
+    if isinstance(environment,tuple):
+        environment,z = environment
+        environment=environment[np.searchsorted(z,lo[2]):np.searchsorted(z,hi[2],side='right')]
+    environment=environment[np.all((environment>=lo)&(environment<=hi),axis=1)]
+    if not len(environment):
+        return None
     local = (environment-origin) @ rotation
     for name, vertices, equations in hand.hulls:
-        if (vertices @ rotation[2] + origin[2]).min() < support:
-            return 'support_collision'
         lower, upper = vertices.min(axis=0)-max(0.,margin), vertices.max(axis=0)+max(0.,margin)
         lower[2] -= travel
         subset=local[np.all((local >= lower) & (local <= upper),axis=1)]
@@ -82,6 +96,7 @@ class Planner:
         cloud=np.asarray(shape.points_m,dtype='float32')
         # The release sampler handles centering and restores the input frame.
         start=time.monotonic()
+        # One frozen draw per planning request. All further proposals have analytic provenance.
         raw,scores=self.sampler.run_inference_batch([cloud],self.sampler,num_grasps=512,topk_num_grasps=512)[0]
         poses=raw.cpu().numpy().astype(float)
         scores=scores.cpu().numpy()
@@ -91,6 +106,40 @@ class Planner:
         folder=frame/('grasp-'+trial)
         folder.mkdir(mode=0o700)
         np.savez_compressed(folder/'proposals.npz',base_from_model=poses,confidence=scores)
+        planning_start=time.monotonic()
+        sorted_env=outside[np.argsort(outside[:,2])]
+        indexed=(sorted_env,np.ascontiguousarray(sorted_env[:,2]))
+        from contact_quality import pad_depth
+        # Preserve the immutable model samples beside all supported insertions.
+        original_count=len(poses)
+        adjusted=[(i,pad_depth(self.hand,p,cloud,info['support_z_m'],allow_reseat=True)) for i,p in enumerate(poses)]
+        adjusted=[(i,p) for i,p in adjusted if not np.array_equal(p,poses[i])]
+        sample_ids=[*range(original_count),*[i for i,_ in adjusted]]
+        proposals=poses[sample_ids]
+        poses=np.asarray([*poses,*[p for _,p in adjusted]])
+        scores=scores[sample_ids]
+        from instance_geometry import Scene
+        from ladder_geometry import grasp_sections
+        scene=Scene(xyz)
+        # Independent top-down cross-sections. Both directions are generated from
+        # the measured object axis, never by flipping a pretrained pose in place.
+        sections=grasp_sections(shape,info['support_z_m'],self.hand.descriptor['extents_open'][0],
+                                scene.points,samples=9)
+        supplements=[]
+        for section in sections[:4]:
+            for sign in (1,-1):
+                x=sign*np.array([-np.sin(shape.yaw_rad),np.cos(shape.yaw_rad),0.])
+                z=np.array([0.,0.,-1.])
+                pose=np.eye(4)
+                pose[:3,:3]=np.column_stack([x,np.cross(z,x),z])
+                pose[:3,3]=np.asarray(section['position_m'])-self.hand.tcp(pose,ik)[0]
+                supplements.append((section,pad_depth(self.hand,pose,cloud,info['support_z_m'])))
+        sampled=len(poses)
+        if supplements:
+            poses=np.concatenate([poses,np.array([p for _,p in supplements])])
+            proposals=np.concatenate([proposals,poses[sampled:]])
+            sample_ids.extend([None]*len(supplements))
+            scores=np.r_[scores,[s['score'] for s,_ in supplements]]
         key=lambda name: str((folder/name).relative_to(store))
         old=[r for r in args.get('_rejected',[]) if r.get('object_id')==info['object_id']]
         # Map prior contact into today's base frame only for pose-consistent RGB-D reidentification.
@@ -137,13 +186,20 @@ class Planner:
                 similarity=np.exp(-np.sum((delta/[.20,.3,.25,.2])**2,axis=1)/2)
                 angle=np.asarray([pose_distance(p,prior['model_pose']) for p in poses])
                 ranking=ranking-2.*similarity*np.exp(-.5*(angle/.35)**2)
+        from contact_quality import robustness, approach_clear, TCP_M, surface_normals, contact_pair
+        from observed_collision import ObservedCollision
+        collision=ObservedCollision(self.urdf,ik,scene,cloud)
+        # Sample lateral localization uncertainty at the projected depth-pixel scale.
+        from scipy.spatial import cKDTree
+        pitch=float(np.median(cKDTree(cloud).query(cloud[::4],k=2)[0][:,1]))
+        error=TCP_M+2*pitch
+        normals=surface_normals(cloud)
+        timings={'proposal_preparation':time.monotonic()-planning_start}
+        limit=args.get('top_k',3)
         status=[None]*len(poses)
-        for i in np.argsort(-ranking,kind='stable'):
+        survivors=[]
+        for i in [*np.argsort(-ranking[:sampled],kind='stable'), *range(sampled,len(poses))]:
             i=int(i)
-            if len(selected)>=args.get('top_k',3):
-                status[i]='beyond_top_k'
-                rejected['beyond_top_k']+=1
-                continue
             pose=poses[i]
             direction=pose[:3,2]
             tip,rot,vector=measured[i]
@@ -152,7 +208,7 @@ class Planner:
             inspect=tip+np.array([0.,0.,.075])
             approach=tip-.075*direction
             if not reason:
-                reason=observed_collision(self.hand,pose,outside,info['support_z_m'],.075)
+                reason=observed_collision(self.hand,pose,indexed,info['support_z_m'],.075)
             if not reason and observed_collision(self.hand,pose,cloud,info['support_z_m'],.075,margin=-.001):
                 reason='target_intersects_open_link'
             centre=self.hand.descriptor['offset_open']
@@ -170,48 +226,102 @@ class Planner:
                             and pose_distance(pose,prior['model_pose'])<.25):
                         reason='previously_failed_contact'
                         break
+            if reason:
+                status[i]=reason
+                rejected[reason]+=1
+                continue
+            survivors.append((i,approach,tip,inspect,rot,inside,jaw_support))
+        timings['geometry']=time.monotonic()-planning_start-sum(timings.values())
+        pairs={}
+        from contact_quality import batch_ik
+        for i,app,tip,lift,rot,inside,jaw in survivors:
+            pairs[i]=contact_pair(cloud,normals,poses[i],self.hand)
+        # Simultaneously solve the three endpoint targets for all geometric survivors.
+        batch=batch_ik(ik,[(point,rot) for _,app,tip,lift,rot,_,_ in survivors for point in (app,tip,lift)])
+        timings['contact_and_ik']=time.monotonic()-planning_start-sum(timings.values())
+        for j,(i,approach,tip,inspect,rot,inside,jaw_support) in enumerate(survivors):
+            pose=poses[i]
+            direction=pose[:3,2]
+            vector=measured[i][2]
+            checks=batch[3*j:3*j+3]
+            reason=None
+            if any(check['status']!='FEASIBLE' for check in checks):
+                reason='unreachable'
+            elif any(np.linalg.norm(tip-c['position_m'])<.005 and pose_distance(pose,c['model_pose'])<.22 for c in selected):
+                reason='similar_to_higher_ranked_candidate'
+            elif len(selected)>=max(16,limit) and i<sampled:
+                reason='outside_path_beam'
             if not reason:
-                if any(np.linalg.norm(tip-c['position_m'])<.005 and pose_distance(pose,c['model_pose'])<.22 for c in selected):
-                    reason='similar_to_higher_ranked_candidate'
-            if not reason:
-                checks=[]
-                for pt in (approach,tip,inspect):
-                    check=ik.solve_rotation(pt,rot)
-                    if check['status']!='FEASIBLE':
-                        reason='unreachable'
-                        break
-                    checks.append(check)
+                quality=robustness(self.hand,pose,cloud,outside,info['support_z_m'],error)
+                if quality is None:reason='unconfirmed_pad_clearance_or_overlap'
+                elif not approach_clear(ik,collision,stamp,approach,tip,inspect,rot):reason='approach_or_lift_path'
             if reason:
                 rejected[reason]+=1
                 status[i]=reason
                 continue
+            quality.update(pairs[i])
             width=float(np.ptp(inside[:,0]))
             fill=np.clip(width/extents[0],0.,1.)
             control=dict(opening=0.)
             if mode!='zero':
                 control.update(settle_steps=int(np.ceil(5+3*(1-fill))),speed_scale=round(float(.45+.35*fill),3))
-            selected.append(dict(position_m=tip.tolist(),orientation_xyzw=Rotation.from_matrix(rot).as_quat().tolist(),
-                model_pose=pose.tolist(),candidate_id=trial+'-'+str(i),sample_index=i,confidence=float(scores[i]),
+            selected.append(dict(robustness=quality,position_m=tip.tolist(),orientation_xyzw=Rotation.from_matrix(rot).as_quat().tolist(),
+                model_pose=pose.tolist(),source='graspgenx' if i<sampled else 'geometry',proposal_pose=proposals[i].tolist(),
+                approach_direction=direction.tolist(),closing_direction=pose[:3,0].tolist(),
+                insertion_delta_z_m=float(pose[2,3]-proposals[i,2,3]),required_opening_m=width,
+                depth_m=float(max(0.,extents[2]/2-np.quantile(inside[:,2],.10))),
+                candidate_id=trial+'-'+str(i),sample_index=sample_ids[i],confidence=float(scores[i]) if i<sampled else None,
+                geometry_score=float(scores[i]) if i>=sampled else None,
                 approach_m=approach.tolist(),inspection_m=inspect.tolist(),kinematics=checks,ik='feasible',
                 width_m=width,jaw_support=jaw_support,axis_fraction=float((tip[:2]-shape.center_m[:2])@axis/max(.001,shape.extent_m[0])),
                 features=vector,rank_score=float(ranking[i]),control=control))
             status[i]='selected'
+        timings['path_and_perturbation']=time.monotonic()-planning_start-sum(timings.values())
+        def order(c):
+            # Disturbance lever: prefer bilateral engagement with a short moment arm,
+            # level closing axis, and no large initial wrist excursion.
+            q=c['robustness']
+            pose=np.asarray(c['model_pose'])
+            wrist=Rotation.from_quat(c['orientation_xyzw'])
+            current=Rotation.from_matrix(np.asarray(stamp['proprioception']['flange_pose_base'])[:3,:3])
+            twist=float((wrist*current.inv()).magnitude())
+            lever=float(np.linalg.norm(np.asarray(c['position_m'])[:2]-shape.center_m[:2]))
+            risk=(lever+error)*abs(pose[2,0])/max(error,c['width_m']*q['engagement_ratio'])
+            q.update(moment_proxy=float(risk),wrist_turn_rad=twist)
+            return (q['valid_samples']*2<q['sample_count'], twist>np.pi/2,
+                    q['engagement_ratio']<.25, not q['opposed_patch'],
+                    q['friction_cone_angle_rad'], risk, -q['valid_samples'], -c['rank_score'])
+        selected.sort(key=order)
+        contact_order=[c['candidate_id'] for c in selected]
+        # A local top-k may miss the only reachable release. Search a bounded extra beam.
+        selected=selected[:(max(9,limit) if args.get('destination_id') else limit)]
         data=dict(status='PASS' if selected else 'UNKNOWN',reason='qualified_candidates' if selected else 'no_executable_sample',
                   candidates=selected,method='graspgenx',instance_id=info['instance_id'],object_id=info['object_id'],
                   observation_id=info['observation_id'],frame_id='base',point_cloud_ref=info['point_cloud_ref'],
                   proposals_ref=key('proposals.npz'),audit_ref=key('plan.json'),inference_s=inference_s,
-                  samples=len(poses),rejected=dict(rejected),adaptation=mode)
+                  samples=original_count,inference_batches=1,evaluated_poses=len(poses),rejected=dict(rejected),adaptation=mode)
         if args.get('_feedback_operation'):
             data['recovery_operation']=args['_feedback_operation']
         if selected:
             data.update(selected[0])
         if args.get('destination_id') and selected:
-            from instance_geometry import Scene
             from transfer_planning import complete_plans
-            data=complete_plans(store,args,info,shape,Scene(xyz),ik,stamp,data)
-        (folder/'plan.json').write_text(json.dumps(dict(result=data,outcomes=status,descriptor=self.hand.descriptor,
+            data=complete_plans(store,args,info,shape,scene,ik,stamp,data)
+        timings['transfer']=time.monotonic()-planning_start-sum(timings.values())
+        # Preserve provenance and pre-transfer rejection reasons even if no complete route fits.
+        data.setdefault('rejected',dict(rejected))
+        if args.get('_feedback_operation'):
+            data['recovery_operation']=args['_feedback_operation']
+        audit=dict(contact_order=contact_order,beam=[c['candidate_id'] for c in selected],
+                   returned=[c['candidate_id'] for c in data['candidates']],
+                   trial=trial,poses=poses.tolist(),endpoint_checks={i:batch[3*j:3*j+3]
+                     for j,(i,*_) in enumerate(survivors)})
+
+        data.update(planning_s=timings,inference_s=inference_s,samples=original_count,
+                    inference_batches=1,audit_ref=key('plan.json'),proposals_ref=key('proposals.npz'))
+        (folder/'plan.json').write_text(json.dumps(dict(result=data,outcomes=status,source_indices=sample_ids,descriptor=self.hand.descriptor,
             excluded_from_previous_attempts=old,features=[v for _,_,v in measured],
-            ranking=ranking.tolist(),public_camera_metadata=str(frame/'metadata.json'))))
+            stages=audit,contact_pairs=pairs,ranking=ranking.tolist(),public_camera_metadata=str(frame/'metadata.json'))))
         return data
 
 

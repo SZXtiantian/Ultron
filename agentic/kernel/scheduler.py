@@ -51,7 +51,10 @@ class Scheduler:
                     (capability.kind == 'model' or (capability.queue == 'perception' and capability.kind == 'query')))
         duration = timeout
         if duration is None and not verifying:
-            duration = contract.timeout(params) if contract else self.timeout
+            metadata=capability.metadata or {}
+            manifest=metadata.get('manifest',{}) if name.startswith('app.') else {}
+            default=manifest.get('execution',{}).get('budget',{}).get('max_duration_s',self.timeout)
+            duration=contract.timeout(params) if contract else metadata.get('timeout_s',default)
         if duration is not None and (isinstance(duration, bool) or not isinstance(duration, (int, float)) or not math.isfinite(duration) or not 0 < duration <= 86400):
             raise AgenticError("arguments", "Invalid operation timeout")
         if not isinstance(after, (tuple, list)) or any(not isinstance(x, str) for x in after):

@@ -1,0 +1,22 @@
+id = "guarded_transfer"
+description = "Transfer ONE observed object onto an observed support using calibrated RGB-D, ranked contact planning, verified pickup, transport and release with up to two local retries. Call await apps.run('guarded_transfer', before=photo['artifact_id'], source_id=obj['object_id'], destination_id=dst['object_id']) using two successful perception.locate bindings in that same latest frame. Optional retries is 0..2. Check effect_verified. Reobserve after any motion. Verify the full goal separately."
+parameters = ["before", "source_id", "destination_id"]
+optional_parameters = ["retries"]
+
+[execution]
+mode = "checkpointed"
+version = "1"
+[execution.budget]
+max_duration_s = 1800
+max_local_retries = 2
+[execution.preconditions]
+required = ["current_identity", "open_gripper", "reachable_trajectory"]
+[execution.expected_effects]
+required = ["supported_by"]
+[execution.local_adaptation]
+allowed = ["restore_view", "remeasure", "reselect_contact", "bounded_pose_correction"]
+[execution.handoff]
+conditions = ["ambiguous_observation", "uncertain_device", "exhausted_options"]
+
+[resource_scopes]
+transfer = ["mock.arm", "mock.gripper", "mock.camera", "mock.base"]

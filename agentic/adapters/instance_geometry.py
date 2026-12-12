@@ -17,10 +17,22 @@ class Scene:
             raise ValueError('insufficient_scene_depth')
 
     def column_top(self, centres, radius, missing):
+        from scipy.spatial import cKDTree
+        if not hasattr(self, '_columns'):
+            self._columns=cKDTree(self.points[:,:2])
+            self._height_cache={}
         heights = []
         for xy in centres:
-            z = self.points[np.linalg.norm(self.points[:, :2]-xy, axis=1)<radius, 2]
-            heights.append(float(np.percentile(z, 90)) if len(z)>=3 else missing)
+            key=(float(xy[0]),float(xy[1]),float(radius))
+            if key in self._height_cache:
+                heights.append(self._height_cache[key])
+                continue
+            idx=self._columns.query_ball_point(xy,radius+1e-7)
+            subset=self.points[idx]
+            z=subset[np.linalg.norm(subset[:,:2]-xy,axis=1)<radius,2]
+            if len(z)>=3:
+                self._height_cache[key]=float(np.percentile(z,90))
+            heights.append(self._height_cache.get(key,missing))
         return np.asarray(heights)
 
 
@@ -135,8 +147,17 @@ def resolve_instance(store, frame, key, tracks, image, xyz, load, segment):
     _,source=detection(store,old,track['instance_id'])
     if old==frame:return detection(store,frame,track['instance_id'])
     stamp=json.loads((store/frame/'metadata.json').read_text())
-    region,association=project_track(store,source,image,xyz,stamp,load,track.get("carry"))
-    info=measure(store,dict(before=frame,target=region),image,xyz,segment)
+    from instance_tracking import stationary_mask
+    stationary=None if track.get('carry') else stationary_mask(store,source,image,xyz,stamp,load)
+    if stationary is None:
+        region,association=project_track(store,source,image,xyz,stamp,load,track.get("carry"))
+        info=measure(store,dict(before=frame,target=region),image,xyz,segment)
+    else:
+        mask,association=stationary
+        y,x=np.unravel_index(cv2.distanceTransform(mask.astype('uint8'),cv2.DIST_L2,5).argmax(),mask.shape)
+        region=dict(source['region'],pixel=[int(x),int(y)])
+        info=measure(store,dict(before=frame,target=region),image,xyz,lambda *_:mask)
+        info['method']='registered_rgbd_continuity'
     info.update(object_id=source.get('object_id',source['instance_id']),association=association,
                 source_instance_id=source['instance_id'],source_observation_id=old)
     write_instance(store,info)
@@ -247,6 +268,20 @@ def plan(store, params, load, segment):
     if xyz is None:
         raise ValueError('depth_unavailable')
     if kind=='perception.locate':
+        if params.get('confirm_stationary'):
+            from instance_tracking import stationary_mask
+            key=params.get('object_id')
+            prior=next((r for r in params.get('_tracks',[]) if key and r.get('object_id')==key),None)
+            if not prior or prior.get('carry'):
+                return dict(status='UNKNOWN',reason='missing_static_reference')
+            _,source=detection(store,prior['observation_id'],prior['instance_id'])
+            check=stationary_mask(store,source,image,xyz,json.loads((store/params['before']/'metadata.json').read_text()),
+                                  load,visibility_check=True)
+            if check is None:
+                return dict(status='UNKNOWN',reason='surface_changed_or_occluded')
+            # A consistency test does not create a new segmentation or authorize planning.
+            return dict(status='PASS',reason='surface_stationary',confirmed_id=key,
+                        reference=prior['instance_id'],current_frame=params['before'],quality=check[1])
         if 'object_id' in params:
             _,info=resolve_instance(store,params['before'],params['object_id'],params.get('_tracks',[]),image,xyz,load,segment)
             return info

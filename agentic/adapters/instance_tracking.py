@@ -89,3 +89,71 @@ def project_track(store, source, current_image, current_xyz, current_stamp, load
     if carry:
         match.update(predicted_center_m=expected.tolist(),source_operation_ids=carry['source_operation_ids'])
     return region,match
+
+
+def stationary_mask(store, source, current, xyz, stamp, load, *, visibility_check=False):
+    """Propagate only a nearly fully observed fixed-camera surface, never a name or pose prior."""
+    folder=store/source['observation_id']
+    original=json.loads((folder/'metadata.json').read_text())
+    if original['frame_id']!=stamp['frame_id'] or original['acquired_at']>=stamp['acquired_at']:
+        return None
+    rgb, base=load(folder)
+    if base is None or base.shape!=xyz.shape or current.shape!=rgb.shape:
+        return None
+    mask=cv2.imread(str(folder/('instance-'+source['instance_id'])/'mask.png'),0)
+    if mask is None or mask.shape!=xyz.shape[:2]:
+        return None
+    valid=(mask>0)&np.isfinite(base).all(2)
+    elevated=valid&(base[:,:,2]>source['support_z_m']+.002)
+    if elevated.sum()<48:
+        return None
+    delta=np.linalg.norm(xyz-base,axis=2)
+    residual=np.linalg.norm(current.astype(float)-rgb,axis=2)
+    matched=valid&(delta<=.002)&(residual<=40.)
+    coverage=float(matched[elevated].mean())
+    if visibility_check:
+        # A nearer depth can explain missing pixels, but never votes for the object.
+        # Require a majority observation spanning the object and no exposed moved surface.
+        with np.load(folder/'rgbd.npz') as archive:
+            origin=archive['base_from_camera'][:3,3]
+        depth=np.linalg.norm(xyz-origin,axis=2)
+        prior_depth=np.linalg.norm(base-origin,axis=2)
+        occlusion=(depth<prior_depth-.01)&elevated
+        exposed=elevated&~occlusion
+        if coverage<.60 or matched[exposed].mean()<.95:
+            return None
+        _,axes=np.linalg.eigh(np.cov(base[elevated][:,:2].T))
+        spans=np.ptp(xyz[matched&elevated][:,:2]@axes,axis=0)
+        original_spans=np.ptp(base[elevated][:,:2]@axes,axis=0)
+        if np.any(spans<.70*original_spans) or np.max(spans)<.90*np.max(original_spans):
+            return None
+        return matched,dict(method='visible_surface_consistency',coverage=coverage,
+                            occluded_fraction=float(occlusion.sum()/elevated.sum()),
+                            p95_displacement_m=float(np.quantile(delta[matched],.95)))
+    if coverage<.95 or matched.sum()<.90*valid.sum():
+        # A sub-pixel slip can change individual RGB values sharply at an edge.
+        # Retain the same 2 mm and color gates in registered 3-D, with reverse coverage.
+        from scipy.spatial import cKDTree
+        neighborhood=cv2.dilate(valid.astype('uint8'),np.ones((9,9),'uint8'))>0
+        search=neighborhood&np.isfinite(xyz).all(2)&(xyz[:,:,2]>source['support_z_m']+.002)
+        if search.sum()<48:
+            return None
+        d,idx=cKDTree(xyz[search]).query(base[elevated],k=10)
+        color=np.linalg.norm(current[search][idx].astype(float)-rgb[elevated][:,None],axis=2)
+        ok=(d<=.002)&(color<=40.)
+        coverage=float(ok.any(1).mean())
+        if coverage<.95:
+            return None
+        matched=np.zeros_like(valid)
+        matched.flat[np.flatnonzero(search)[idx[ok]]]=True
+        if not .9*elevated.sum()<=matched.sum()<=1.1*elevated.sum():
+            return None
+        delta[matched]=cKDTree(base[elevated]).query(xyz[matched])[0]
+    # Prevent an unchanged patch at only one end from anchoring a displaced object.
+    old=base[elevated]
+    _,axes=np.linalg.eigh(np.cov(old[:,:2].T))
+    visible=xyz[matched]
+    if np.any(np.ptp(visible[:,:2]@axes,axis=0)<.9*np.ptp(old[:,:2]@axes,axis=0)):
+        return None
+    return matched,dict(method='registered_rgbd_continuity',coverage=coverage,
+                        p95_displacement_m=float(np.quantile(delta[matched],.95)))

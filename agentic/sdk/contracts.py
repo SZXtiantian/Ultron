@@ -196,7 +196,8 @@ ladder_result('robot.status', {'step': {'type':'integer'}, 'frame_id':TEXT, 'pos
 ladder_result('robot.arm_pose', {'frame_id':TEXT, 'position_m':VEC3, 'orientation_xyzw':POSE['orientation_xyzw']})
 ladder_result('robot.gripper_state', {'opening':num(0,1), 'acquired_at':num()})
 ladder_result('robot.set_gripper', {'opening':num(0,1), 'acquired_at':num(), 'command_completed':BOOL, 'target_reached':BOOL},
-              {'target_opening':num(0,1),'stable':BOOL,'steps_used':{'type':'integer','minimum':0}})
+              {'release_scope':{'enum':['cleared','outstanding']},'release_requirement':{'type':'object'},
+               'target_opening':num(0,1),'stable':BOOL,'steps_used':{'type':'integer','minimum':0}})
 ladder_result('robot.point_cloud', {k:v for k,v in CONTRACTS['robot.point_cloud'].output_schema['properties'].items()
                                   if k not in ('simulated','physical_pulses')})
 define('robot.pixel_to_base','Read calibrated depth at a pixel of a current snapshot; output XYZ metres in robot base frame',
@@ -204,7 +205,7 @@ define('robot.pixel_to_base','Read calibrated depth at a pixel of a current snap
        obj({**SIM,'position_m':VEC3,'frame_id':TEXT},('simulated','position_m','frame_id')))
 define('robot.move_tip','Translate the fingertip to an absolute XYZ in base-frame metres with current gripper and optional base yaw relative to the initial downward pose',
        obj({'position_m':VEC3,'yaw_rad':num(-3.141593,3.141593),'pitch_rad':num(-0.523599,0.523599),'orientation_xyzw':{'type':'array','items':num(-1,1),'minItems':4,'maxItems':4},'speed_scale':num(.25,1)},('position_m',)),obj({**SIM,'position_m':VEC3,'frame_id':TEXT,'target_reached':BOOL,
-        'target_position_m':VEC3,'orientation_xyzw':POSE['orientation_xyzw'],'command_completed':BOOL,'command_may_have_been_sent':BOOL,
+        'target_position_m':VEC3,'executed_target_position_m':VEC3,'orientation_xyzw':POSE['orientation_xyzw'],'command_completed':BOOL,'command_may_have_been_sent':BOOL,
         'translation_error_m':num(0),'rotation_error_rad':num(0),'elapsed_s':num(0),
         'steps_used':{'type':'integer','minimum':0},'termination_reason':TEXT},
        ('simulated','position_m','frame_id','target_reached')),effect='motion')

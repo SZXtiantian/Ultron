@@ -93,6 +93,8 @@ def support_reference(history, key, name, binding_id=None):
     for op in reversed(history):
         info=op.get('result') or {}
         if op['capability']!='perception.locate' or op['state']!='succeeded' or info.get('status')!='PASS':continue
+        if not info.get('instance_id') or not info.get('name'):
+            continue
         stable=info.get('object_id') or info.get('instance_id')
         if key:
             if key in (stable,info.get('instance_id')):return op

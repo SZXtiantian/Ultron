@@ -74,6 +74,8 @@ class WidowXHand:
             hull = ConvexHull(np.unique(points,axis=0))
             self.hulls.append((name, hull.points[hull.vertices], hull.equations))
 
+        self.vertices = np.concatenate([v for _,v,_ in self.hulls])
+
     def observed_jaw_support(self, points_model):
         """Check observed material in both opposing finger travel ranges."""
         relative = points_model - self.closed_center

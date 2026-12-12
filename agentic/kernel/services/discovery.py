@@ -25,16 +25,7 @@ _BIND_INPUT = obj({
     'targets': {'type': 'array', 'minItems': 1, 'maxItems': 16, 'items': _TARGET},
     'method': {'type':'string','enum':['auto','geometry','vlm']},
 }, ('artifact_id', 'targets'))
-_VERIFY_INPUT = obj({
-    'observation_id': _TEXT, 'artifact_id': _TEXT, 'predicate': _TEXT,
-    'effect': {'type': 'string', 'enum': ['payload_held','supported_by','tip_at']}, 'target': _TEXT,
-    'instance_id':_TEXT,'destination_id':_TEXT,
-    'position_m':{'type':'array','minItems':3,'maxItems':3,'items':{'type':'number'}},
-    'before_artifact_id': _TEXT, 'grip_operation_id': _TEXT, 'pose_operation_id': _TEXT,
-    'binding_operation_id': _TEXT,
-    'methods': {'type':'array','minItems':1,'maxItems':3,
-                'items':{'type':'string','enum':['sensor','geometry','vlm']}},
-})
+from agentic.sdk.spatial import VERIFY_INPUT as _VERIFY_INPUT
 
 
 def text_arg(value):
@@ -185,7 +176,8 @@ class Discovery:
                                     rejected=event['rejected']
                                 else:rejected=[]
                         return _output(await compare(kernel,python,dict(operation=_name,_tracks=tracks,_rejected=rejected,**feedback,_urdf=kernel.config.vision.get('kinematics_urdf'),**params)))
-                    meta={'input_schema':schema,'parameters':list(schema['properties']),'output_schema':contract.output_schema}
+                    meta={'input_schema':schema,'parameters':list(schema['properties']),'output_schema':contract.output_schema,
+                          'timeout_s':contract.timeout_s}
                     self.catalog.register(Capability(name,description,gpu if name in ('grasp.plan','perception.locate','geometry.spatial_relation') else (),geometric,partial(validate,schema=schema),
                                                      resource_resolver=partial(perception_usage,name),
                                                      queue='perception',kind='query',metadata=meta))
@@ -280,7 +272,8 @@ class Discovery:
             accept=lambda v:True
             self.catalog.register(Capability(name,meta.get('description',meta['id']),(),bind(meta['id']),
                     arguments({k:accept for k in meta['parameters']},{k:accept for k in meta.get('optional_parameters',[])}),
-                    metadata={'manifest':meta,'version':meta.get('execution',{}).get('version',version),
+                    metadata={'manifest':meta,'parameters':[*meta['parameters'],*meta.get('optional_parameters',[])],
+                              'version':meta.get('execution',{}).get('version',version),
                               'implementation_sha256':version}))
         return apps.catalog()
 
@@ -601,7 +594,7 @@ class Discovery:
                     receipt_context['object_id']=binding[1].get('object_id')
                     receipt_context['active_references']['binding_operation_id']=binding[0]['id']
                 named={o['result'].get('object_id') for o in prior if o['capability']=='perception.locate'
-                       and (o.get('result') or {}).get('status')=='PASS' and o['result']['name'].casefold()==target.casefold()}
+                       and (o.get('result') or {}).get('status')=='PASS' and o['result'].get('instance_id') and o['result'].get('name','').casefold()==target.casefold()}
                 if not binding and (instance_id or re.fullmatch('[0-9a-f]{32}',target) or len(named)>1):
                     return answer('UNKNOWN','unresolved_target_identity','provenance')
                 if 'geometry' in methods and 'perception.compare_instance' in self.catalog.capabilities:
@@ -638,9 +631,30 @@ class Discovery:
                     context.update(reference_region={k:instance.get(k) for k in ('artifact_id','name','pixel','bounds','instance_id','object_id')},
                                    images_in_order=[f['result']['artifact_id'] for f in frames])
                     refs.extend([bind['id'],anchor['id']]);causes.extend([bind['id'],anchor['id']]);artifacts.append(instance['artifact_id'])
-                predicate = ('Verify retention of '+label+' in the final image against the supplied reference. A yes requires the same '
-                             'identifiable object visibly displaced from its original support, clear of it, '
-                             'and supported by the gripper in the second image. Motion of the arm alone, '
+                # A binding frame can precede the pre-close view. Index by role, never by a fixed
+                # ordinal. Only an earlier observation of this same verified grip is a useful reference.
+                held = next((v for v in reversed(history) if v['capability']=='evidence.verify'
+                             and v['state']=='succeeded' and v.get('finished_at')
+                             and grip['finished_at'] <= v['finished_at'] <= measured['started_at']
+                             and (v.get('result') or {}).get('effect')=='payload_held'
+                             and v['result'].get('status')=='PASS'
+                             and v['result'].get('active_references',{}).get('grip_operation_id')==grip['id']
+                             and v['result'].get('object_id') and v['result']['object_id']==receipt_context.get('object_id')),None)
+                if held:
+                    prior_image=next((o for o in history if o['id']==held['result']['source_operation_id']
+                                      and o['state']=='succeeded' and (o.get('result') or {}).get('image_available')),None)
+                    if prior_image and prior_image['id'] not in {f['id'] for f in frames}:
+                        frames.insert(-1,prior_image)
+                        refs.extend([held['id'],prior_image['id']])
+                        causes.extend([held['id'],prior_image['id']])
+                        artifacts.append(prior_image['result']['artifact_id'])
+                context['images_in_order']=[dict(artifact_id=f['result']['artifact_id'],
+                    role=('current' if f['id']==photo['id'] else 'before_closure' if f['id']==before['id']
+                          else 'earlier_inspection' if f['started_at']>grip['finished_at'] else 'identity_reference'))
+                    for f in frames]
+                predicate = ('Verify retention of '+label+' ONLY in the final (current) image. Earlier views establish identity '
+                             'and motion only. A yes requires the same identifiable object visibly clear of its support '
+                             'and supported by the gripper in the final image. Motion of the arm alone, '
                              'overlap in projection, or an occluded object is insufficient. '
                              'Return no for a visibly empty grip or an object remaining on its support, '
                              'and unknown if the images cannot distinguish these outcomes.')

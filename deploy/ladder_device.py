@@ -58,7 +58,11 @@ class Device:
             actual, orientation = self.measured()
             err = float(np.linalg.norm(actual-target))
             angle = float((orientation.inv()*goal).magnitude())
-            samples.append(dict(step=self.arm.observation['step'], position_m=actual.tolist(),
+            command_rotation = Rotation.from_matrix(self.command[:3,:3])
+            command_tip = self.command[:3,3] + command_rotation.apply(self.offset)
+            samples.append(dict(command_position_m=command_tip.tolist(),
+                                command_orientation_xyzw=command_rotation.as_quat().tolist(),
+                                step=self.arm.observation['step'], position_m=actual.tolist(),
                                 orientation_xyzw=orientation.as_quat().tolist(),
                                 joint_positions_rad=np.asarray(self.arm.observation.get('joints',[])).reshape(-1).tolist(),
                                 translation_error_m=err, rotation_error_rad=angle))
@@ -90,7 +94,8 @@ class Device:
                       steps_used=len(samples)-1, elapsed_s=time.monotonic()-started,
                       termination_reason='reached' if reached else reason)
         with (self.out/'tcp.jsonl').open('a') as log:
-            print(json.dumps(dict(result=result,samples=samples)),file=log)
+            print(json.dumps(dict(result=result,samples=samples,target_orientation_xyzw=goal.as_quat().tolist(),
+                                  interpolated_steps=min(count,40),settle_steps=len(samples)-1-min(count,40))),file=log)
         return result
 
     def capture(self, kind):
@@ -191,13 +196,18 @@ class Device:
             travel = [opening]
             stable = False
             minimum = int(args.get('settle_steps',0))
-            for _ in range(max(self.arm._config.gripper_steps,minimum)):
+            # Complete at most one additional stability window when closure is still settling.
+            limit=max(self.arm._config.gripper_steps,minimum)
+            for _ in range(limit + (4 if target == 0 else 0)):
                 self.arm.step(self.command, target)
                 travel.append(float(np.clip(self.arm.observation['gripper'],0,1)))
                 stable = len(travel)>3 and max(travel[-4:])-min(travel[-4:])<.005
                 if stable and len(travel)-1 >= minimum:
                     break
             actual = travel[-1]
+            with (self.out/'aperture.jsonl').open('a') as log:
+                print(json.dumps(dict(target=target,measured=travel,stable=stable,
+                                      end_step=self.arm.observation['step'])),file=log)
             return dict(**tag, opening=actual, acquired_at=time.time(), command_completed=True,
                         target_opening=target, stable=stable, steps_used=len(travel)-1,
                         target_reached=abs(target-actual)<0.05)

@@ -88,3 +88,58 @@ class HandCalibration(unittest.TestCase):
         flange=wrist@ik.tail
         np.testing.assert_allclose(rot,flange[:3,:3]@CANONICAL_TO_WIDOWX.T)
         np.testing.assert_allclose(tip,flange[:3,3]+rot@ik.tip_offset)
+
+    def test_observed_blocker_and_support_survive_broad_phase(self):
+        import numpy as np
+        sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'agentic/adapters'))
+        from graspgenx_hand import WidowXHand
+        from graspgenx_ladder import observed_collision
+        hand=WidowXHand(os.environ['ULTRON_TEST_WIDOWX_URDF'])
+        p=np.eye(4)
+        p[2,3]=.5
+        v=max(hand.hulls,key=lambda h:len(h[1]))[1]
+        center=v.mean(0)+p[:3,3]
+        e=np.array([center-[0.,0.,.04],center+[0.,0.,1.]])
+        z=e[:,2]
+        self.assertEqual(observed_collision(hand,p,(e,z),0.,.075),'observed_obstacle_collision')
+        self.assertEqual(observed_collision(hand,p,(e,z),1.,.075),'support_collision')
+        self.assertIsNone(observed_collision(hand,p,(e[1:],z[1:]),0.,.075))
+
+    def test_contact_requires_both_sides_of_the_closed_gap(self):
+        import numpy as np
+        sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'agentic/adapters'))
+        from contact_quality import contact_pair
+        from graspgenx_hand import WidowXHand
+        hand=WidowXHand(os.environ['ULTRON_TEST_WIDOWX_URDF'])
+        patch=np.array([[.016,y,z] for y in (-.002,0.,.002) for z in (-.001,.001)])
+        points=np.vstack([patch,patch*[-1,1,1]])+hand.descriptor['offset_open']
+        normals=np.tile([1.,0.,0.],(len(points),1))
+        full=contact_pair(points,normals,np.eye(4),hand)
+        self.assertTrue(full['opposed_patch'])
+        self.assertAlmostEqual(full['friction_cone_angle_rad'],0.)
+        self.assertFalse(contact_pair(points[:6],normals[:6],np.eye(4),hand)['opposed_patch'])
+
+    def test_moved_or_fully_occluded_object_is_not_stationary(self):
+        import cv2
+        import json
+        import numpy as np
+        from tempfile import TemporaryDirectory
+        sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'agentic/adapters'))
+        from instance_tracking import stationary_mask
+        with TemporaryDirectory() as folder:
+            root=Path(folder)
+            (root/'old/instance-i').mkdir(parents=True)
+            cv2.imwrite(str(root/'old/instance-i/mask.png'),np.full((20,20),255,np.uint8))
+            (root/'old/metadata.json').write_text(json.dumps(dict(acquired_at=1,frame_id='base')))
+            cam=np.eye(4)
+            cam[2,3]=1.
+            np.savez(root/'old/rgbd.npz',base_from_camera=cam)
+            rgb=np.zeros((20,20,3),dtype=np.uint8)
+            y,x=np.indices((20,20))
+            base=np.dstack([x*.002,y*.002,np.full_like(x,.01,dtype=float)])
+            def check(data):
+                return stationary_mask(root,dict(instance_id='i',observation_id='old',support_z_m=0.),
+                    rgb,data,dict(frame_id='base',acquired_at=2),lambda path:(rgb,base),visibility_check=True)
+            self.assertIsNotNone(check(base))
+            self.assertIsNone(check(base+[.01,0.,0.]))
+            self.assertIsNone(check(base+[0.,0.,.05]))

@@ -37,7 +37,7 @@ After a confirmed failure obtain a fresh snapshot after any necessary legal reop
 and bind those returned instance IDs and artifact_id directly to grasp.plan. Bind returned plan fields directly to movement calls. Each named pose contains position_m, orientation_xyzw and speed_scale. Use the selected inspection, transit, release and retreat fields, including their orientations. Use optional clearance only when present. The planner-recommended waypoints and original receipt remain readable by operation ID.
 Across revisions you may read an owned plan by await sdk.invoke("operation.read",id=...) and use its ["result"].
 After any motion snapshot again before asking for new geometry. Historical frame IDs remain valid only for verification before/after comparisons.
-Select a new feasible contact from the current measured pose and remaining step_budget. Preserve object_id and verified subgoals.
+On confirmed failure, a measured grasp_attempt can include recovery_costs and unallocated_steps. These are estimates from the inspected pose. Unless the current image shows that a retreat is necessary, obtain a new frame after the safe reopen before spending the margin on motion. Select a new feasible contact from the current measured pose and remaining step_budget. Preserve object_id and verified subgoals.
 Avoid redundant commands when the measured gripper opening already satisfies the next stage. Read the bound device's effect requirements. A held check on a device requiring inspection needs an acknowledged inspection displacement after closure and a subsequent image; checking before that displacement cannot establish retention.
 If holding is confirmed but a motion missed, repair only the remaining path. If retention is uncertain supplement evidence in place.
 Use the pose angles returned with each candidate or waypoint. You can request verification of a relation
@@ -46,7 +46,7 @@ For physical changes use evidence.verify with a fresh observation_id or artifact
 or cite a goal-specific verified installed App receipt. WAIT or ASK_USER takes "reason". ABORT requires "reason".
 You may continue discovery, repair a failed plan, or request missing evidence within the available budget.
 If the simulator disconnects during a motion, keep motion uncertainty and isolation. Request evidence.terminal_frame;
-if a post-command frame is available, verify the user goal on that artifact through evidence.verify with no intermediate effect.
+if a post-command frame is available, request evidence.verify on that artifact with no intermediate effect for the original user goal. If the final view is occluded, evidence.terminal_frame(view='sequence') can supply the final command's public RGB sequence. Keep uncertainty when the view cannot establish the goal.
 All inference and effects go through Kernel operations. Do not invent devices, operations, measurements or facts."""
 
 
@@ -122,9 +122,9 @@ class PlanningAgent:
             raise AgenticError(**(op['error'] or {'code':op['state'],'message':'Operation interrupted'}))
         return op['result']
 
-    async def infer(self,row,messages,owner):
+    async def infer(self,row,messages,owner,*,structured=True,max_tokens=None):
         key=row['acb_id']
-        ident=self.kernel.models.start(messages,row['conversation_id'],False,True,'planning',owner=owner)['id']
+        ident=self.kernel.models.start(messages,row['conversation_id'],False,structured,'planning',owner=owner,max_tokens=max_tokens)['id']
         graph=self.kernel.graphs.get(key)
         if graph and owner.get('node_id') and owner['call_id']==owner['node_id']:
             graph.operations[owner['node_id']]=ident
@@ -133,7 +133,7 @@ class PlanningAgent:
     async def call(self,row,owner,name,params,timeout=None):
         key=row['acb_id']
         if name=='llm.chat':
-            return await self.infer(row,params['messages'],owner)
+            return await self.infer(row,params['messages'],owner,structured=False)
         ident=self.kernel.scheduler.submit(key,name,params,owner=owner,source_node=owner['node_id'],timeout=timeout)
         graph=self.kernel.graphs.get(key)
         if graph and owner['node_id'] and owner['call_id']==owner['node_id']:
@@ -347,7 +347,7 @@ class PlanningAgent:
                 row['agent_context']=messages[:-1]
         owner=self.owner(row,call='turn-'+str(row['agent_turn']))
         try:
-            reply=await self.infer(row,messages,owner)
+            reply=await self.infer(row,messages,owner,max_tokens=compaction["reserved_output"] if compaction else None)
         except AgenticError as error:
             if compaction or not (error.details or {}).get('model_admission'):raise
             with self.store.edit(key,lease=lease) as (db,current):
@@ -356,7 +356,7 @@ class PlanningAgent:
                 self.store.event(db,key,'context.compacted',compaction)
                 current['agent_context']=revised[:-1]
             messages=revised
-            reply=await self.infer(row,messages,owner)
+            reply=await self.infer(row,messages,owner,max_tokens=compaction["reserved_output"] if compaction else None)
         with self.store.edit(key,lease=lease) as (db,current):
             current['agent_context'].append(messages[-1])
             current['agent_context'].append({'role':'assistant','content':reply['content']})

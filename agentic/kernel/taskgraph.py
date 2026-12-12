@@ -165,7 +165,10 @@ class TaskGraph:
             if status=='UNKNOWN':
                 value=dict(status='UNKNOWN',reason='missing_verification_verdict',receipt=value)
         fields={'status','verified','verdict'}
-        signature=(value.get('effect'),value.get('target'),value.get('goal'))
+        if value.get('effect')=='payload_held' and value.get('object_id'):
+            signature=('payload_held',value['object_id'],None)
+        else:
+            signature=(value.get('effect'),value.get('target'),value.get('goal'))
         if status=='PASS':
             self.effect_barriers={k:b for k,b in self.effect_barriers.items()
                                   if b.get('kind')!='evidence' or tuple(b.get('predicate',()))!=signature}

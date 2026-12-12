@@ -1,6 +1,7 @@
 """Evidence selection and a CPU perception capability under Kernel admission."""
 import asyncio
 import json
+import math
 from pathlib import Path
 import re
 from agentic.kernel.identity import verifying_evidence
@@ -43,6 +44,33 @@ def binding_for(history, target, before=None, binding_id=None, instance_id=None)
         if len(matches)==1:
             return op, matches[0]
     return None
+
+
+def retention_binding(history, grip, target, before, binding_id, instance_id):
+    prior=[o for o in history if o.get('finished_at') and o['finished_at']<=grip['started_at']]
+    key=instance_id or (target if re.fullmatch('[0-9a-f]{32}',target) else None)
+    attempt=measured_attempt(history,grip['id'])
+    current=support_reference(history,key,None) if key else None
+    stable=(current['result'].get('object_id') if current else None) or (attempt or {}).get('object_id')
+    if key and not current:return None
+    if attempt and stable!=attempt['object_id']:return None
+    if not stable:return binding_for(prior,target,before,binding_id,instance_id)
+    label=current['result']['name'] if current and target==key else target
+    binding=binding_for(prior,label,before,instance_id=stable)
+    if not binding:return None
+    if binding_id:
+        supplied=next((o for o in history if o['id']==binding_id and o.get('state')=='succeeded'),None)
+        if not supplied:return None
+        evidence=supplied.get('result') or {}
+        if supplied['capability']=='perception.locate':
+            if evidence.get('object_id')!=stable:return None
+        elif supplied['capability']=='evidence.bind_targets':
+            info=binding[1]
+            matches=[r for r in evidence.get('bindings',[]) if r.get('state')=='BOUND'
+                     and r.get('artifact_id')==info['artifact_id'] and r.get('pixel')==info.get('pixel')]
+            if len(matches)!=1:return None
+        else:return None
+    return binding
 
 
 def sensor_verdict(feedback, fields, target):
@@ -138,7 +166,18 @@ def measured_attempt(history,grip_id):
             abs(sum(a*b for a,b in zip(c['orientation_xyzw'],pose['orientation_xyzw'])))>math.cos(.10/2)]
         if len(matches)==1:
             c=matches[0]
-            return dict(candidate=c['candidate_id'],plan_operation=op['id'],close_operation=grip_id,
+            original=plan.get('operation_plan') or {}
+            options=original.get('switch_options') or []
+            budget=(plan.get('step_budget') or {}).get('remaining')
+            spent=sum((item.get('result') or {}).get('steps_used',0) for item in history
+                      if item.get('kind')=='command' and item.get('finished_at') and item['finished_at']>op['finished_at'])
+            costs=None
+            if original.get('candidate_id')==c['candidate_id'] and budget is not None and options:
+                remaining=max(0,budget-spent)
+                costs=dict(estimated_remaining=remaining,from_stage='inspection',
+                           alternatives=options,unallocated_steps=remaining-min(x['steps_to_completion'] for x in options),
+                           requires_current_observation=True)
+            return dict(candidate=c['candidate_id'],recovery_costs=costs,plan_operation=op['id'],close_operation=grip_id,
                         motion_operation=move['id'],observed_contact=pose,gripper_receipt=grip['result'],
                         before=plan['observation_id'],object_id=plan['object_id'],point_cloud_ref=plan['point_cloud_ref'],
                         proposals_ref=plan['proposals_ref'],features=c['features'],sample_index=c['sample_index'])
@@ -190,7 +229,7 @@ def unsuccessful_grasps(history):
                                    and x['state']=='succeeded' and x['result'].get('instance_id')==p.get('instance_id')), {})
                     rejected.append(dict(object_id=p.get('object_id'),axis_fraction=c['axis_fraction'],yaw_rad=c.get('yaw_rad'),
                                          model_pose=c.get('model_pose'),candidate_id=c.get('candidate_id'),features=c.get('features'),
-                                         observed_center_m=observed.get('center_m'),observed_extent_m=observed.get('extent_m'),axis_yaw_rad=observed.get('yaw_rad'),width_m=c.get('width_m'),
+                                         point_cloud_ref=p.get('point_cloud_ref'),observed_center_m=observed.get('center_m'),observed_extent_m=observed.get('extent_m'),axis_yaw_rad=observed.get('yaw_rad'),width_m=c.get('width_m'),
                                          position_m=c['position_m'],reason='confirmed_empty_or_lost',operation_id=verify['id']))
                     break
             else:continue
@@ -210,7 +249,7 @@ def recovery_feedback(history, event_id, instance_id, frame_time, foreign_comman
     # A new frame must still establish the current target identity below.
     subsequent=[op for op in history if op.get('kind')=='command' and
                 event['finished_at']<(op.get('started_at') or 0)<=frame_time]
-    opened=False
+    opened=False;last_measured=None
     for op in sorted(subsequent,key=lambda o:o['started_at']):
         receipt=op.get('result') or {}
         completed=op.get('state')=='succeeded' and 0<(op.get('finished_at') or 0)<=frame_time
@@ -218,8 +257,14 @@ def recovery_feedback(history, event_id, instance_id, frame_time, foreign_comman
             if op['capability']=='robot.set_gripper' and receipt.get('target_reached') and receipt.get('target_opening')==1.:
                 opened=True
                 continue
-            if opened and op['capability']=='robot.move_tip' and receipt.get('command_completed') and receipt.get('target_reached'):
-                continue
+            if opened and op['capability']=='robot.move_tip' and receipt.get('command_completed'):
+                xyz=receipt.get('position_m');quat=receipt.get('orientation_xyzw')
+                if receipt.get('target_reached'):
+                    last_measured=None
+                    continue
+                if xyz and len(xyz)==3 and quat and len(quat)==4 and all(math.isfinite(v) for v in [*xyz,*quat]):
+                    last_measured={'position_m':xyz,'orientation_xyzw':quat,'operation':op['id']}
+                    continue
         return dict(status='UNKNOWN',reason='physical_state_changed_after_feedback',historical_operation=event_id)
     detail=dict(feedback_operation=event_id)
     if event['capability']=='robot.move_tip':
@@ -236,7 +281,7 @@ def recovery_feedback(history, event_id, instance_id, frame_time, foreign_comman
     matched=[r for r in unsuccessful_grasps(history) if r['operation_id']==event_id and r.get('object_id') in identities and r.get('object_id')]
     if not matched:
         return dict(status='UNKNOWN',reason='remeasure_and_bind_failed_target',**detail)
-    return dict(status='PASS',reason='confirmed_failed_contact',rejected=matched,failure_class=value.get('reason'),prior_trajectory_valid=False,gripper_state='observed_open' if subsequent else 'needs_observation',**detail)
+    return dict(status='PASS',reason='confirmed_failed_contact',rejected=matched,failure_class=value.get('reason'),prior_trajectory_valid=False,measured_recovery_pose=last_measured,gripper_state='observed_open' if subsequent else 'needs_observation',**detail)
 
 
 def measured_transfer_costs(history):

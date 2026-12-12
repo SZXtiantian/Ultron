@@ -56,6 +56,14 @@ def facts(row,ops):
             latest[name]=rec
             if name=='robot.snapshot':latest['frame_acquired']=v.get('acquired_at',op['started_at'])
     latest['frame_current']=latest.get('frame_acquired',0)>=last_motion and bool(latest.get('robot.snapshot'))
+    # Keep exact links to every repeated failure, once per distinct cause.
+    groups={}
+    for entry in failures:
+        key=(entry['capability'],entry['status'],entry['reason'],json.dumps(entry['error'],sort_keys=True))
+        if key not in groups:
+            groups[key]={**entry,'operations':[]}
+        groups[key]['operations'].append(entry['operation'])
+    failures=[{k:v for k,v in g.items() if k!='operation'} for g in groups.values()]
     states=graph.get('states',{})
     return dict(goal=row['current_goal'],original_goal=row['original_goal'],constraints=row['goal_constraints'],criteria=row['acceptance_criteria'],
                 verified_progress=row.get('verified_progress',{}),policy_revision=row.get('policy_revision'),graph_revision=row['graph_revision'],
@@ -88,4 +96,16 @@ def prepare(context,state,row,ops,client,force=False):
     if not fits(after) and tail:
         messages=[context[0],msg(state)]
         after=measure(messages,history)
-    return messages,dict(before=before,after=after,remaining=remaining,window=window,reserved_output=output,future_work=future)
+    if after['reservation_input']+output>remaining-future:
+        # The durable ledger and graph retain full receipts. Keep all IDs while sharing repeated field labels.
+        exact=state['execution']
+        for name in ('failures','objects','effects','plans'):
+            records=exact[name]
+            fields=sorted({k for r in records for k in r})
+            exact[name]={'fields':fields,'rows':[[r.get(k) for k in fields] for r in records]}
+        messages=[context[0],msg(state)]
+        after=measure(messages,history)
+    available=remaining-after['reservation_input']
+    output_limit=max(1,min(output,available-future if available-future>=1024 else available))
+    return messages,dict(before=before,after=after,remaining=remaining,window=window,
+                         reserved_output=output_limit,future_work=future)

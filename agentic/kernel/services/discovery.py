@@ -181,6 +181,7 @@ class Discovery:
                                 if event['status']!='PASS' and params.get('recovery_from'):return event
                                 if event['status']=='PASS':
                                     feedback['_feedback_operation']=event_id
+                                    if event.get('measured_recovery_pose'):feedback['_measured_recovery_pose']=event['measured_recovery_pose']
                                     rejected=event['rejected']
                                 else:rejected=[]
                         return _output(await compare(kernel,python,dict(operation=_name,_tracks=tracks,_rejected=rejected,**feedback,_urdf=kernel.config.vision.get('kinematics_urdf'),**params)))
@@ -190,8 +191,9 @@ class Discovery:
                                                      queue='perception',kind='query',metadata=meta))
         if python and kernel.config.robot.get('backend')=='ladder':
             self.catalog.register(Capability('evidence.terminal_frame',
-                'Read the final public RGB frame from this session after the LADDER device disconnects. Use its artifact_id with evidence.verify for the original goal.',
-                (),self.terminal_frame,arguments(),queue='perception',kind='artifact',metadata={'parameters':[]}))
+                'Read final public RGB after device disconnect. Optional view=sequence includes up to three public frames from the last command, left to right. Use the last panel for the final goal.',
+                (),self.terminal_frame,arguments(optional={'view':lambda s:s in ('final','sequence')}),queue='perception',kind='artifact',
+                metadata={'parameters':['view'],'input_schema':{'type':'object','properties':{'view':{'enum':['final','sequence']}},'additionalProperties':False}}))
         for name,handler,validator in (
             ('capability.search',self.search,arguments(optional={'query':text_arg})),
             ('capability.describe',self.describe,arguments({'name':text_arg})),
@@ -312,7 +314,7 @@ class Discovery:
             desc['manifest']=next(a for a in apps if 'app.'+a['id']==name)
         return desc
 
-    async def terminal_frame(self):
+    async def terminal_frame(self,view='final'):
         import asyncio,json,time,uuid
         from agentic.kernel.services.physical_evidence import offline_environment
         parent=self.kernel.scheduler.operations[identity.get()['operation_id']]
@@ -339,7 +341,7 @@ class Discovery:
         folder.mkdir(mode=0o700)
         worker=Path(__file__).resolve().parents[2]/'adapters/offline_worker.py'
         proc=await asyncio.create_subprocess_exec(self.kernel.config.vision['geometry_python'],str(worker),'terminal_camera.py',
-             str(video),str(folder),str(record['before']),stdout=asyncio.subprocess.PIPE,stderr=asyncio.subprocess.DEVNULL,env=offline_environment())
+             str(video),str(folder),str(record['before']),view,stdout=asyncio.subprocess.PIPE,stderr=asyncio.subprocess.DEVNULL,env=offline_environment())
         try:
             raw,_=await proc.communicate()
         finally:
@@ -350,7 +352,7 @@ class Discovery:
         result=dict(status='PASS',simulated=True,image_available=True,artifact_id=frame,image_path=str(folder/'frame.jpg'),
                     metadata_path=str(metadata),topic='main',frame_id='main',encoding='jpeg',requested_at=time.time(),
                     captured_between=[record['issued_at'],video.stat().st_mtime],source_operation_id=record['operation'],
-                    terminal=True,**details)
+                    terminal=True,available_views=['final','sequence'],**details)
         result['acquired_at']=video.stat().st_mtime
         metadata.write_text(json.dumps(result))
         return result
@@ -437,6 +439,7 @@ class Discovery:
         history=agent.history(parent.task_id)
         photo=next((o for o in history if o['id']==observation_id or (artifact_id and isinstance(o.get('result'),dict) and o['result'].get('artifact_id')==artifact_id and o['result'].get('image_available'))),None)
         checks=[]
+        receipt_context={}
         active_grip_id=grip_operation_id
         refs=[photo['id']] if photo else []
         artifacts=[photo['result']['artifact_id']] if photo and isinstance(photo.get('result'),dict) and photo['result'].get('image_available') else []
@@ -466,7 +469,7 @@ class Discovery:
                 from agentic.kernel.services.physical_evidence import measured_attempt
                 record=measured_attempt(history,active_grip_id)
                 if record:attempt['grasp_attempt']=dict(record,after=list(artifacts),verification_operation=parent.id)
-            return dict(**attempt,verified=status=='PASS',status=status,reason=reason,method=method,checks=checks,
+            return dict(**attempt,**receipt_context,verified=status=='PASS',status=status,reason=reason,method=method,checks=checks,
                         acquired_at=photo['started_at'] if photo else None,
                         missing_evidence=missing or ([reason] if status=='UNKNOWN' else []),
                         supplement=actionable if status=='UNKNOWN' else None,
@@ -552,7 +555,8 @@ class Discovery:
                      'release_receipt':{k:receipt.get(k) for k in ('target_reached','target_opening','opening')},
                      'question':'Use identified regions in the reference frames. In the final frame, is the same target resting on the same destination with the gripper released? If identities, contact or release are ambiguous, return unknown.'}
         if effect=='payload_held':
-            if not target:raise AgenticError('arguments','Payload verification requires a named target')
+            target=target or instance_id
+            if not target:raise AgenticError('arguments','Payload verification requires a target name or owned instance ID')
             predicate='The gripper visibly holds '+target+' clear of its support. If the support or fingers occlude the contact, return unknown.'
             reference = self.retention_reference(parent.task_id, history, photo)
             methods=methods or ['sensor','geometry','vlm']
@@ -571,6 +575,8 @@ class Discovery:
             if reference:
                 before, grip, measured = reference
                 active_grip_id=grip['id']
+                receipt_context['active_references']={'grip_operation_id':grip['id'],'pose_operation_id':measured['id'],
+                                                      'before_artifact_id':before['result']['artifact_id']}
                 if ((grip_operation_id and grip['id']!=grip_operation_id) or
                     (pose_operation_id and measured['id']!=pose_operation_id)):
                     return answer('UNKNOWN','receipt_does_not_match_active_grip','provenance')
@@ -589,7 +595,11 @@ class Discovery:
                     checks.append(dict(method='sensor',status=status,reason=reason,receipt=grip['result']))
                     if status!='UNKNOWN':return answer(status,reason,'sensor')
                 prior=[o for o in history if o.get('finished_at') and o['finished_at']<=grip['started_at']]
-                binding=binding_for(prior,target,before_artifact_id,binding_operation_id,instance_id)
+                from agentic.kernel.services.physical_evidence import retention_binding
+                binding=retention_binding(history,grip,target,before_artifact_id,binding_operation_id,instance_id)
+                if binding:
+                    receipt_context['object_id']=binding[1].get('object_id')
+                    receipt_context['active_references']['binding_operation_id']=binding[0]['id']
                 named={o['result'].get('object_id') for o in prior if o['capability']=='perception.locate'
                        and (o.get('result') or {}).get('status')=='PASS' and o['result']['name'].casefold()==target.casefold()}
                 if not binding and (instance_id or re.fullmatch('[0-9a-f]{32}',target) or len(named)>1):
@@ -634,6 +644,9 @@ class Discovery:
                              'overlap in projection, or an occluded object is insufficient. '
                              'Return no for a visibly empty grip or an object remaining on its support, '
                              'and unknown if the images cannot distinguish these outcomes.')
+        if photo and photo['result'].get('terminal') and photo['result'].get('view')=='sequence':
+            context['terminal_evidence']={'frame_steps_left_to_right':photo['result']['observed_steps'],
+                'instruction':'The rightmost panel is terminal. Earlier panels provide motion and identity context only. If the terminal relation is not observable, return unknown.'}
         prompt=[{'role':'system','content':'Evaluate the entire supplied goal only from the attached sensor evidence. Return JSON with verdict yes, no or unknown and a concise observation. Every requested condition must be visible for yes.'},
                 message({'goal':predicate or row['current_goal'],'constraints':row['goal_constraints'],**context},
                         [frame['result']['artifact_id'] for frame in frames])]

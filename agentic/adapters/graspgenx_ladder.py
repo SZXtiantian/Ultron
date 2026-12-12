@@ -76,6 +76,8 @@ class Planner:
         radius=np.linalg.norm(shape.extent_m)/2+.24
         outside=outside[np.linalg.norm(outside-shape.center_m,axis=1)<radius]
         stamp=json.loads((frame/'metadata.json').read_text())
+        from instance_geometry import confirm_recovery_pose
+        confirm_recovery_pose(stamp,args.get('_measured_recovery_pose'))
         ik=WidowXModel(self.urdf,stamp['proprioception'])
         cloud=np.asarray(shape.points_m,dtype='float32')
         # The release sampler handles centering and restores the input frame.
@@ -98,8 +100,22 @@ class Planner:
             if prior.get('observed_center_m') is None or prior.get('axis_yaw_rad') is None:continue
             displacement=np.asarray(info['center_m'])-np.asarray(prior['observed_center_m'])
             yaw_delta=np.arctan2(np.sin(info['yaw_rad']-prior['axis_yaw_rad']),np.cos(info['yaw_rad']-prior['axis_yaw_rad']))
-            if np.linalg.norm(displacement)>.012 or abs(yaw_delta)>.12:continue
-            mapped.append({**prior,'position_m':(np.asarray(prior['position_m'])+displacement).tolist()})
+            if abs(yaw_delta)>.12:continue
+            rotation=Rotation.from_euler('z',yaw_delta).as_matrix()
+            offset=np.asarray(info['center_m'])-rotation@np.asarray(prior['observed_center_m'])
+            if np.linalg.norm(displacement)>.012:
+                # A stable ID permits comparison. Require two-sided surface agreement before transferring a contact.
+                from scipy.spatial import cKDTree
+                ref=prior.get('point_cloud_ref')
+                if not ref or store.resolve() not in (store/ref).resolve().parents:continue
+                previous=np.load(store/ref,allow_pickle=False)[::3]@rotation.T+offset
+                current=shape.points_m[::3]
+                if not len(previous) or not len(current):continue
+                a=cKDTree(previous).query(current)[0];b=cKDTree(current).query(previous)[0]
+                if max(np.quantile(a,.9),np.quantile(b,.9))>.005:continue
+            transform=np.eye(4);transform[:3,:3]=rotation;transform[:3,3]=offset
+            mapped.append({**prior,'position_m':(rotation@np.asarray(prior['position_m'])+offset).tolist(),
+                           'model_pose':(transform@np.asarray(prior['model_pose'])).tolist() if prior.get('model_pose') is not None else None})
         old=mapped
         mode=args.get('_adaptation','zero')
         selected=[]

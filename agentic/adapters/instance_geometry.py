@@ -216,6 +216,17 @@ def placement_candidate(scene, obj, dst, model, yaw):
     raise ValueError('no_observed_contained_release_candidate_with_confirmed_reach')
 
 
+def confirm_recovery_pose(stamp, prior):
+    if not prior:return
+    from scipy.spatial.transform import Rotation
+    sample=stamp['proprioception']
+    flange=np.asarray(sample['flange_pose_base'])
+    tip=flange[:3,3]+flange[:3,:3]@np.asarray(sample['flange_tip_offset'])
+    attitude=Rotation.from_matrix(flange[:3,:3])*Rotation.from_quat(prior['orientation_xyzw']).inv()
+    if np.linalg.norm(tip-np.asarray(prior['position_m']))>.005 or attitude.magnitude()>.015:
+        raise ValueError('post_motion_pose_disagrees_with_current_observation')
+
+
 def rejected_contact(choice,obj,stable,rejected,resolution=.005):
     for old in rejected:
         if not stable or old.get('object_id')!=stable:continue
@@ -251,6 +262,7 @@ def plan(store, params, load, segment):
     result = dict(status='PASS', method=kind, frame_id='base', instance_id=params['instance_id'],
                   observation_id=params['before'], collision_check='observed_depth_only', ik='unverified')
     metadata=json.loads((store/params['before']/'metadata.json').read_text())
+    confirm_recovery_pose(metadata,params.get('_measured_recovery_pose'))
     yaw=params.get('yaw_rad',metadata.get('proprioception',{}).get('commanded_yaw_rad',0.))
     model=None
     if params.get('_urdf') and kind in ('grasp.plan','placement.plan','motion.plan','push.plan'):

@@ -374,3 +374,30 @@ def refine_draw(hand,poses,scores,cloud,frame,support,collision_fn):
                        variant_id=pose_id(np.array(row['model_pose']),family))
         variants.extend(kept)
     return variants
+
+
+def robust_contact_quality(hand,pose,cloud,normals,outside,support,error):
+    from scipy.spatial.transform import Rotation
+    frame=_frame(hand,cloud,normals,outside,support,error)
+    R,t=pose[:3,:3],pose[:3,3]
+    half,ctr=frame.half,frame.ctr
+    pivot=t+R@ctr+R[:,2]*half[2]
+    axes=np.r_[np.eye(3),-np.eye(3)]
+    delta=np.r_[np.zeros((1,3)),axes*error,np.zeros((6,3))]
+    omega=np.r_[np.zeros((7,3)),axes*TCP_RAD]
+    perturbed=np.tile(np.eye(4),(13,1,1))
+    rp=R@Rotation.from_rotvec(omega).as_matrix()
+    perturbed[:,:3,:3]=rp
+    perturbed[:,:3,3]=pivot-rp[:,:,2]*half[2]+delta@R.T-rp@ctr
+    perturbed[0]=pose
+    values=[nominal_contact_quality(hand,p,cloud,normals,frame,support,error) for p in perturbed]
+    scores=[v['Q'] if v['valid'] else 0. for v in values]
+    engagement=[v['E'] for v in values]
+    return dict(engagement_samples=engagement,area_samples=[v['A'] for v in values],
+                normal_samples=[v['N'] for v in values],gravity_samples=[v['G'] for v in values],
+                quality_samples=scores,perturbation_rejections=[v['reject_reason'] for v in values],
+                contact_valid_samples=sum(v['contact_valid'] for v in values),
+                collision_free_samples=sum(v['collision_free'] for v in values),
+                reliability_score=float(.70*np.quantile(scores,.10)+.30*np.mean(scores)),
+                engagement_lower=float(np.quantile(engagement,.10)),quality_min=float(min(scores)),
+                position_probe_m=error,rotation_probe_rad=TCP_RAD,sample_count=13)

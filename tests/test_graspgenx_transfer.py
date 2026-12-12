@@ -200,3 +200,37 @@ class ContactSearch(unittest.TestCase):
         values=[row['Q'] for row in self.frame.audit[2:] if row['valid'] and
                 not any(self.np.allclose(row['model_pose'],a['model_pose'],atol=1e-10,rtol=0) for a in retained[:2])]
         self.assertEqual(retained[2]['Q'],max(values))
+
+    def test_contact_requires_both_sides(self):
+        self.cloud=self.cloud[self.cloud[:,0]>0]
+        self.reset()
+        self.assertFalse(self.cq.nominal_contact_quality(*self.args)['valid'])
+
+    def test_shallow_contact_is_not_robust(self):
+        deep=self.cq.robust_contact_quality(*self.args)
+        self.pose[2,3]=.034
+        shallow=self.cq.robust_contact_quality(*self.args)
+        self.assertEqual(shallow['contact_valid_samples'],13)
+        self.assertLess(shallow['reliability_score'],deep['reliability_score'])
+
+    def test_invalid_perturbations_count_as_zero(self):
+        self.pose[2,3]=.022
+        row=self.cq.robust_contact_quality(*self.args)
+        self.assertLess(row['collision_free_samples'],13)
+        q=row['quality_samples']
+        self.assertIn(0.,q)
+        self.assertAlmostEqual(row['reliability_score'],.7*self.np.quantile(q,.1)+.3*sum(q)/13)
+
+    def test_gravity_lever_horizontal_jaw(self):
+        self.cloud=self.np.vstack([self.cloud,self.np.tile([.035,.01,.022],(len(self.cloud)+1,1))])
+        self.reset()
+        row=self.cq.nominal_contact_quality(*self.args)
+        self.assertTrue(row['valid'])
+        self.assertLess(row['G'],1.)
+
+    def test_contact_order_cost_before_confidence(self):
+        from transfer_planning import contact_cost_key
+        def key(r,e,steps,conf):
+            return contact_cost_key(dict(reliability_score=r,E=e,confidence=conf),dict(estimated_steps=steps))
+        values=[key(.6,.2,80,.1),key(.5,.4,90,.1),key(.5,.3,60,.1),key(.5,.3,61,.9),key(.5,.3,61,.8)]
+        self.assertEqual(values,sorted(reversed(values)))

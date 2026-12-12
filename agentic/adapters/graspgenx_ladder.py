@@ -242,15 +242,30 @@ class Planner:
         # Simultaneously solve the three endpoint targets for all geometric survivors.
         batch=batch_ik(ik,[(point,rot) for _,app,tip,lift,rot,_,_ in survivors for point in (app,tip,lift)])
         timings['contact_and_ik']=time.monotonic()-planning_start-sum(timings.values())
-        for j,(i,approach,tip,inspect,rot,inside,jaw_support) in enumerate(survivors):
+        from contact_quality import nominal_contact_quality,robust_contact_quality
+        evaluated={}
+        feasible=[]
+        for j,job in enumerate(survivors):
+            i=job[0]
+            if any(c['status']!='FEASIBLE' for c in batch[3*j:3*j+3]):
+                status[i]='unreachable'
+                rejected['unreachable']+=1
+                continue
+            args_q=(self.hand,poses[i],cloud,normals,context,info['support_z_m'],error)
+            nominal=nominal_contact_quality(*args_q)
+            robust=robust_contact_quality(*args_q)
+            evaluated[i]=dict(robust,**{k:nominal[k] for k in ('Q','E','A','N','G')})
+            feasible.append((j,job))
+        # Failed perturbations contribute zero. Admission is still decided by C0.
+        feasible.sort(key=lambda item:(-evaluated[item[1][0]]['reliability_score'],
+                                      -evaluated[item[1][0]]['E']))
+        for j,(i,approach,tip,inspect,rot,inside,jaw_support) in feasible:
             pose=poses[i]
             direction=pose[:3,2]
             vector=measured[i][2]
             checks=batch[3*j:3*j+3]
             reason=None
-            if any(check['status']!='FEASIBLE' for check in checks):
-                reason='unreachable'
-            elif any((i>=sampled or sample_ids[i]!=c['sample_index']) and np.linalg.norm(tip-c['position_m'])<.005
+            if any((i>=sampled or sample_ids[i]!=c['sample_index']) and np.linalg.norm(tip-c['position_m'])<.005
                      and abs(tip[2]-c['position_m'][2])<2*TCP_M
                      and pose_distance(pose,c['model_pose'])<.22 for c in selected):
                 reason='similar_to_higher_ranked_candidate'
@@ -265,6 +280,7 @@ class Planner:
                 status[i]=reason
                 continue
             quality.update(pairs[i])
+            quality.update(evaluated[i])
             width=float(np.ptp(inside[:,0]))
             fill=np.clip(width/extents[0],0.,1.)
             control=dict(opening=0.)
@@ -274,7 +290,8 @@ class Planner:
             if i<sampled:
                 provenance={k:seeds[i][k] for k in ('family_id','variant_id','parent_sample_index',
                             'depth_delta_m','refinement_axis','stage','model_confidence')}
-            selected.append(dict(**provenance,robustness=quality,depth_resolution_m=max(error,2*TCP_M),
+            selected.append(dict(**provenance,robustness=quality,
+                reliability_score=quality['reliability_score'],E=quality['E'],faces=quality['faces'],depth_resolution_m=max(error,2*TCP_M),
                 position_m=tip.tolist(),orientation_xyzw=Rotation.from_matrix(rot).as_quat().tolist(),
                 model_pose=pose.tolist(),source='graspgenx' if i<sampled else 'geometry',proposal_pose=proposals[i].tolist(),
                 approach_direction=direction.tolist(),closing_direction=pose[:3,0].tolist(),
@@ -287,24 +304,17 @@ class Planner:
                 features=vector,rank_score=float(ranking[i]),control=control))
             status[i]='selected'
         timings['path_and_perturbation']=time.monotonic()-planning_start-sum(timings.values())
-        def order(c):
-            # Disturbance lever: prefer bilateral engagement with a short moment arm,
-            # level closing axis, and no large initial wrist excursion.
-            q=c['robustness']
-            pose=np.asarray(c['model_pose'])
-            wrist=Rotation.from_quat(c['orientation_xyzw'])
-            current=Rotation.from_matrix(np.asarray(stamp['proprioception']['flange_pose_base'])[:3,:3])
-            twist=float((wrist*current.inv()).magnitude())
-            lever=float(np.linalg.norm(np.asarray(c['position_m'])[:2]-shape.center_m[:2]))
-            risk=(lever+error)*abs(pose[2,0])/max(error,c['width_m']*q['engagement_ratio'])
-            q.update(moment_proxy=float(risk),wrist_turn_rad=twist)
-            return (q['valid_samples']*2<q['sample_count'], twist>np.pi/2,
-                    q['engagement_ratio']<.25, not q['opposed_patch'],
-                    q['friction_cone_angle_rad'], risk, -q['valid_samples'], -c['rank_score'])
-        selected.sort(key=order)
+        selected.sort(key=lambda c:(-c['reliability_score'],-c['E'],-(c['confidence'] or 0.)))
         contact_order=[c['candidate_id'] for c in selected]
         # A local top-k may miss the only reachable release. Search a bounded extra beam.
-        selected=selected[:(max(9,limit) if args.get('destination_id') else limit)]
+        if not args.get('destination_id'):
+            selected=selected[:limit]
+        else:
+            # Include ties in the existing transfer beam, so actual cost breaks them.
+            end=max(9,limit)
+            while end<len(selected) and all(selected[end-1][k]==selected[end][k] for k in ('reliability_score','E')):
+                end+=1
+            selected=selected[:end]
         data=dict(status='PASS' if selected else 'UNKNOWN',reason='qualified_candidates' if selected else 'no_executable_sample',
                   candidates=selected,method='graspgenx',instance_id=info['instance_id'],object_id=info['object_id'],
                   observation_id=info['observation_id'],frame_id='base',point_cloud_ref=info['point_cloud_ref'],
@@ -331,7 +341,7 @@ class Planner:
                     inference_batches=1,audit_ref=key('plan.json'),proposals_ref=key('proposals.npz'))
         (folder/'plan.json').write_text(json.dumps(dict(result=data,outcomes=status,source_indices=sample_ids,descriptor=self.hand.descriptor,
             excluded_from_previous_attempts=old,features=[v for _,_,v in measured],
-            stages=audit,depth_search=context.audit,contact_pairs=pairs,ranking=ranking.tolist(),public_camera_metadata=str(frame/'metadata.json'))))
+            stages=audit,contact_evaluations=evaluated,depth_search=context.audit,contact_pairs=pairs,ranking=ranking.tolist(),public_camera_metadata=str(frame/'metadata.json'))))
         return data
 
 

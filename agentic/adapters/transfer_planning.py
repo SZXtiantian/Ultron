@@ -188,9 +188,13 @@ def complete_plans(store,args,info,target,scene,model,stamp,result,*,expanded=Fa
         return dict(status="UNKNOWN",reason=reason,observation_id=frame,
                     instance_id=info["instance_id"],candidates=[],rejected_stages=dict(rejected),
                     step_budget={"remaining":remaining,"least_feasible_estimate":feasible_cost})
+    ranked=guarded and 'reliability_score' in result['candidates'][0]
     if guarded:
         # Trim only after downstream feasibility, before calculating switch references.
-        paths.sort(key=lambda p:p["candidate_index"])
+        if ranked:
+            paths.sort(key=lambda p:contact_cost_key(result['candidates'][p['candidate_index']],p))
+        else:
+            paths.sort(key=lambda p:p["candidate_index"])
         paths=paths[:args.get("top_k",3)]
     later=args.get("later_goals",0)
     observed=args.get("_transfer_costs",[])
@@ -231,8 +235,11 @@ def complete_plans(store,args,info,target,scene,model,stamp,result,*,expanded=Fa
     for p in paths:
         p["dominated"]=any(other is not p and all(x<=y for x,y in zip(axes(other),axes(p))) and axes(other)!=axes(p)
                            for other in paths)
-    paths.sort(key=lambda p:(p["dominated"],p["source_rank"]//(1 if 'robustness' in result['candidates'][0] else 2),p["estimated_steps"]+p["next_approach_steps"],
-                             not p["retry_fits_budget"],p["source_rank"]))
+    if ranked:
+        paths.sort(key=lambda p:contact_cost_key(result['candidates'][p['source_rank']],p))
+    else:
+        paths.sort(key=lambda p:(p["dominated"],p["source_rank"]//(1 if 'robustness' in result['candidates'][0] else 2),p["estimated_steps"]+p["next_approach_steps"],
+                                 not p["retry_fits_budget"],p["source_rank"]))
     chosen=paths[0]
     for path in paths:
         path["effect_requirements"]={"payload_held":{"after":["contact","close","inspection"],
@@ -247,3 +254,9 @@ def complete_plans(store,args,info,target,scene,model,stamp,result,*,expanded=Fa
                               "later_estimate":chosen["estimated_later_steps"],"headroom":chosen["retry_headroom"],
                               "basis":"same_acb_measured" if observed else "current_feasible_plan"},
                  recovery_operation=args.get("_feedback_operation"),feasibility=chosen["trajectory_check"])
+
+
+def contact_cost_key(candidate,path):
+    """Order already feasible paths, without mixing score and step units."""
+    return (-candidate['reliability_score'],-candidate['E'],path['estimated_steps'],
+            -(candidate.get('confidence') or 0.))

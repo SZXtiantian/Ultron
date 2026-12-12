@@ -144,6 +144,21 @@ class NativeKernel(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([o['capability'] for o in ops],['llm.chat','robot.gripper_state','llm.chat','llm.chat'])
         self.assertTrue(all(o['owner']['origin']=='agent' for o in ops))
 
+    async def test_verified_completion_after_resume_clears_prior_stop_reason(self):
+        normal=self.respond
+        self.respond=lambda messages: {'action':'ASK_USER','reason':'paused at an earlier decision'}
+        row=await self.client.acb_create('read the gripper opening')
+        key=row['acb_id']
+        await until(lambda: self.kernel.acbs.store.read(key)['status']=='WAITING_HUMAN')
+        def continue_read(messages):
+            if not any(o['capability']=='robot.gripper_state' for o in self.kernel.acbs.agent.history(key)):
+                return {'action':'SYSTEM_CALL','calls':[{'id':'read','name':'robot.gripper_state','params':{}}]}
+            return normal(messages)
+        self.respond=continue_read
+        await self.client.acb_resume(key)
+        await until(lambda: self.kernel.acbs.store.read(key)['status']=='SUCCEEDED')
+        self.assertIsNone(self.kernel.acbs.store.read(key)['error'])
+
     async def test_alternate_decision_tag_uses_one_turn_and_preserves_validation(self):
         from agentic.execution.acb.planning import decision_action
         self.respond = lambda messages: {'type': 'ASK_USER', 'reason': 'No measurement requested'}

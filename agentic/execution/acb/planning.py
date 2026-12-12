@@ -373,7 +373,7 @@ class PlanningAgent:
                 refs=self.complete(row,decision)
                 readings=await self.validate_read_answer(row,refs)
                 with self.store.edit(key,lease=lease) as (db,current):
-                    current.update(status='SUCCEEDED',agent_phase='ARCHIVED',evidence_refs=refs,
+                    current.update(status='SUCCEEDED',agent_phase='ARCHIVED',error=None,evidence_refs=refs,
                                    verified_progress={**current['verified_progress'],current['current_goal']:refs},answer=readings if readings is not None else decision.get('answer'))
                     self.store.event(db,key,'acb.completed',{'evidence':refs})
                 return
@@ -433,6 +433,6 @@ class PlanningAgent:
             self.store.event(db,key,'agent.feedback',feedback)
 
             if verified:
-                current.update(status='SUCCEEDED',agent_phase='ARCHIVED',evidence_refs=verified,
+                current.update(status='SUCCEEDED',agent_phase='ARCHIVED',error=None,evidence_refs=verified,
                                verified_progress={**current['verified_progress'],current['current_goal']:verified})
                 self.store.event(db,key,'acb.completed',{'evidence':verified})

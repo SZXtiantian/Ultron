@@ -32,16 +32,21 @@ before/after observations and gate all dependent actions on PASS. Closure proves
 If a prerequisite fails, stop that dependent path, including later attempts on another target that
 assume the device is free. Supply evidence for the original goal after the final physical change.
 For COMPLETE supply "evidence" as an array of successful observation operation IDs and "answer".
-For transfers, request complete paths from grasp.plan with a measured destination_id in the same frame; use operation_plan named poses and rates, checking each motion receipt and verification. When a capability supplies ranked alternatives, a policy may branch on a confirmed failure,
-use a fresh observation and grasp.plan(recovery_from=verification Operation ID) for the failed object before another movement.
+For transfers, request complete paths from grasp.plan with a measured destination_id in the same frame; use operation_plan named poses and rates, checking each motion receipt and verification. When a capability supplies ranked alternatives, a policy may branch on the verification status. Use verification_result.operation_id as recovery_from.
+After a confirmed failure obtain a fresh snapshot after any necessary legal reopen/retreat, locate the persistent object_id and destination in that frame,
+and bind those returned instance IDs and artifact_id directly to grasp.plan. Bind returned plan fields directly to movement calls. Each named pose contains position_m, orientation_xyzw and speed_scale. Use the selected inspection, transit, release and retreat fields, including their orientations. Use optional clearance only when present. The planner-recommended waypoints and original receipt remain readable by operation ID.
+Across revisions you may read an owned plan by await sdk.invoke("operation.read",id=...) and use its ["result"].
+After any motion snapshot again before asking for new geometry. Historical frame IDs remain valid only for verification before/after comparisons.
 Select a new feasible contact from the current measured pose and remaining step_budget. Preserve object_id and verified subgoals.
-Avoid redundant commands when the measured gripper opening already satisfies the next stage. Check inspection motion before a held check.
+Avoid redundant commands when the measured gripper opening already satisfies the next stage. Read the bound device's effect requirements. A held check on a device requiring inspection needs an acknowledged inspection displacement after closure and a subsequent image; checking before that displacement cannot establish retention.
 If holding is confirmed but a motion missed, repair only the remaining path. If retention is uncertain supplement evidence in place.
 Use the pose angles returned with each candidate or waypoint. You can request verification of a relation
 on a fresh image with earlier tracked IDs. Uncertain identities need new measurements.
 For physical changes use evidence.verify with a fresh observation_id or artifact_id. An optional predicate checks an intermediate effect,
 or cite a goal-specific verified installed App receipt. WAIT or ASK_USER takes "reason". ABORT requires "reason".
 You may continue discovery, repair a failed plan, or request missing evidence within the available budget.
+If the simulator disconnects during a motion, keep motion uncertainty and isolation. Request evidence.terminal_frame;
+if a post-command frame is available, verify the user goal on that artifact through evidence.verify with no intermediate effect.
 All inference and effects go through Kernel operations. Do not invent devices, operations, measurements or facts."""
 
 
@@ -154,7 +159,8 @@ class PlanningAgent:
         records=await asyncio.gather(*(run(c) for c in calls))
         images=[r['result']['artifact_id'] for r in records if isinstance(r.get('result'),dict)
                 and r['result'].get('image_available') and r['result'].get('artifact_id')]
-        return message(records,images)
+        from .context import project
+        return message(project(records),images)
 
     def checkpoint(self,key,lease,graph):
         if any(state in STOP for state in graph.states.values()):
@@ -244,7 +250,8 @@ class PlanningAgent:
                  for k,v in snap['output_bindings'].items() if k in graph.operations}
             snap['operation_history']=[o for o in snap['operation_history'] if o['state']!='succeeded']+snap['operation_history'][-12:]
             payload['resources']=self.kernel.scheduler.resources.quarantined
-        return message(payload,[o['result']['artifact_id'] for o in ops if isinstance(o.get('result'),dict)
+        from .context import project
+        return message(project(payload),[o['result']['artifact_id'] for o in ops if isinstance(o.get('result'),dict)
                               and o['result'].get('image_available')][-2:])
 
     def complete(self,row,decision):
@@ -332,21 +339,24 @@ class PlanningAgent:
                                           'last_call_uses':['verification','recovery','policy submission']}
             if row['agent_turn']==1:
                 state['registered_sdk']=self.kernel.discovery.abi
-            context=row['agent_context']
-            if len(context)>40 or len(json.dumps(context,ensure_ascii=False).encode())>256*1024:
-                kept=[]
-                used=0
-                for m in reversed(context[1:]):
-                    size=len(json.dumps(m,ensure_ascii=False).encode())
-                    if used+size>180*1024 or len(kept)>=24:break
-                    kept.append(m)
-                    used+=size
-                context=[context[0],message({'earlier_history':'The original turns remain in the ACB ledger. Use operation.read for data.',
-                                             'operation_ids':row['operation_refs'][-80:],
-                                             'verified_progress':row['verified_progress']}),*reversed(kept)]
-                row['agent_context']=context
-            messages=[*context,message(state)]
-        reply=await self.infer(row,messages,self.owner(row,call='turn-'+str(row['agent_turn'])))
+            from .context import prepare
+            journal=self.history(key)
+            messages,compaction=prepare(row['agent_context'],state,row,journal,self.kernel.config.client)
+            if compaction:
+                self.store.event(db,key,'context.compacted',compaction)
+                row['agent_context']=messages[:-1]
+        owner=self.owner(row,call='turn-'+str(row['agent_turn']))
+        try:
+            reply=await self.infer(row,messages,owner)
+        except AgenticError as error:
+            if compaction or not (error.details or {}).get('model_admission'):raise
+            with self.store.edit(key,lease=lease) as (db,current):
+                revised,compaction=prepare(current['agent_context'],state,current,journal,self.kernel.config.client,force=True)
+                if compaction['after']['reservation_input']>=compaction['before']['reservation_input']:raise
+                self.store.event(db,key,'context.compacted',compaction)
+                current['agent_context']=revised[:-1]
+            messages=revised
+            reply=await self.infer(row,messages,owner)
         with self.store.edit(key,lease=lease) as (db,current):
             current['agent_context'].append(messages[-1])
             current['agent_context'].append({'role':'assistant','content':reply['content']})

@@ -90,5 +90,10 @@ def main():
             time.sleep(.5)
         if worker.returncode:
             raise RuntimeError('device worker failed')
+        # The official RGB recorder streams the reset image and each returned public camera frame.
+        # No scorer files or task labels are passed to the runtime.
+        videos=list((out/'rec').glob('*/main.mp4'))
+        if len(videos)==1 and not (out/'finish').exists():
+            os.link(videos[0],out/'terminal-camera.mp4')
 if __name__=='__main__':
     main()

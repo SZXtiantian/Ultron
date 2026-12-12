@@ -34,6 +34,7 @@ class Completions:
         if url.username or url.password or url.query or url.fragment:
             raise AgenticError("llm_url", "LLM base URL cannot contain credentials, query or fragment")
         body={"model":model,"messages":provider_messages(self.config.root, messages),"stream":on_delta is not None}
+        if on_delta is not None:body['stream_options']={'include_usage':True}
         if max_tokens is not None:
             body['max_tokens'] = max_tokens
         if json_mode:body['response_format']={'type':'json_object'}

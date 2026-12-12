@@ -17,7 +17,10 @@ class LadderRobot:
         except OSError as exc:
             raise AgenticError('device_offline', 'LADDER device is not connected') from exc
         try:
-            writer.write((json.dumps([method, params], allow_nan=False) + '\n').encode())
+            from agentic.kernel.identity import identity
+            ctx=identity.get() or {}
+            ticket={k:ctx.get(k) for k in ('source','operation_id')}
+            writer.write((json.dumps([method,params,ticket],allow_nan=False)+'\n').encode())
             await writer.drain()
             raw = await asyncio.wait_for(reader.readline(), timeout=25)
             if not raw:

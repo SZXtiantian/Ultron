@@ -75,7 +75,10 @@ def complete_plans(store,args,info,target,scene,model,stamp,result):
                 clear=np.r_[lift[:2],clearance] if rise else lift
                 if rise and not feasible(clear,rot):
                     rejected['pickup_clearance_ik']+=1;continue
-                retreat=transit.copy()
+                # An unloaded vertical retreat follows a prefix of the vertical insertion path.
+                retreat=release.copy()
+                retreat[2]=min(transit[2],release[2]+max(.025,float(target.extent_m[2])+.010))
+                if not all(feasible(p,release_rot) for p in np.linspace(release,retreat,4)):continue
                 if not all(feasible(p,r) for p,r in ((transit,release_rot),(release,release_rot),
                             ((clear+transit)/2,Rotation.from_rotvec(.5*(release_rot*rot.inv()).as_rotvec())*rot))):
                     rejected['transfer_ik']+=1;continue
@@ -99,13 +102,15 @@ def complete_plans(store,args,info,target,scene,model,stamp,result):
                 counts=[jaw.get("negative_side_points",0),jaw.get("positive_side_points",0)]
                 imbalance=1-min(counts)/max(1,max(counts)) if any(counts) else 0.
                 # Geometric contact and original candidate order are preferences, not probabilities.
-                value=cost+next_cost+4*rank+12*imbalance
+                value=cost+next_cost
                 item=dict(**path,estimated_steps=cost,next_approach_steps=next_cost,
                           close_steps=grip_steps,open_steps=7,candidate_index=rank,
-                          candidate_id=c.get("candidate_id"),object_id=info["object_id"],
+                          contact_imbalance=imbalance,candidate_id=c.get("candidate_id"),object_id=info["object_id"],
                           destination_id=dst_info["object_id"],observation_id=frame,rank_cost=float(value))
                 if best is None or value<best["rank_cost"]:best=item
         if best:paths.append(best)
+    from transfer_routes import refine_paths
+    paths=refine_paths(paths,result["candidates"],target,scene,model,stamp,control,start,start_rot,next_obj,dst)
     paths.sort(key=lambda p:p["rank_cost"])
     remaining=control["remaining_steps"]
     feasible_cost=min((p["estimated_steps"] for p in paths),default=None)
@@ -143,12 +148,23 @@ def complete_plans(store,args,info,target,scene,model,stamp,result):
             prefix_spent=sum(path[k]["estimated_steps"] for k in ("approach","contact","inspection"))+path["close_steps"]
             retry_total=prefix_spent+options[0][0]+reserve
             path["retry_fits_budget"]=remaining is None or retry_total<=remaining
-            path["rank_cost"]+=.10*options[0][0]
+            path["switch_to_completion"]=options[0][0]
         else:path["retry_fits_budget"]=False
         path["retry_headroom"]=headroom
-    paths.sort(key=lambda path:(path["retry_headroom"] is not None and path["retry_headroom"]<0,
-                                not path["retry_fits_budget"],path["rank_cost"]))
+    # Retain the nondominated front on contact ranking, balance and complete path cost.
+    def axes(p):
+        return (p["source_rank"],p["contact_imbalance"],p["estimated_steps"]+p["next_approach_steps"])
+    for p in paths:
+        p["dominated"]=any(other is not p and all(x<=y for x,y in zip(axes(other),axes(p))) and axes(other)!=axes(p)
+                           for other in paths)
+    paths.sort(key=lambda p:(p["dominated"],p["source_rank"]//2,p["estimated_steps"]+p["next_approach_steps"],
+                             not p["retry_fits_budget"],p["source_rank"]))
     chosen=paths[0]
+    for path in paths:
+        path["effect_requirements"]={"payload_held":{"after":["contact","close","inspection"],
+            "evidence":"current post-inspection observation and original target instance",
+            "gates":["clearance","transit","release"]}}
+        path["rank_cost"]=path["estimated_steps"]+path["next_approach_steps"]
     ordered=[result["candidates"][p["source_rank"]] for p in paths]
     for index,path in enumerate(paths):path["candidate_index"]=index
     alternatives=[next(p for p in paths if p["source_rank"]==alt["source_rank"]) for alt in chosen["switch_options"]]
@@ -156,4 +172,4 @@ def complete_plans(store,args,info,target,scene,model,stamp,result):
                  step_budget={"remaining":remaining,"estimated":chosen["estimated_steps"],"later_goals":later,
                               "later_estimate":chosen["estimated_later_steps"],"headroom":chosen["retry_headroom"],
                               "basis":"same_acb_measured" if observed else "current_feasible_plan"},
-                 recovery_operation=args.get("_feedback_operation"),feasibility="endpoint_ik_sampled_transfer_observed_depth")
+                 recovery_operation=args.get("_feedback_operation"),feasibility=chosen["trajectory_check"])

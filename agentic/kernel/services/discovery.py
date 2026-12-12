@@ -166,17 +166,31 @@ class Discovery:
                             journal=kernel.acbs.agent.history(op.task_id)
                             rejected=unsuccessful_grasps(journal)
                             feedback['_transfer_costs']=measured_transfer_costs(journal)
-                            if params.get('recovery_from'):
+                            event_id=params.get('recovery_from')
+                            if not event_id:
+                                current=next((o['result'] for o in reversed(journal) if o['capability']=='perception.locate' and
+                                    (o.get('result') or {}).get('observation_id')==frame and params['instance_id'] in
+                                    (o['result'].get('instance_id'),o['result'].get('object_id')) and o['result'].get('status')=='PASS'),{})
+                                event_id=next((r['operation_id'] for r in reversed(rejected) if current.get('object_id') and
+                                               r.get('object_id')==current['object_id'] and r['reason']=='confirmed_empty_or_lost'),None)
+                            if event_id:
                                 with kernel.acbs.store.connection() as db:
                                     foreign=db.execute("SELECT MAX(json_extract(body,'$.started_at')) FROM native_operations WHERE acb!=? AND json_extract(body,'$.kind')='command' AND json_extract(body,'$.started_at')<=?",(op.task_id,photo['started_at'])).fetchone()[0]
-                                event=recovery_feedback(journal,params['recovery_from'],params['instance_id'],photo['started_at'],foreign)
-                                if event['status']!='PASS':return event
-                                feedback['_feedback_operation']=event['feedback_operation']
+                                event=recovery_feedback(journal,event_id,params['instance_id'],photo['started_at'],foreign,frame)
+                                if event['status']!='PASS' and params.get('recovery_from'):return event
+                                if event['status']=='PASS':
+                                    feedback['_feedback_operation']=event_id
+                                    rejected=event['rejected']
+                                else:rejected=[]
                         return _output(await compare(kernel,python,dict(operation=_name,_tracks=tracks,_rejected=rejected,**feedback,_urdf=kernel.config.vision.get('kinematics_urdf'),**params)))
                     meta={'input_schema':schema,'parameters':list(schema['properties']),'output_schema':contract.output_schema}
                     self.catalog.register(Capability(name,description,gpu if name in ('grasp.plan','perception.locate','geometry.spatial_relation') else (),geometric,partial(validate,schema=schema),
                                                      resource_resolver=partial(perception_usage,name),
                                                      queue='perception',kind='query',metadata=meta))
+        if python and kernel.config.robot.get('backend')=='ladder':
+            self.catalog.register(Capability('evidence.terminal_frame',
+                'Read the final public RGB frame from this session after the LADDER device disconnects. Use its artifact_id with evidence.verify for the original goal.',
+                (),self.terminal_frame,arguments(),queue='perception',kind='artifact',metadata={'parameters':[]}))
         for name,handler,validator in (
             ('capability.search',self.search,arguments(optional={'query':text_arg})),
             ('capability.describe',self.describe,arguments({'name':text_arg})),
@@ -296,6 +310,49 @@ class Discovery:
         if name.startswith('app.'):
             desc['manifest']=next(a for a in apps if 'app.'+a['id']==name)
         return desc
+
+    async def terminal_frame(self):
+        import asyncio,json,time,uuid
+        from agentic.kernel.services.physical_evidence import offline_environment
+        parent=self.kernel.scheduler.operations[identity.get()['operation_id']]
+        ticket=self.root/'var/data/terminal-camera.json'
+        def unknown(reason):return dict(status='UNKNOWN',reason=reason)
+        if not ticket.is_file():return unknown('terminal_camera_unavailable')
+        record=json.loads(ticket.read_bytes())
+        if record.get('acb')!=parent.task_id:return unknown('terminal_camera_unavailable')
+        history=self.kernel.acbs.agent.history(parent.task_id)
+        commands=[o for o in history if o['kind']=='command' and o.get('started_at')]
+        if not commands or commands[-1]['id']!=record['operation']:return unknown('terminal_command_ownership_changed')
+        episode=self.root.parent/'runs'/record['episode']
+        if episode.resolve().parent!=(self.root.parent/'runs').resolve():return unknown('invalid_episode')
+        video=episode/'terminal-camera.mp4'
+        if not video.is_file() and (self.root/'var/run/ladder-device.sock').exists() and not (episode/'finish').exists():
+            return unknown('live_device_use_snapshot')
+        for _ in range(60):
+            if video.is_file():break
+            if (episode/'finish').exists():return unknown('terminal_frame_unavailable')
+            await asyncio.sleep(.25)
+        if not video.is_file() or video.is_symlink():return unknown('terminal_frame_unavailable')
+        frame=uuid.uuid4().hex
+        folder=self.root/'var/data/photos'/frame
+        folder.mkdir(mode=0o700)
+        worker=Path(__file__).resolve().parents[2]/'adapters/offline_worker.py'
+        proc=await asyncio.create_subprocess_exec(self.kernel.config.vision['geometry_python'],str(worker),'terminal_camera.py',
+             str(video),str(folder),str(record['before']),stdout=asyncio.subprocess.PIPE,stderr=asyncio.subprocess.DEVNULL,env=offline_environment())
+        try:
+            raw,_=await proc.communicate()
+        finally:
+            if proc.returncode is None:proc.kill();await proc.wait()
+        if proc.returncode or json.loads(ticket.read_bytes())!=record:return unknown('terminal_frame_unconfirmed')
+        details=json.loads(raw)
+        metadata=folder/'metadata.json'
+        result=dict(status='PASS',simulated=True,image_available=True,artifact_id=frame,image_path=str(folder/'frame.jpg'),
+                    metadata_path=str(metadata),topic='main',frame_id='main',encoding='jpeg',requested_at=time.time(),
+                    captured_between=[record['issued_at'],video.stat().st_mtime],source_operation_id=record['operation'],
+                    terminal=True,**details)
+        result['acquired_at']=video.stat().st_mtime
+        metadata.write_text(json.dumps(result))
+        return result
 
     async def read_operation(self,id):
         """Retrieve an owned persisted operation's outcome and structured data."""

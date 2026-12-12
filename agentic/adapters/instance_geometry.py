@@ -63,7 +63,23 @@ def measure(store, params, image, xyz, segment):
 
 def write_instance(store,info):
     path=store/info['observation_id']/('instance-'+info['instance_id'])/'instance.json'
-    path.write_text(json.dumps(info))
+    # The LADDER sensor worker runs on Linux. Serialize publication only in this camera frame.
+    import fcntl, os
+    fd=os.open(path.parent.parent,os.O_RDONLY)
+    try:
+        fcntl.flock(fd,fcntl.LOCK_EX)
+        for previous in path.parent.parent.glob('instance-*/instance.json'):
+            if previous==path:continue
+            prior=json.loads(previous.read_bytes())
+            if prior.get('object_id')!=info['object_id']:continue
+            mask=cv2.imread(str(store/info['mask_ref']),0)>0
+            other=cv2.imread(str(store/prior['mask_ref']),0)>0
+            if (mask & other).sum()<.80*(mask | other).sum():
+                raise ValueError('ambiguous_object_track_in_current_frame')
+        temp=path.with_suffix('.tmp')
+        temp.write_text(json.dumps(info));temp.replace(path)
+    finally:
+        os.close(fd)
     return info
 
 
@@ -75,7 +91,7 @@ def associate_region(store,info,tracks,image,xyz,load):
     seen=set()
     matches=[]
     for track in tracks:
-        if (track.get('name') or '').casefold()!=info['name'].casefold():continue
+        # Names are descriptions; the mask, current depth and unique predicted track establish identity.
         stable=track.get('object_id') or track['instance_id']
         if stable in seen:continue
         seen.add(stable)
@@ -102,7 +118,7 @@ def associate_region(store,info,tracks,image,xyz,load):
                     source_instance_id=source['instance_id'])
         info['quality']['identity']='measured_region_matches_owned_track'
     elif matches:
-        info['quality']['identity']='multiple_prior_tracks_consistent_with_new_region'
+        raise ValueError('ambiguous_object_track')
     return info
 
 
@@ -264,7 +280,7 @@ def plan(store, params, load, segment):
             return dict(status='UNKNOWN',reason='no_ik_confirmed_grasp' if model else 'missing_calibrated_joint_feedback',
                         candidates=[],geometric_candidates=choices)
         result.update(candidates[0])
-        result.update(candidates=candidates,sections=obj.cross_section_m(),object_id=info.get('object_id',info['instance_id']))
+        result.update(recovery_operation=params.get('_feedback_operation'),candidates=candidates,sections=obj.cross_section_m(),object_id=info.get('object_id',info['instance_id']))
         if params.get('destination_id'):
             from transfer_planning import complete_plans
             return complete_plans(store,params,info,obj,scene,model,metadata,result)

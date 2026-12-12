@@ -28,6 +28,7 @@ def origin(joint):
 
 class WidowXModel:
     def __init__(self,urdf,telemetry):
+        self.urdf=urdf
         xml=ET.parse(Path(urdf)).getroot()
         joints={j.get('name'):j for j in xml.findall('joint')}
         self.origins=[origin(joints[n]) for n in NAMES]
@@ -36,6 +37,13 @@ class WidowXModel:
         self.current=np.asarray(telemetry['joint_positions_rad'],dtype=float)[:6]
         self.home=np.asarray(telemetry['initial_rotation'])
         self.tip_offset=np.asarray(telemetry['flange_tip_offset'])
+        measured_joints=telemetry['joint_positions_rad']
+        self.opening_fraction=None
+        if len(measured_joints)>6 and 'left_finger' in joints:
+            limit=joints['left_finger'].find('limit')
+            lo,hi=float(limit.get('lower')),float(limit.get('upper'))
+            if lo-.0001<=measured_joints[6]<=hi+.0001:
+                self.opening_fraction=float(np.clip((measured_joints[6]-lo)/(hi-lo),0,1))
         self.cache={}
         if self.current.shape!=(6,):raise ValueError('six_measured_joints_required')
         measured=np.asarray(telemetry['flange_pose_base'],dtype=float).copy()
@@ -113,7 +121,7 @@ class WidowXModel:
             e=residual(sol.x)
             pos=float(np.linalg.norm(e[:3]))
             ang=float(np.linalg.norm(e[3:])/.15)
-            rec=dict(translation_error_m=pos,rotation_error_rad=ang,link=self.link,
+            rec=dict(joints_rad=sol.x.tolist(),translation_error_m=pos,rotation_error_rad=ang,link=self.link,
                      fixed_orientation_lower_bound_m=fixed_error,
                      status='FEASIBLE' if pos<.005 and ang<.10 else 'UNRESOLVED')
             if rec['status']=='FEASIBLE':return rec

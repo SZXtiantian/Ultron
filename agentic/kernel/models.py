@@ -53,10 +53,14 @@ class Models:
                 if (auxiliary and not acb['graph_revision'] and 'perception.compare_instance' in self.kernel.catalog.capabilities
                         and acb['budget']['model_calls'] is not None and acb['budget']['model_calls']-acb['spent']['model_calls']<=2):
                     raise AgenticError('budget_reserved','Remaining calls are reserved for policy and verification; use geometry for this binding')
-                prompt_bound=len(json.dumps(messages,ensure_ascii=False).encode())+1024
+                from agentic.execution.acb.context import measure
+                size=measure(messages,acb.get('model_reservations',{}).values())
+                prompt_bound=size['reservation_input']
+                if size['estimated_input']+min(max_tokens or 8192,self.kernel.config.client.get('output_tokens',8192))>self.kernel.config.client.get('context_tokens',64000):
+                    raise AgenticError('context','Input and output exceed configured model window',{'model_admission':True,**size})
                 max_tokens=min(max_tokens or 8192,acb['budget']['tokens']-acb['spent']['tokens']-prompt_bound)
-                if max_tokens<1:raise AgenticError('budget','Insufficient model budget')
-                reserve(acb,reservation,prompt_bound,max_tokens)
+                if max_tokens<1:raise AgenticError('budget','Insufficient model budget',{'model_admission':True,**size})
+                reserve(acb,reservation,prompt_bound,max_tokens).update(size)
                 store.event(db,owner['acb_id'],'model.input',dict(owner=owner,messages=messages,reservation=reservation))
 
         verification = verifying_evidence()
@@ -70,6 +74,7 @@ class Models:
                 process=await spawn(*python_command('agentic.adapters.llm.worker'),stdin=asyncio.subprocess.PIPE,
                     stdout=asyncio.subprocess.PIPE,stderr=asyncio.subprocess.DEVNULL,cwd=self.kernel.config.root,env=env,limit=2*1024*1024,**kwargs)
                 row['pid']=process.pid
+                row['request_may_have_been_sent']=True
                 process.stdin.write(json.dumps({'root':str(self.kernel.config.root),'backend':backend,'messages':messages,'stream':bool(stream),'json_mode':bool(json_mode),'max_tokens':max_tokens,'verification':verification}).encode());await process.stdin.drain();process.stdin.close()
                 async def receive():
                     while True:
@@ -117,7 +122,9 @@ class Models:
             if store:
                 with store.edit(owner['acb_id']) as (db,acb):
                     usage=((op.result or {}).get('usage') or {}).get('total_tokens')
-                    settle(acb,reservation,usage,sent=op.started_at is not None)
+                    counts=(op.result or {}).get('usage') or {}
+                    acb['model_reservations'][reservation].update({k:counts[k] for k in ('prompt_tokens','completion_tokens') if type(counts.get(k)) is int})
+                    settle(acb,reservation,usage,sent=row.get('request_may_have_been_sent',False))
                     store.event(db,owner['acb_id'],'model.output',dict(operation_id=op.id,reply=op.result,
                                 error=op.error,reservation=reservation))
             self.finish(row)

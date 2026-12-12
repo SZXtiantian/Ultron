@@ -23,6 +23,26 @@ async def until(check,seconds=12):
     await asyncio.wait_for(poll(),seconds)
 
 
+class PlanningContext(unittest.TestCase):
+    def test_compaction_preserves_owned_state_without_spending_budget(self):
+        from agentic.execution.acb.context import prepare, project
+        row = dict(original_goal="inspect", current_goal="inspect", goal_constraints=[],
+                   acceptance_criteria=[], graph_revision=3, evidence_refs=["e1"],
+                   spent={"tokens": 80000}, budget={"tokens": 100000},
+                   execution_state={"states":{"n1":"SUCCEEDED","n2":"READY"},
+                                    "ready_inputs":{"n2":[12]}})
+        history = [{"role":"system","content":"plan"}, {"role":"user","content":"x"*70000}]
+        messages, sizes = prepare(history, {}, row, [], {"context_tokens":32768,"output_tokens":2048})
+        self.assertLess(sizes["after"]["reservation_input"]+2048, 20000)
+        facts = json.loads(messages[-1]["content"])["execution"]
+        self.assertEqual(facts["nodes"]["READY"], ["n2"])
+        self.assertEqual(facts["evidence_refs"], ["e1"])
+        self.assertEqual(row["spent"]["tokens"], 80000)
+        self.assertEqual(len(history[1]["content"]), 70000)
+        schema = {"operation_plan":"trajectory", "candidates":["string"]}
+        self.assertEqual(project(schema), schema)
+
+
 class NativeKernel(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         self.temp=tempfile.TemporaryDirectory()

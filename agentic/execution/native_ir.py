@@ -42,7 +42,7 @@ def compile_graph(source, catalog, apps=()):
             base = lower(e.value)
             index = local('const', [], value=e.attr) if isinstance(e,ast.Attribute) else lower(e.slice)
             producer=nodes[base]
-            if producer.get('deferred') and nodes[index].get('value')=='id':
+            if (producer.get('deferred') and nodes[index].get('value')=='id') or (producer['kind']=='call' and isinstance(e,ast.Attribute) and e.attr=='operation_id'):
                 return local('operation_id',[base])
             if producer['kind']=='call' and nodes[index]['kind']=='const':
                 descriptor=(producer.get('contract') or {}).get('output_schema',{})

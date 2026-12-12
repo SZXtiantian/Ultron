@@ -179,7 +179,7 @@ def unsuccessful_grasps(history):
                                    and x['state']=='succeeded' and x['result'].get('instance_id')==p.get('instance_id')), {})
                     rejected.append(dict(object_id=p.get('object_id'),axis_fraction=c['axis_fraction'],yaw_rad=c.get('yaw_rad'),
                                          model_pose=c.get('model_pose'),candidate_id=c.get('candidate_id'),features=c.get('features'),
-                                         axis_yaw_rad=observed.get('yaw_rad'),width_m=c.get('width_m'),
+                                         observed_center_m=observed.get('center_m'),observed_extent_m=observed.get('extent_m'),axis_yaw_rad=observed.get('yaw_rad'),width_m=c.get('width_m'),
                                          position_m=c['position_m'],reason='confirmed_empty_or_lost',operation_id=verify['id']))
                     break
             else:continue
@@ -187,7 +187,7 @@ def unsuccessful_grasps(history):
     return rejected
 
 
-def recovery_feedback(history, event_id, instance_id, frame_time, foreign_command_at=None):
+def recovery_feedback(history, event_id, instance_id, frame_time, foreign_command_at=None, observation_id=None):
     """Resolve physical feedback exclusively from this ACB's completed operation journal."""
     event=next((op for op in history if op['id']==event_id),None)
     if not event or not event.get('finished_at') or event['finished_at']>frame_time:
@@ -199,12 +199,17 @@ def recovery_feedback(history, event_id, instance_id, frame_time, foreign_comman
     # A new frame must still establish the current target identity below.
     subsequent=[op for op in history if op.get('kind')=='command' and
                 event['finished_at']<(op.get('started_at') or 0)<=frame_time]
-    for op in subsequent:
+    opened=False
+    for op in sorted(subsequent,key=lambda o:o['started_at']):
         receipt=op.get('result') or {}
-        if not (value.get('effect')=='payload_held' and value.get('status')=='FAIL' and
-                op['capability']=='robot.set_gripper' and op.get('state')=='succeeded' and
-                0<(op.get('finished_at') or 0)<=frame_time and receipt.get('target_reached') and receipt.get('target_opening')==1.):
-            return dict(status='UNKNOWN',reason='physical_state_changed_after_feedback')
+        completed=op.get('state')=='succeeded' and 0<(op.get('finished_at') or 0)<=frame_time
+        if value.get('effect')=='payload_held' and value.get('status')=='FAIL' and completed:
+            if op['capability']=='robot.set_gripper' and receipt.get('target_reached') and receipt.get('target_opening')==1.:
+                opened=True
+                continue
+            if opened and op['capability']=='robot.move_tip' and receipt.get('command_completed') and receipt.get('target_reached'):
+                continue
+        return dict(status='UNKNOWN',reason='physical_state_changed_after_feedback',historical_operation=event_id)
     detail=dict(feedback_operation=event_id)
     if event['capability']=='robot.move_tip':
         reason='correct_remaining_pose_after_checking_retention' if value.get('command_completed') and value.get('target_reached') is False else 'reconcile_motion_state'
@@ -215,11 +220,12 @@ def recovery_feedback(history, event_id, instance_id, frame_time, foreign_comman
         reason='keep_holding_and_correct_remaining_path' if value.get('status')=='PASS' else 'supplement_evidence_in_place'
         return dict(status='UNKNOWN',reason=reason,**detail)
     identities={(op.get('result') or {}).get('object_id') for op in history if op['capability']=='perception.locate'
-                and (op.get('result') or {}).get('instance_id')==instance_id and (op.get('result') or {}).get('status')=='PASS'}
+                and (observation_id is None or (op.get('result') or {}).get('observation_id')==observation_id)
+                and instance_id in ((op.get('result') or {}).get('instance_id'),(op.get('result') or {}).get('object_id')) and (op.get('result') or {}).get('status')=='PASS'}
     matched=[r for r in unsuccessful_grasps(history) if r['operation_id']==event_id and r.get('object_id') in identities and r.get('object_id')]
     if not matched:
         return dict(status='UNKNOWN',reason='remeasure_and_bind_failed_target',**detail)
-    return dict(status='PASS',reason='confirmed_failed_contact',rejected=matched,gripper_state='observed_open' if subsequent else 'needs_observation',**detail)
+    return dict(status='PASS',reason='confirmed_failed_contact',rejected=matched,failure_class=value.get('reason'),prior_trajectory_valid=False,gripper_state='observed_open' if subsequent else 'needs_observation',**detail)
 
 
 def measured_transfer_costs(history):

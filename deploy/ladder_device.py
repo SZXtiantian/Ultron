@@ -239,7 +239,16 @@ class LadderHardware:
                         client.settimeout(4)
                         with client.makefile('rb') as stream:
                             item = stream.readline(16384)
-                        name, args = json.loads(item)
+                        request=json.loads(item)
+                        name,args=request[:2]
+                        owner=request[2] if len(request)==3 else {}
+                        ticket=None
+                        if name in ('move_tip','set_gripper') and all(isinstance(owner.get(k),str) and len(owner[k])==32 and
+                                all(ch in '0123456789abcdef' for ch in owner[k]) for k in ('source','operation_id')):
+                            ticket=root/'var/data'/'terminal-camera.json'
+                            value=dict(acb=owner['source'],operation=owner['operation_id'],episode=out.name,
+                                       before=arm.observation['step'],issued_at=time.time())
+                            temp=ticket.with_suffix('.tmp');temp.write_text(json.dumps(value));os.replace(temp,ticket)
                         before = arm.observation['step']
                         try:
                             reply = {'result':device.call(name,args)}

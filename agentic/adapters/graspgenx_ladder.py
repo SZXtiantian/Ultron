@@ -91,6 +91,16 @@ class Planner:
         np.savez_compressed(folder/'proposals.npz',base_from_model=poses,confidence=scores)
         key=lambda name: str((folder/name).relative_to(store))
         old=[r for r in args.get('_rejected',[]) if r.get('object_id')==info['object_id']]
+        # Map prior contact into today's base frame only for pose-consistent RGB-D reidentification.
+        # A large or ambiguous pose change retains the failure receipt without penalizing a new contact.
+        mapped=[]
+        for prior in old:
+            if prior.get('observed_center_m') is None or prior.get('axis_yaw_rad') is None:continue
+            displacement=np.asarray(info['center_m'])-np.asarray(prior['observed_center_m'])
+            yaw_delta=np.arctan2(np.sin(info['yaw_rad']-prior['axis_yaw_rad']),np.cos(info['yaw_rad']-prior['axis_yaw_rad']))
+            if np.linalg.norm(displacement)>.012 or abs(yaw_delta)>.12:continue
+            mapped.append({**prior,'position_m':(np.asarray(prior['position_m'])+displacement).tolist()})
+        old=mapped
         mode=args.get('_adaptation','zero')
         selected=[]
         rejected=Counter()
@@ -175,6 +185,8 @@ class Planner:
                   observation_id=info['observation_id'],frame_id='base',point_cloud_ref=info['point_cloud_ref'],
                   proposals_ref=key('proposals.npz'),audit_ref=key('plan.json'),inference_s=inference_s,
                   samples=len(poses),rejected=dict(rejected),adaptation=mode)
+        if args.get('_feedback_operation'):
+            data['recovery_operation']=args['_feedback_operation']
         if selected:
             data.update(selected[0])
         if args.get('destination_id') and selected:

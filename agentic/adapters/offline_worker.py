@@ -41,7 +41,7 @@ def restrict_network():
 
 if __name__=="__main__":
     name=sys.argv.pop(1)
-    if name not in ("sam3_ladder.py","graspgenx_ladder.py","rgbd_evidence.py"):
+    if name not in ("sam3_ladder.py","graspgenx_ladder.py","rgbd_evidence.py","terminal_camera.py"):
         raise ValueError("Unregistered offline worker")
     restrict_network()
     os.environ.update(HF_HUB_OFFLINE="1",TRANSFORMERS_OFFLINE="1",HF_HUB_DISABLE_TELEMETRY="1")

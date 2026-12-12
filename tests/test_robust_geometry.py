@@ -94,6 +94,19 @@ class MeasuredGeometry(unittest.TestCase):
         self.assertGreater(support_surface(self.obj(payload),dst),.020)
         self.assertIsNone(support_surface(self.obj(payload),self.obj(scene[(x>.025)])))
 
+    def test_transfer_rejects_an_obstacle_above_the_destination(self):
+        from instance_geometry import Scene
+        from transfer_planning import measured_support
+        x,y=np.mgrid[-.03:.031:.002,-.01:.011:.002]
+        destination=np.stack([x,y,np.full_like(x,.008)],axis=-1).reshape(-1,3)
+        clutter=destination[destination[:,0]<0]+[0,0,.15]
+        scene=Scene(np.vstack([destination,clutter]).reshape(1,-1,3))
+        sites=np.array([[-.02,0],[.02,0],[.1,0]])
+        heights=measured_support(sites,.008,destination,scene)
+        self.assertTrue(np.isnan(heights[0]) and np.isnan(heights[2]))
+        self.assertAlmostEqual(heights[1],.008)
+        self.assertGreater(scene.column_top(sites[:1],.008,np.nan)[0],.15)
+
     def test_feasible_sections_respect_travel_and_uncertainty(self):
         from ladder_geometry import grasp_sections
         x,theta=np.meshgrid(np.linspace(-.07,.07,61),np.linspace(0,2*np.pi,60,endpoint=False))

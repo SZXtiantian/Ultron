@@ -7,6 +7,24 @@ from control_cost import move_steps
 from ladder_geometry import PLACE_CLEARANCE_M,MIN_ABOVE_SUPPORT_M
 
 
+def measured_support(sites, radius, destination_points, scene):
+    from scipy.spatial import cKDTree
+    tree = cKDTree(destination_points[:, :2])
+    heights = scene.column_top(sites, radius, np.nan)
+    for i, indices in enumerate(tree.query_ball_point(sites, radius)):
+        if len(indices) < 3:
+            heights[i] = np.nan
+            continue
+        surface = float(np.percentile(destination_points[indices, 2], 90))
+        # A return above this object is an obstacle, never a supporting surface.
+        # Keep unclassified geometry in the scene used by every path check.
+        if not np.isfinite(heights[i]) or abs(heights[i] - surface) > MIN_ABOVE_SUPPORT_M:
+            heights[i] = np.nan
+        else:
+            heights[i] = max(surface, heights[i])
+    return heights
+
+
 def complete_plans(store,args,info,target,scene,model,stamp,result):
     from instance_geometry import detection
     if not result.get("candidates") or not args.get("destination_id"):
@@ -27,10 +45,11 @@ def complete_plans(store,args,info,target,scene,model,stamp,result):
     # Sample measured destination cells and require support under the payload's visible footprint.
     footprint=target.points_m[::max(1,len(target.points_m)//70),:2]-target.center_m[:2]
     sites=np.vstack((dst.center_m[:2],dst.points_m[::max(1,len(dst.points_m)//36),:2]))
-    surface=scene.column_top(sites,max(.008,.35*min(target.extent_m[:2])),np.nan)
+    surface=measured_support(sites,max(.008,.35*min(target.extent_m[:2])),dst.points_m,scene)
     order=np.argsort(np.where(np.isfinite(surface),surface+0.025*np.linalg.norm(sites-dst.center_m[:2],axis=1),np.inf))
     from collections import Counter
     rejected=Counter()
+    rejected['unconfirmed_destination_surface']=int((~np.isfinite(surface)).sum())
     paths=[]
     ik_cache={}
     def feasible(pos,rot):

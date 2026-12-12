@@ -149,6 +149,24 @@ def transport_receipts(history, binding, cutoff, foreign_command_at=None):
                 source_operation_ids=[binding['id'],contact[-1]['id'],close['id'],held['id'],end[-1]['id'],release['id']])
 
 
+def _matching_contacts(candidates, move):
+    # Close alternatives may share the arrival ball. The issued target disambiguates
+    # their identity, but never substitutes for a measured pose or a reached receipt.
+    import math
+    pose=move.get('result') or {}
+    if not pose.get('target_reached') or not pose.get('position_m'):
+        return []
+    quat=pose.get('orientation_xyzw') or (move.get('params') or {}).get('orientation_xyzw')
+    matches=[c for c in candidates if math.dist(c['position_m'],pose['position_m'])<.005
+             and (c.get('orientation_xyzw') is None or (quat and
+                  abs(sum(a*b for a,b in zip(c['orientation_xyzw'],quat)))>math.cos(.10/2)))]
+    if len(matches)>1:
+        issued=pose.get('target_position_m') or (move.get('params') or {}).get('position_m')
+        if issued:
+            matches=[c for c in matches if math.dist(c['position_m'],issued)<1e-6]
+    return matches
+
+
 def measured_attempt(history,grip_id):
     """Join the journal's measured contact to a unique offered model candidate."""
     import math
@@ -163,9 +181,8 @@ def measured_attempt(history,grip_id):
     for op in reversed(history):
         if op['capability']!='grasp.plan' or not op.get('finished_at') or op['finished_at']>move['started_at']:continue
         plan=op.get('result') or {}
-        matches=[c for c in plan.get('candidates',[]) if c.get('candidate_id') and
-            math.dist(c['position_m'],pose['position_m'])<.005 and
-            abs(sum(a*b for a,b in zip(c['orientation_xyzw'],pose['orientation_xyzw'])))>math.cos(.10/2)]
+        matches=_matching_contacts([c for c in plan.get('candidates',[]) if c.get('candidate_id') and c.get('orientation_xyzw')],move)
+        if len(matches)>1:return None
         if len(matches)==1:
             c=matches[0]
             original=plan.get('operation_plan') or {}
@@ -220,21 +237,17 @@ def unsuccessful_grasps(history):
         import math
         for op in reversed(history):
             p=op.get('result') or {}
-            if op['capability']!='grasp.plan' or op['state']!='succeeded' or op['finished_at']>grip['started_at']:continue
-            for c in p.get('candidates',[]):
-                if math.dist(c['position_m'],pose['position_m'])<=.005:
-                    if c.get('orientation_xyzw') is not None:
-                        q=pose.get('orientation_xyzw') or (moves[-1].get('params') or {}).get('orientation_xyzw')
-                        if not q or abs(sum(a*b for a,b in zip(q,c['orientation_xyzw'])))<math.cos(.10/2):
-                            continue
-                    observed=next((x['result'] for x in reversed(history) if x['capability']=='perception.locate'
-                                   and x['state']=='succeeded' and x['result'].get('instance_id')==p.get('instance_id')), {})
-                    rejected.append(dict(object_id=p.get('object_id'),axis_fraction=c['axis_fraction'],yaw_rad=c.get('yaw_rad'),
-                                         model_pose=c.get('model_pose'),candidate_id=c.get('candidate_id'),features=c.get('features'),
-                                         point_cloud_ref=p.get('point_cloud_ref'),observed_center_m=observed.get('center_m'),observed_extent_m=observed.get('extent_m'),axis_yaw_rad=observed.get('yaw_rad'),width_m=c.get('width_m'),
-                                         position_m=c['position_m'],reason='confirmed_empty_or_lost',operation_id=verify['id']))
-                    break
-            else:continue
+            if op['capability']!='grasp.plan' or op['state']!='succeeded' or op['finished_at']>moves[-1]['started_at']:continue
+            matched=_matching_contacts(p.get('candidates',[]),moves[-1])
+            if not matched:continue
+            if len(matched)!=1:break
+            c=matched[0]
+            observed=next((x['result'] for x in reversed(history) if x['capability']=='perception.locate'
+                           and x['state']=='succeeded' and x['result'].get('instance_id')==p.get('instance_id')), {})
+            rejected.append(dict(object_id=p.get('object_id'),axis_fraction=c['axis_fraction'],yaw_rad=c.get('yaw_rad'),
+                                 model_pose=c.get('model_pose'),candidate_id=c.get('candidate_id'),features=c.get('features'),
+                                 point_cloud_ref=p.get('point_cloud_ref'),observed_center_m=observed.get('center_m'),observed_extent_m=observed.get('extent_m'),axis_yaw_rad=observed.get('yaw_rad'),width_m=c.get('width_m'),
+                                 position_m=c['position_m'],reason='confirmed_empty_or_lost',operation_id=verify['id']))
             break
     return rejected
 

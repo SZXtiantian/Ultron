@@ -223,6 +223,7 @@ class Planner:
             if not reason and mode in ('feedback','learned'):
                 for prior in old:
                     if (np.linalg.norm(tip-prior['position_m'])<.008 and prior.get('model_pose') is not None
+                            and abs(tip[2]-prior['position_m'][2])<max(error,2*TCP_M)
                             and pose_distance(pose,prior['model_pose'])<.25):
                         reason='previously_failed_contact'
                         break
@@ -247,7 +248,9 @@ class Planner:
             reason=None
             if any(check['status']!='FEASIBLE' for check in checks):
                 reason='unreachable'
-            elif any(np.linalg.norm(tip-c['position_m'])<.005 and pose_distance(pose,c['model_pose'])<.22 for c in selected):
+            elif any(np.linalg.norm(tip-c['position_m'])<.005
+                     and abs(tip[2]-c['position_m'][2])<2*TCP_M
+                     and pose_distance(pose,c['model_pose'])<.22 for c in selected):
                 reason='similar_to_higher_ranked_candidate'
             elif len(selected)>=max(16,limit) and i<sampled:
                 reason='outside_path_beam'
@@ -265,7 +268,8 @@ class Planner:
             control=dict(opening=0.)
             if mode!='zero':
                 control.update(settle_steps=int(np.ceil(5+3*(1-fill))),speed_scale=round(float(.45+.35*fill),3))
-            selected.append(dict(robustness=quality,position_m=tip.tolist(),orientation_xyzw=Rotation.from_matrix(rot).as_quat().tolist(),
+            selected.append(dict(robustness=quality,depth_resolution_m=max(error,2*TCP_M),
+                position_m=tip.tolist(),orientation_xyzw=Rotation.from_matrix(rot).as_quat().tolist(),
                 model_pose=pose.tolist(),source='graspgenx' if i<sampled else 'geometry',proposal_pose=proposals[i].tolist(),
                 approach_direction=direction.tolist(),closing_direction=pose[:3,0].tolist(),
                 insertion_delta_z_m=float(pose[2,3]-proposals[i,2,3]),required_opening_m=width,

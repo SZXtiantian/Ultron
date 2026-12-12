@@ -74,11 +74,13 @@ async def run(sdk, before, source_id, destination_id, retries=2, context=None):
             goal = path['contact']
             old = [a for a in attempts if a.get('failed_contact')]
             relative = [x-y for x,y in zip(goal['position_m'],obj['center_m'])]
+            depth_resolution = plan.get('depth_resolution_m',.008)
             for a in old:
                 if (dist(relative,a['relative_m']) < .008 and
+                        abs(relative[2]-a['relative_m'][2]) < max(depth_resolution,a['depth_resolution_m']) and
                         abs(sum(x*y for x,y in zip(goal['orientation_xyzw'],a['orientation']))) > .992):
                     return finish('contact_repeated')
-            attempt = dict(candidate=path.get('candidate_id'),relative_m=relative,
+            attempt = dict(candidate=path.get('candidate_id'),relative_m=relative,depth_resolution_m=depth_resolution,
                            orientation=goal['orientation_xyzw'],feedback=feedback,stage='approach')
             attempts.append(attempt)
             if feedback:

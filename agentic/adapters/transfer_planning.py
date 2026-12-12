@@ -204,7 +204,9 @@ def complete_plans(store,args,info,target,scene,model,stamp,result,*,expanded=Fa
             first=path["contact"];second=alternate["contact"]
             distance=math.dist(first["position_m"],second["position_m"])
             angle=2*math.acos(min(1.,abs(np.dot(first["orientation_xyzw"],second["orientation_xyzw"]))))
-            if distance<.005 and angle<.22:continue
+            min_depth=max(result["candidates"][p["candidate_index"]].get("depth_resolution_m",.005)
+                          for p in (path,alternate))
+            if distance<.005 and abs(first["position_m"][2]-second["position_m"][2])<min_depth and angle<.22:continue
             start=path["inspection"];approach=alternate["approach"]
             step_count,possible=move_steps(start["position_m"],approach["position_m"],start["orientation_xyzw"],
                                             approach["orientation_xyzw"],approach["speed_scale"],control)

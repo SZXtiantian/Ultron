@@ -59,6 +59,22 @@ class CommandFeedback(unittest.TestCase):
         journal.append(dict(id='x',kind='command',started_at=7,capability='robot.set_gripper'))
         self.assertEqual(recovery_feedback(journal,'v','new',8)['reason'],'physical_state_changed_after_feedback')
 
+    def test_close_depth_variants_require_a_unique_command_and_measured_arrival(self):
+        deeper=dict(self.c,candidate_id='deeper',position_m=[.2,.1,.026])
+        self.plan['result']['candidates'].append(deeper)
+        fail=dict(capability='evidence.verify',state='succeeded',id='bad',started_at=5.5,finished_at=6.,
+                  result=dict(status='FAIL',effect='payload_held',source_operation_ids=['g']))
+        journal=[self.plan,self.move,self.grip,fail]
+        pose=self.move['result']
+        pose['position_m']=[.2,.1,.0264]
+        self.assertIsNone(measured_attempt(journal,'g'))
+        self.assertFalse(unsuccessful_grasps(journal))
+        pose['target_position_m']=deeper['position_m']
+        self.assertEqual(measured_attempt(journal,'g')['candidate'],'deeper')
+        self.assertEqual(unsuccessful_grasps(journal)[0]['candidate_id'],'deeper')
+        pose['target_reached']=False
+        self.assertIsNone(measured_attempt(journal,'g'))
+
     def test_uncertain_motion_never_penalizes_a_candidate(self):
         self.move['result']=dict(target_reached=False,target_position_m=self.c['position_m'],command_completed=False)
         self.assertFalse(unsuccessful_grasps([self.plan,self.move]))

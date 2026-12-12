@@ -2,6 +2,9 @@
 import json
 import os
 from pathlib import Path
+from types import SimpleNamespace
+import importlib.util
+import sys
 import socket
 import time
 import uuid
@@ -11,12 +14,38 @@ from PIL import Image
 from scipy.spatial.transform import Rotation
 
 
+def reference_controller(arm, observe, issue):
+    """Bind the official GPT-Policy SimRobot to this admitted LADDER device."""
+    files = Path(os.environ['ULTRON_LADDER_GPT_RUNFILES'])
+    sys.path.insert(0, str(files / '+_repo_rules+gpt_policy_repo/src'))
+    spec = importlib.util.spec_from_file_location(
+        '_ladder_host', files / '_main/ladder/components/inference/models/gpt_policy/host.py')
+    host = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = host
+    spec.loader.exec_module(host)
+
+    class Controller(host.SimRobot):
+        speed = 1.
+        def _sample_count(self, start, target):
+            # Scale only explicit SDK limits. The default is the unmodified host.
+            if self.speed == 1.:
+                self.count = super()._sample_count(start, target)
+            else:
+                limits = SimpleNamespace(
+                    max_translation_per_step_m=self.config.max_translation_per_step_m*self.speed,
+                    max_rotation_per_step_rad=self.config.max_rotation_per_step_rad*self.speed)
+                self.count = host.SimRobot._sample_count(SimpleNamespace(config=limits),start,target)
+            return self.count
+
+    config = host.HostConfig(tool_offset_m=arm._config.tool_offset_m, control_hz=5.,
+        max_translation_per_step_m=arm._config.max_step_m, max_rotation_per_step_rad=.2,
+        settle_steps=arm._config.settle_steps, gripper_steps=arm._config.gripper_steps,
+        max_steps_per_segment=40)
+    return Controller(config, observe, issue)
+
+
 class Device:
     def __init__(self, arm, out, root):
-        from sys import path
-        path.insert(0,str(root.parent/"src/Ultron/agentic/adapters"))
-        from control_cost import interpolation_steps
-        self.interpolation_steps=interpolation_steps
         self.settle_history=[]
         self.horizon=int(os.environ.get("ULTRON_LADDER_HORIZON","0")) or None
         self.arm = arm
@@ -29,29 +58,35 @@ class Device:
         self.command = pose.copy()
         self.yaw_rad = 0.0
         self.pitch_rad = 0.0
-        self.gripper_command = float(arm._gripper)
+        self.on_step = None
+        self.host = reference_controller(arm,self._observe,self._act)
+
+    def _observe(self):
+        obs=self.arm.observation
+        return SimpleNamespace(state=SimpleNamespace(eef_pose=obs['eef_pose'],
+            joints=obs.get('joints'),gripper_state=[obs['gripper']]))
+
+    def _act(self, action):
+        self.command = action.arm_action.to_homogeneous_matrix()
+        self.arm.step(self.command,action.gripper_action)
+        if self.on_step is not None:
+            self.on_step()
 
     def measured(self):
         flange = np.asarray(self.arm.observation['eef_pose'], dtype=float)
         rotation = Rotation.from_matrix(flange[:3,:3])
         return flange[:3,3] + rotation.apply(self.offset), rotation
 
-    def step(self, tip, rotation):
-        self.command[:3,:3] = rotation.as_matrix()
-        self.command[:3,3] = tip - rotation.apply(self.offset)
-        self.arm.step(self.command, self.gripper_command)
-
     def drive(self, target, yaw, pitch=0., orientation=None, speed=1.):
-        # LADDER GPT-Policy trajectory sampling, followed by measured residual feedback.
-        start, initial = self.measured()
         self.yaw_rad = yaw
         self.pitch_rad = pitch
         goal = Rotation.from_euler("ZY",[yaw,pitch]) * self.home_rotation if orientation is None else orientation
-        rotation_delta = (initial.inv() * goal).as_rotvec()
-        cfg = self.arm._config
-        # Cubic easing bounds the increments and starts/stops the guarded
-        # transfer smoothly. Keep the legacy interpolation for default calls.
-        count = self.interpolation_steps(np.linalg.norm(target-start),np.linalg.norm(rotation_delta),speed,cfg.max_step_m)
+        # SDK translation is already the finger TCP, but orientation is the flange.
+        # SimRobot._issue converts the tool rotation and TCP back to flange once.
+        tcp = np.eye(4)
+        tcp[:3,3] = target
+        tcp[:3,:3] = goal.as_matrix() @ self.host._flange_to_tool
+        self.host.speed = speed
         samples = []
         started = time.monotonic()
         def capture():
@@ -66,25 +101,16 @@ class Device:
                                 orientation_xyzw=orientation.as_quat().tolist(),
                                 joint_positions_rad=np.asarray(self.arm.observation.get('joints',[])).reshape(-1).tolist(),
                                 translation_error_m=err, rotation_error_rad=angle))
-            return actual, err, angle
-        actual, err, angle = capture()
-        for index in range(1, min(count,40)+1):
-            fraction = index/count
-            if speed < 1.:
-                fraction = fraction*fraction*(3.-2.*fraction)
-            self.step(start+(target-start)*fraction, initial*Rotation.from_rotvec(rotation_delta*fraction))
-            actual, err, angle = capture()
-        reason = 'step_limit'
-        for _ in range(min(cfg.settle_steps, max(0,40-len(samples)+1))):
-            # Do not hand a moving jaw to the next Operation at first entry into the
-            # arrival sphere. Use the available settling cycles for fine positioning.
-            if len(samples)>count+1 and err < .001 and angle < .01:
-                break
-            if len(samples) >= count+4 and abs(err-samples[-4]['translation_error_m']) < .002 and abs(angle-samples[-4]['rotation_error_rad']) < .01:
-                reason = 'stalled'
-                break
-            self.step(target,goal)
-            actual, err, angle = capture()
+        capture()
+        self.on_step = capture
+        try:
+            used = self.host._drive_to(tcp,self.host.config.settle_steps,self.host.config.max_steps_per_segment)
+        finally:
+            self.on_step = None
+        count = self.host.count
+        err,angle = samples[-1]['translation_error_m'],samples[-1]['rotation_error_rad']
+        actual = np.asarray(samples[-1]['position_m'])
+        reason = 'step_limit' if used >= self.host.config.max_steps_per_segment else 'settle_ended'
         reached = err < .005 and angle < .10
         self.settle_history.append(max(0,len(samples)-1-min(count,40)))
         result = dict(simulated=True, frame_id='base', position_m=actual.tolist(),
@@ -192,18 +218,22 @@ class Device:
             if args.get('expected_pulses') is not None:
                 raise ValueError('This device reports normalized opening, not pulse feedback')
             target = float(args['opening'])
-            self.gripper_command = target
             travel = [opening]
-            stable = False
             minimum = int(args.get('settle_steps',0))
-            # Complete at most one additional stability window when closure is still settling.
-            limit=max(self.arm._config.gripper_steps,minimum)
-            for _ in range(limit + (4 if target == 0 else 0)):
-                self.arm.step(self.command, target)
-                travel.append(float(np.clip(self.arm.observation['gripper'],0,1)))
-                stable = len(travel)>3 and max(travel[-4:])-min(travel[-4:])<.005
-                if stable and len(travel)-1 >= minimum:
-                    break
+            self.on_step = lambda: travel.append(self.host._openness())
+            def settled():
+                return len(travel)>3 and max(travel[-4:])-min(travel[-4:])<.005
+            try:
+                self.host._set_gripper(dict(gripper=target))
+                # Preserve the SDK minimum and the stricter observed stability window
+                # within the same physical limit, including the official command.
+                while (len(travel)-1 < self.host.config.gripper_steps and
+                       (len(travel)-1 < minimum or not settled())):
+                    self.host._issue(self.host._commanded if self.host._commanded is not None
+                                     else self.host.tcp_pose())
+            finally:
+                self.on_step = None
+            stable = settled() and len(travel)-1 >= minimum
             actual = travel[-1]
             with (self.out/'aperture.jsonl').open('a') as log:
                 print(json.dumps(dict(target=target,measured=travel,stable=stable,

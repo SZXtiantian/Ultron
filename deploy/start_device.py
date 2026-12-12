@@ -62,6 +62,8 @@ def main():
         spec=next((item for item in SPECS if item.name==opt.task),None)
         if spec is None:raise ValueError("Unregistered composition task "+opt.task)
         e=env(0)
+        # Use the same installed LADDER build for the plugin and its reference host.
+        e["ULTRON_LADDER_GPT_RUNFILES"]=str(target('models/gpt_policy/run_model'))
         e["ULTRON_LADDER_HORIZON"]=str(spec.max_steps)
         gl=Path('/root/0_common/envs/gl-runtime/usr/lib/x86_64-linux-gnu')
         if gl.is_dir():

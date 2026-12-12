@@ -352,10 +352,7 @@ class Planner:
             quality.update(pairs[i])
             quality.update(evaluated[i])
             width=float(np.ptp(inside[:,0]))
-            fill=np.clip(width/extents[0],0.,1.)
-            control=dict(opening=0.)
-            if mode!='zero':
-                control.update(settle_steps=int(np.ceil(5+3*(1-fill))),speed_scale=round(float(.45+.35*fill),3))
+            control=dict(opening=0.,speed_scale=1.,settle_steps=3)
             provenance={}
             if i<sampled:
                 provenance={k:seeds[i][k] for k in ('family_id','variant_id','parent_sample_index',

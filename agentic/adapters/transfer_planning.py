@@ -85,7 +85,6 @@ def complete_plans(store,args,info,target,scene,model,stamp,result,*,expanded=Fa
             rot=Rotation.from_matrix(Rotation.from_euler("ZY",[c["yaw_rad"],c.get("pitch_rad",0)]).as_matrix()@model.home)
         tip=np.asarray(c["position_m"]); app=np.asarray(c["approach_m"]); lift=np.asarray(c["inspection_m"])
         offset=target.center_m-tip
-        speed=min(.55,max(.3,c.get("control",{}).get("speed_scale",.4)))
         radius=max(PLACE_CLEARANCE_M,.5*np.linalg.norm(target.extent_m[:2]))
         angle=math.remainder(dst.yaw_rad-target.yaw_rad,math.pi)
         modes=[0.] if abs(angle)<.10 else [0.,angle]
@@ -144,13 +143,14 @@ def complete_plans(store,args,info,target,scene,model,stamp,result,*,expanded=Fa
                 if not guarded and not all(feasible(p,r) for p,r in ((transit,release_rot),(release,release_rot),
                             ((clear+transit)/2,Rotation.from_rotvec(.5*(release_rot*rot.inv()).as_rotvec())*rot))):
                     rejected['transfer_ik']+=1;continue
-                stages=(("approach",app,rot,.8),("contact",tip,rot,speed),("inspection",lift,rot,speed),
-                        *((("clearance",clear,rot,.65),) if rise else ()),("transit",transit,release_rot,.65),("release",release,release_rot,.4),
-                        ("retreat",retreat,release_rot,.8))
-                grip_steps=c.get("control",{}).get("settle_steps",7)
+                stages=(("approach",app,rot),("contact",tip,rot),("inspection",lift,rot),
+                        *((("clearance",clear,rot),) if rise else ()),("transit",transit,release_rot),
+                        ("release",release,release_rot),("retreat",retreat,release_rot))
+                grip_steps=c.get("control",{}).get("settle_steps",3)
                 pos,quat=start,start_rot.as_quat()
                 path={}
-                for name,p,r,rate in stages:
+                for name,p,r in stages:
+                    rate=1.
                     q=r.as_quat()
                     if not interpolation_fits(pos,p,quat,q,rate,control):break
                     path[name]=dict(position_m=p.tolist(),orientation_xyzw=q.tolist(),speed_scale=rate)
@@ -158,7 +158,7 @@ def complete_plans(store,args,info,target,scene,model,stamp,result,*,expanded=Fa
                 if len(path)!=len(stages):
                     rejected["interpolation_limit"]+=1;continue
                 # Same contact, same rank. Preserve the existing surface and yaw order.
-                best=dict(**path,close_steps=grip_steps,open_steps=7,candidate_index=rank,
+                best=dict(**path,close_steps=grip_steps,open_steps=3,candidate_index=rank,
                           candidate_id=c.get("candidate_id"),object_id=info["object_id"],
                           destination_id=dst_info["object_id"],observation_id=frame)
                 break

@@ -116,10 +116,11 @@ def approach_clear(model, collision, stamp, approach, tip, inspection, orientati
     return True
 
 
-def surface_normals(cloud):
+def surface_normals(cloud,tree=None):
     """PCA normals on the visible organized-depth surface. Signs are resolved per contact."""
     from scipy.spatial import cKDTree
-    _,indices=cKDTree(cloud).query(cloud,k=min(16,len(cloud)))
+    if tree is None:tree=cKDTree(cloud)
+    _,indices=tree.query(cloud,k=min(16,len(cloud)))
     patches=cloud[indices].astype(float)
     patches-=patches.mean(1,keepdims=True)
     return np.linalg.eigh(patches.transpose(0,2,1)@patches)[1][:,:,0]
@@ -195,3 +196,181 @@ def batch_ik(model, targets):
         dq=np.linalg.solve(jt@jt.transpose(0,2,1)+1e-5*np.eye(6),jt@delta)[:,:,0]
         q[~done]=np.clip((q+np.clip(dq,-.3,.3))[~done],lo,hi)
     return [r if r else model.solve_rotation(*targets[i]) for i,r in enumerate(records)]
+
+
+class ContactFrame:
+    """Per-observation work buffers. Never shared between objects or planner calls."""
+    def __init__(self, hand, cloud, outside, support, collision_fn, *, normals=None, error=None):
+        from scipy.spatial import cKDTree
+        self.tree=cKDTree(cloud)
+        self.normals=surface_normals(cloud,self.tree) if normals is None else normals
+        self.pitch=float(np.median(self.tree.query(cloud[::4],k=2)[0][:,1]))
+        self.error=TCP_M+2*self.pitch if error is None else error
+        self.object_center=np.median(cloud,axis=0)
+        self.radius=max(self.error,float(np.quantile(np.linalg.norm(cloud-self.object_center,axis=1),.9)))
+        self.half=np.asarray(hand.descriptor['extents_open'])/2
+        self.ctr=np.asarray(hand.descriptor['offset_open'])
+        self.outside=outside[np.argsort(outside[:,2])]
+        self.indexed=(self.outside,np.ascontiguousarray(self.outside[:,2]))
+        self.check=collision_fn
+        self.cache={}
+        self.audit=[]
+        self.proposals={}
+        self.vertices=np.concatenate([v for _,v,_ in hand.hulls])
+
+    def closure_blocked(self,center,rot):
+        bound=np.abs(rot)@(self.half+TCP_M)
+        pts,z=self.indexed
+        local=pts[np.searchsorted(z,center[2]-bound[2]):np.searchsorted(z,center[2]+bound[2],side='right')]
+        if not len(local):return False
+        local=local[np.all(abs(local[:,:2]-center[:2])<=bound[:2]+1e-8,axis=1)]
+        hit=np.all(abs((local-center)@rot)<=self.half+TCP_M,axis=1)
+        return bool(hit.any() and np.any(self.tree.query(local[hit])[0]>self.error))
+
+
+def _frame(hand,cloud,normals,outside,support,error,check=None):
+    if isinstance(outside,ContactFrame):return outside
+    if check is None:
+        from graspgenx_ladder import observed_collision
+        check=observed_collision
+    return ContactFrame(hand,cloud,outside,support,check,normals=normals,error=error)
+
+
+def nominal_contact_quality(hand,pose,cloud,normals,outside,support,error):
+    frame=_frame(hand,cloud,normals,outside,support,error)
+    key=pose.tobytes()
+    if key in frame.cache:return frame.cache[key]
+    rot=pose[:3,:3]
+    trans=pose[:3,3]
+    half=frame.half
+    center=trans+rot@frame.ctr
+    q=dict(Q=0.,E=0.,A=0.,N=0.,G=0.,valid=False,contact_valid=False,collision_free=False,
+           reject_reason=None,faces=[],opposed_patch=False)
+    frame.cache[key]=q
+    def reject(reason):
+        q['reject_reason']=reason
+        return q
+    if rot[2,2]>=0:return reject('approach_from_below_support')
+    low=float((frame.vertices@rot[2]).min()+trans[2]-support)
+    q['table_clearance_m']=low
+    if low<TCP_M:return reject('support_collision' if low<0 else 'support_clearance')
+    reason=frame.check(hand,pose,frame.indexed,support,.075)
+    if reason:return reject(reason)
+    if frame.check(hand,pose,cloud,support,.075,margin=-.001):
+        return reject('target_intersects_open_link')
+    if frame.closure_blocked(center,rot):return reject('closing_sweep_obstructed')
+    q['collision_free']=True
+    local=(cloud-trans)@rot-frame.ctr
+    mask=np.all(abs(local)<half,axis=1)
+    section=cloud[mask]
+    if len(section)<6:return reject('insufficient_section')
+    pad=local[mask]
+    gap=hand.closed_extent[0]/2
+    left=pad[pad[:,0]<-gap]
+    right=pad[pad[:,0]>gap]
+    if min(len(left),len(right))<3:return reject('missing_opposing_contact')
+    thickness=float(np.quantile(section[:,2],.9)-support)
+    engagement=(thickness-low-abs(rot[2,0])*2*half[0]-error)/max(error,thickness)
+    if engagement<=0:return reject('nonpositive_engagement')
+    q['E']=float(np.clip(engagement,0.,1.))
+    l,r=(np.quantile(side[:,1:],[.05,.95],axis=0) for side in (left,right))
+    overlap=float(np.prod(np.maximum(0.,np.minimum(l[1],r[1])-np.maximum(l[0],r[0]))))
+    if overlap<=0:return reject('no_visible_overlap')
+    area=float(np.clip(overlap/max(1e-9,4*half[1]*half[2]),0.,1.))
+    pair=contact_pair(cloud,normals,pose,hand)
+    normal=float(np.clip(np.cos(pair['friction_cone_angle_rad']),0.,1.)) if pair['opposed_patch'] else 0.
+    gravity=0.
+    if len(pair['faces'])==2:
+        grasp_center=np.mean([f['point_m'] for f in pair['faces']],axis=0)
+        lever=np.linalg.norm(np.cross(frame.object_center-grasp_center,[0.,0.,-1.]))
+        gravity=1.-float(np.clip(lever/frame.radius,0.,1.))
+    q.update(pair)
+    q.update(A=area,N=normal,G=gravity,valid=True,contact_valid=True,
+             Q=.60*q['E']+.15*area+.15*normal+.10*gravity,overlap_m2=overlap)
+    return q
+
+
+def pose_id(pose,source):
+    from hashlib import sha256
+    return sha256(source.encode()+np.ascontiguousarray(pose,dtype='<f8').tobytes()).hexdigest()[:24]
+
+
+def refine_depth(hand,pose,cloud,normals,outside,support,error,collision_fn):
+    """Search signed displacements. Every evaluated pose remains in the observation audit."""
+    frame=_frame(hand,cloud,normals,outside,support,error,collision_fn)
+    pose=np.asarray(pose,dtype=float)
+    approach=pose[:3,2]
+    family=pose_id(pose,'proposal')
+    analytic=pad_depth(hand,pose,cloud,support,allow_reseat=True)
+    d0=float(pose[2,3]-analytic[2,3])
+    rows=[]
+    def evaluate(trial,axis,depth,stage):
+        q=nominal_contact_quality(hand,trial,cloud,normals,frame,support,error)
+        record=dict(q,model_pose=trial.tolist(),proposal_pose=pose.tolist(),family_id=family,
+                    variant_id=pose_id(trial,family),depth_delta_m=float(depth),
+                    refinement_axis=axis,stage=stage,nominal_quality=q['Q'])
+        rows.append(record)
+        return record
+    evaluate(pose,'base_z',0.,'original')
+    evaluate(analytic,'base_z',d0,'analytic')
+    half=frame.half
+    local=(cloud-pose[:3,3])@pose[:3,:3]-frame.ctr
+    section=cloud[np.all(abs(local[:,:2])<half[:2],axis=1)]
+    if len(section)>=12 and approach[2]<0:
+        height=float(np.quantile(section[:,2],.90)-support)
+        low=float((frame.vertices@pose[2,:3]).min()+pose[2,3]-support)
+        reserve=TCP_M+np.linalg.norm(half)*TCP_RAD
+        radius=min(.012,height,float(half[2]))
+        directions=[('base_z',np.array([0.,0.,-1.]))]
+        if -approach[2]<np.cos(np.deg2rad(15)):
+            directions.append(('approach',approach))
+        coarse=[]
+        for axis,vector in directions:
+            a=-radius
+            b=min(radius,(low-reserve)/(-vector[2]))
+            if b<a:continue
+            seed=d0*(-vector[2])
+            values=np.unique(np.r_[np.arange(a,b+1e-9,.002),a,b,np.clip(0.,a,b),np.clip(seed,a,b)])
+            for depth in values:
+                trial=pose.copy()
+                trial[:3,3]+=depth*vector
+                row=evaluate(trial,axis,depth,'coarse')
+                if row['valid']:coarse.append((row,vector,a,b))
+        used=[]
+        for row,vector,a,b in sorted(coarse,key=lambda item:-item[0]['Q']):
+            if any(np.allclose(row['model_pose'],s,rtol=0.,atol=1.e-10) for s in used):continue
+            used.append(row['model_pose'])
+            for delta in (-.001,-.0005,0.,.0005,.001):
+                depth=row['depth_delta_m']+delta
+                if not a<=depth<=b:continue
+                trial=pose.copy()
+                trial[:3,3]+=depth*vector
+                evaluate(trial,row['refinement_axis'],depth,'fine')
+            if len(used)==2:break
+    # Preserve both anchor roles even if the solver returns the original pose.
+    # Nominal contact quality selects the new point only. C0 gates all three.
+    kept=rows[:2]
+    for row in sorted(rows[2:],key=lambda item:-item['Q']):
+        if not row['valid']:continue
+        if any(np.allclose(row['model_pose'],v['model_pose'],rtol=0.,atol=1e-10) for v in kept):
+            row['reject_reason']='same_pose'
+        elif len(kept)==3:
+            row['reject_reason']='not_best_search_depth'
+        else:
+            kept.append(row)
+    for row in kept:row['retained']=True
+    frame.audit.extend(rows)
+    return kept
+
+
+def refine_draw(hand,poses,scores,cloud,frame,support,collision_fn):
+    variants=[]
+    for i,(base,confidence) in enumerate(zip(poses,scores)):
+        pos=len(frame.audit)
+        kept=refine_depth(hand,base,cloud,frame.normals,frame,support,frame.error,collision_fn)
+        family=pose_id(base,'graspgenx/'+str(i))
+        for row in frame.audit[pos:]:
+            row.update(family_id=family,parent_sample_index=i,model_confidence=float(confidence),
+                       variant_id=pose_id(np.array(row['model_pose']),family))
+        variants.extend(kept)
+    return variants

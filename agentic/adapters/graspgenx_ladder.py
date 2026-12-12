@@ -107,16 +107,22 @@ class Planner:
         folder.mkdir(mode=0o700)
         np.savez_compressed(folder/'proposals.npz',base_from_model=poses,confidence=scores)
         planning_start=time.monotonic()
-        sorted_env=outside[np.argsort(outside[:,2])]
-        indexed=(sorted_env,np.ascontiguousarray(sorted_env[:,2]))
-        from contact_quality import pad_depth
-        # Preserve the immutable model samples beside all supported insertions.
+        from contact_quality import ContactFrame, refine_draw, pad_depth
+        context=ContactFrame(self.hand,cloud,outside,info['support_z_m'],observed_collision)
+        indexed=context.indexed
         original_count=len(poses)
-        adjusted=[(i,pad_depth(self.hand,p,cloud,info['support_z_m'],allow_reseat=True)) for i,p in enumerate(poses)]
-        adjusted=[(i,p) for i,p in adjusted if not np.array_equal(p,poses[i])]
-        sample_ids=[*range(original_count),*[i for i,_ in adjusted]]
+        retained=refine_draw(self.hand,poses,scores,cloud,context,info['support_z_m'],observed_collision)
+        # Shared numerical anchors have one physical check and two provenance rows.
+        roles={'original':0,'analytic':1,'coarse':2,'fine':2}
+        seeds=[]
+        seen=set()
+        for v in sorted(retained,key=lambda r:roles[r['stage']]):
+            if v['variant_id'] not in seen:
+                seeds.append(v)
+                seen.add(v['variant_id'])
+        sample_ids=[v['parent_sample_index'] for v in seeds]
         proposals=poses[sample_ids]
-        poses=np.asarray([*poses,*[p for _,p in adjusted]])
+        poses=np.array([v['model_pose'] for v in seeds])
         scores=scores[sample_ids]
         from instance_geometry import Scene
         from ladder_geometry import grasp_sections
@@ -189,11 +195,7 @@ class Planner:
         from contact_quality import robustness, approach_clear, TCP_M, surface_normals, contact_pair
         from observed_collision import ObservedCollision
         collision=ObservedCollision(self.urdf,ik,scene,cloud)
-        # Sample lateral localization uncertainty at the projected depth-pixel scale.
-        from scipy.spatial import cKDTree
-        pitch=float(np.median(cKDTree(cloud).query(cloud[::4],k=2)[0][:,1]))
-        error=TCP_M+2*pitch
-        normals=surface_normals(cloud)
+        error,normals=context.error,context.normals
         timings={'proposal_preparation':time.monotonic()-planning_start}
         limit=args.get('top_k',3)
         status=[None]*len(poses)
@@ -248,7 +250,7 @@ class Planner:
             reason=None
             if any(check['status']!='FEASIBLE' for check in checks):
                 reason='unreachable'
-            elif any(np.linalg.norm(tip-c['position_m'])<.005
+            elif any((i>=sampled or sample_ids[i]!=c['sample_index']) and np.linalg.norm(tip-c['position_m'])<.005
                      and abs(tip[2]-c['position_m'][2])<2*TCP_M
                      and pose_distance(pose,c['model_pose'])<.22 for c in selected):
                 reason='similar_to_higher_ranked_candidate'
@@ -268,7 +270,11 @@ class Planner:
             control=dict(opening=0.)
             if mode!='zero':
                 control.update(settle_steps=int(np.ceil(5+3*(1-fill))),speed_scale=round(float(.45+.35*fill),3))
-            selected.append(dict(robustness=quality,depth_resolution_m=max(error,2*TCP_M),
+            provenance={}
+            if i<sampled:
+                provenance={k:seeds[i][k] for k in ('family_id','variant_id','parent_sample_index',
+                            'depth_delta_m','refinement_axis','stage','model_confidence')}
+            selected.append(dict(**provenance,robustness=quality,depth_resolution_m=max(error,2*TCP_M),
                 position_m=tip.tolist(),orientation_xyzw=Rotation.from_matrix(rot).as_quat().tolist(),
                 model_pose=pose.tolist(),source='graspgenx' if i<sampled else 'geometry',proposal_pose=proposals[i].tolist(),
                 approach_direction=direction.tolist(),closing_direction=pose[:3,0].tolist(),
@@ -325,7 +331,7 @@ class Planner:
                     inference_batches=1,audit_ref=key('plan.json'),proposals_ref=key('proposals.npz'))
         (folder/'plan.json').write_text(json.dumps(dict(result=data,outcomes=status,source_indices=sample_ids,descriptor=self.hand.descriptor,
             excluded_from_previous_attempts=old,features=[v for _,_,v in measured],
-            stages=audit,contact_pairs=pairs,ranking=ranking.tolist(),public_camera_metadata=str(frame/'metadata.json'))))
+            stages=audit,depth_search=context.audit,contact_pairs=pairs,ranking=ranking.tolist(),public_camera_metadata=str(frame/'metadata.json'))))
         return data
 
 

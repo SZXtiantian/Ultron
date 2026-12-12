@@ -159,3 +159,44 @@ class HandCalibration(unittest.TestCase):
             self.assertIsNotNone(check(base))
             self.assertIsNone(check(base+[.01,0.,0.]))
             self.assertIsNone(check(base+[0.,0.,.05]))
+
+
+@unittest.skipUnless(os.environ.get('ULTRON_TEST_WIDOWX_URDF'),'deployed geometry environment')
+class ContactSearch(unittest.TestCase):
+    def setUp(self):
+        sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'agentic/adapters'))
+        import numpy as np
+        import contact_quality as cq
+        from types import SimpleNamespace
+        self.np=np
+        self.cq=cq
+        self.pose=np.diag([1.,-1.,-1.,1.])
+        self.pose[2,3]=.026
+        self.hand=SimpleNamespace(descriptor=dict(offset_open=[0.,0.,0.],extents_open=[.05,.024,.04]),
+                   hulls=[('finger',np.array([[.026,0,.02]]),None)],closed_extent=np.array([.008,.024,.04]))
+        self.cloud=np.array([[x,y,z] for x in [-.009,.009] for y in np.linspace(-.006,.006,7)
+                             for z in np.linspace(.007,.021,9)])
+        self.reset()
+
+    def reset(self):
+        np=self.np
+        self.frame=self.cq.ContactFrame(self.hand,self.cloud,np.empty((0,3)),0.,lambda *a,**kw:None,
+                         normals=np.tile([1.,0,0],(len(self.cloud),1)),error=.002)
+        self.args=(self.hand,self.pose,self.cloud,self.frame.normals,self.frame,0.,.002)
+
+    def search(self):
+        return self.cq.refine_depth(*self.args,self.frame.check)
+
+    def test_depth_search_contains_analytic_seed(self):
+        self.search()
+        p=self.cq.pad_depth(self.hand,self.pose,self.cloud,0,allow_reseat=True)
+        self.assertNotEqual(p[2,3],self.pose[2,3])
+        self.np.testing.assert_allclose([v['model_pose'] for v in self.frame.audit[:2]],[self.pose,p])
+
+    def test_keep_both_anchors_and_best_distinct_search(self):
+        retained=self.search()
+        self.assertEqual([r['stage'] for r in retained[:2]],['original','analytic'])
+        self.assertEqual(len(retained),3)
+        values=[row['Q'] for row in self.frame.audit[2:] if row['valid'] and
+                not any(self.np.allclose(row['model_pose'],a['model_pose'],atol=1e-10,rtol=0) for a in retained[:2])]
+        self.assertEqual(retained[2]['Q'],max(values))

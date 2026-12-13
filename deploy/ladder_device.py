@@ -60,6 +60,35 @@ class Device:
         self.pitch_rad = 0.0
         self.on_step = None
         self.host = reference_controller(arm,self._observe,self._act)
+        self.active_operation=None
+        self.published=None
+        self.world=None
+        if (root/'var/run/world-state-enabled').is_file():
+            self.world=root/'var/data/world_state'/out.name
+            (self.world/'frames').mkdir(mode=0o700,parents=True)
+            self.publish_observation(arm.observation)
+
+    @staticmethod
+    def publish_index(path,record):
+        tmp=path.with_suffix('.tmp')
+        tmp.write_text(json.dumps(record,allow_nan=False))
+        os.replace(tmp,path)
+
+    def publish_observation(self,obs):
+        if self.world is None:return
+        step=int(obs['step'])
+        if self.published and self.published[0]==step:return
+        camera=next(iter(obs['images']))
+        frame=self.snapshot(obs,camera)
+        position,rotation=self.measured()
+        index=dict(episode_id=self.out.name,step=step,camera_id=camera,artifact_id=frame['artifact_id'],
+            timestamp=frame['acquired_at'],operation_id=self.active_operation,
+            tcp_position_m=position.tolist(),tcp_orientation_xyzw=rotation.as_quat().tolist(),
+            joint_positions_rad=np.asarray(obs.get('joints',[])).reshape(-1).tolist(),
+            gripper_opening=float(obs['gripper']),robot_id=obs.get('robot') or 'ladder')
+        self.publish_index(self.world/'frames'/f'{step:06d}.json',index)
+        self.publish_index(self.world.parent/'current.json',dict(episode_id=self.out.name,step=step))
+        self.published=(step,frame)
 
     def _observe(self):
         obs=self.arm.observation
@@ -68,7 +97,17 @@ class Device:
 
     def _act(self, action):
         self.command = action.arm_action.to_homogeneous_matrix()
-        self.arm.step(self.command,action.gripper_action)
+        try:
+            self.arm.step(self.command,action.gripper_action)
+        except BaseException:
+            if self.world is not None:
+                if self.arm.observation and self.arm.observation['step']>self.published[0]:
+                    self.publish_observation(self.arm.observation)
+                else:
+                    self.publish_index(self.world/'missing.json',dict(after_step=self.published[0],
+                        operation_id=self.active_operation,reason='step_ended_without_new_observation'))
+            raise
+        self.publish_observation(self.arm.observation)
         if self.on_step is not None:
             self.on_step()
 
@@ -131,6 +170,8 @@ class Device:
         return directory, artifact
 
     def snapshot(self, obs, camera):
+        if self.published and self.published[0]==obs['step'] and self.published[1]['frame_id']==camera:
+            return self.published[1].copy()
         stamp = time.time()
         directory, artifact = self.capture('photos')
         img = Image.fromarray(obs['images'][camera])
@@ -153,7 +194,8 @@ class Device:
         proprio['control_cost']={'max_step_m':self.arm._config.max_step_m,
                     'settle_estimate':int(np.median(self.settle_history[-16:])) if self.settle_history else 2,
                     'remaining_steps':max(0,self.horizon-obs['step']) if self.horizon is not None else None}
-        metadata.write_text(json.dumps({**result, 'step':obs['step'],'proprioception':proprio}))
+        metadata.write_text(json.dumps({**result, 'step':obs['step'],'proprioception':proprio,
+                                        'episode_id':self.out.name,'operation_id':self.active_operation}))
         self.snapshots[artifact] = (obs['step'], camera, img.size)
         return result
 
@@ -290,10 +332,13 @@ class LadderHardware:
                                        before=arm.observation['step'],issued_at=time.time())
                             temp=ticket.with_suffix('.tmp');temp.write_text(json.dumps(value));os.replace(temp,ticket)
                         before = arm.observation['step']
+                        device.active_operation=owner.get('operation_id')
                         try:
                             reply = {'result':device.call(name,args)}
                         except (ValueError, KeyError, OSError) as exc:
                             reply = {'error':str(exc)}
+                        finally:
+                            device.active_operation=None
                         with (out/'device.jsonl').open('a') as log:
                             print(json.dumps(dict(op=name, args=args, before=before, after=arm.observation['step'], **reply)),file=log)
                         try:

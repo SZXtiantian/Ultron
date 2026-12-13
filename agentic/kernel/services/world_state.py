@@ -1,0 +1,271 @@
+"""Episode-scoped public sensor state. One writer on the Kernel event loop."""
+import asyncio
+import json
+import time
+from functools import partial
+from pathlib import Path
+from uuid import UUID, uuid5
+
+from agentic.kernel.catalog import Capability
+from agentic.kernel.identity import identity
+from agentic.kernel.requests import ResourceClaim
+from agentic.kernel.services.physical_evidence import PerceptionWorker, measured_attempt
+from agentic.sdk.contracts import TOKEN, obj
+from agentic.sdk.errors import AgenticError
+from agentic.sdk.schema import validate
+
+
+class WorldState:
+    def __init__(self,kernel,backend):
+        self.kernel=kernel
+        self.root=kernel.config.root
+        self.store=kernel.acbs.store
+        self.data=self.root/'var/data/world_state'
+        self.worker=PerceptionWorker(str(Path(backend)/'venv/bin/python'),backend,self.root,streaming=True)
+        self.consumer=self.pending=self.submitting=None
+        self.closing=False
+        self.reset(None)
+        with self.store.transaction() as db:
+            db.execute('''CREATE TABLE IF NOT EXISTS world_history(
+                episode_id TEXT, control_step INTEGER, state_version INTEGER, entity TEXT,
+                object_id TEXT, observation_ref TEXT, state_before TEXT, state_after TEXT,
+                related_operation_id TEXT, timestamp REAL)''')
+            db.execute('CREATE INDEX IF NOT EXISTS world_lookup ON world_history(episode_id,object_id,state_version)')
+        for name,handler,schema in [
+            ('world.register',self.register,obj({'artifact_id':TOKEN,'categories':{'type':'array',
+                'items':{'type':'string','minLength':1,'maxLength':128},'minItems':1}},('artifact_id','categories'))),
+            ('world.read',self.read,obj({'artifact_id':TOKEN,'object_id':TOKEN,'history':{'type':'boolean'}},('artifact_id',)))]:
+            kernel.catalog.register(Capability(name,handler.__doc__,(),handler,partial(validate,schema=schema),
+                queue='disembodied',kind='query',metadata={'input_schema':schema}))
+        kernel.catalog.register(Capability('perception.stream','Kernel-only incremental scene observation.',
+            (ResourceClaim('compute.gpu.local','capacity'),),self.infer,self.internal,
+            queue='perception',kind='query',metadata={'timeout_s':120}))
+
+    def reset(self,episode):
+        self.episode=episode
+        self.latest_device_step=self.latest_perception_step=-1
+        self.session_id=self.error=None
+        self.version=0
+        self.categories=[]
+        self.objects,self.registry,self.robot,self.relations,self.frames={},{},{},{},{}
+        if episode:
+            with self.store.connection() as db:
+                stored=db.execute('SELECT MAX(state_version) FROM world_history WHERE episode_id=?',(episode,)).fetchone()[0]
+            if stored:
+                self.version=stored
+                self.error='tracking_continuity_lost'
+
+    def internal(self,params):
+        if params is not self.submitting:
+            raise AgenticError('unauthorized','Only the observation consumer can advance the session')
+        return params
+
+    async def infer(self,**params):
+        return await self.worker.request(self.root/'var/data/photos',params)
+
+    def commit(self,step,changes,operation=None):
+        """Each batch becomes visible as a single version. No await between commit and publication."""
+        frame=self.frames[step]
+        version=self.version+1
+        rows=[]
+        for kind,key,value in changes:
+            old=self.robot if kind=='robot' else self.objects.get(key) if kind=='object' else (
+                self.relations.get(key) if kind=='relation' else None)
+            rows.append((self.episode,step,version,kind,key if kind=='object' else value.get('subject'),
+                         frame['artifact_id'],json.dumps(old),json.dumps(value,allow_nan=False),
+                         operation or frame['operation_id'],time.time()))
+        with self.store.transaction() as db:
+            db.executemany('INSERT INTO world_history VALUES(?,?,?,?,?,?,?,?,?,?)',rows)
+        for kind,key,value in changes:
+            if kind=='robot':self.robot=value
+            if kind=='object':self.objects[key]=value
+            if kind=='relation':self.relations[key]=value
+        self.version=version
+
+    def refresh(self):
+        index=self.data/'current.json'
+        if not index.is_file():return
+        current=json.loads(index.read_text())
+        episode=current['episode_id']
+        if not episode or Path(episode).name!=episode or episode in ('.','..'):
+            raise ValueError('Invalid scene')
+        if episode!=self.episode:self.reset(episode)
+        for step in range(self.latest_device_step+1,current['step']+1):
+            frame=json.loads((self.data/episode/'frames'/f'{step:06d}.json').read_text())
+            if frame['episode_id']!=episode or frame['step']!=step:
+                raise ValueError('Out-of-order device observation')
+            self.frames[step]=frame
+            self.commit(step,[('robot',None,dict(frame,active_operation_id=frame['operation_id']))])
+            self.latest_device_step=step
+
+    def accept(self,op):
+        result=op.result or {}
+        step=self.latest_perception_step+1
+        if (op.state!='succeeded' or result.get('status')!='PASS' or result.get('step')!=step
+                or result.get('episode_id')!=self.episode or self.session_id not in (None,result.get('session_id'))):
+            self.error=result.get('reason') or 'tracking_continuity_lost'
+            self.commit(step,[('error',None,dict(reason=self.error,operation_error=op.error))],op.id)
+            return
+        self.session_id=result['session_id']
+        frame=self.frames[step]
+        changes=[('stream',None,dict({k:v for k,v in result.items() if k!='tracks'},
+                       queue_s=op.queue_wait_s,finished_at=op.finished_at,lag=self.latest_device_step-step))]
+        seen=set()
+        for track in result['tracks']:
+            key=(self.episode,self.session_id,track['track_id'])
+            oid=self.registry.setdefault(key,uuid5(UUID(self.session_id),str(track['track_id'])).hex)
+            old=self.objects.get(oid)
+            conflict=oid in seen or (old and old['category']!=track['category'])
+            seen.add(oid)
+            state=dict(track,object_id=oid,visible=True,artifact_id=frame['artifact_id'],
+                       last_seen_step=step,updated_at=frame['timestamp'],session_id=self.session_id,
+                       status='observed' if track.get('position_m') else 'missing_depth')
+            if conflict:
+                state.update(status='identity_uncertain',position_m=None,instance=None)
+            changes.append(('object',oid,state))
+        for oid,old in self.objects.items():
+            if oid not in seen and old['last_seen_step']<step and old['visible']:
+                changes.append(('object',oid,dict(old,visible=False,status='not_visible',position_m=None,
+                                bbox=None,mask_ref=None,instance=None,updated_at=frame['timestamp'])))
+        self.commit(step,changes,op.id)
+        self.latest_perception_step=step
+
+    async def consume(self):
+        while True:
+            try:
+                self.refresh()
+                if self.pending:
+                    episode,oid=self.pending
+                    if self.kernel.scheduler.events[oid].is_set():
+                        self.pending=None
+                        if episode==self.episode:self.accept(self.kernel.scheduler.operations[oid])
+                if not self.pending:
+                    if self.error or not self.categories or self.latest_perception_step>=self.latest_device_step:
+                        if self.closing:return
+                    elif self.episode:
+                        step=self.latest_perception_step+1
+                        self.submitting=dict(episode_id=self.episode,session_id=self.session_id,step=step,
+                            artifact_id=self.frames[step]['artifact_id'],categories=list(self.categories))
+                        task='world:'+self.episode
+                        try:
+                            oid=self.kernel.scheduler.submit(task,'perception.stream',self.submitting,
+                                    owner=dict(source='world',session_id=task,acb_id=None))
+                            self.pending=(self.episode,oid)
+                        finally:self.submitting=None
+            except Exception as exc:
+                self.error='world_state_unavailable: '+str(exc)
+                (self.root/'var/log/world-error.log').write_text(self.error)
+                if self.closing:return
+            await asyncio.sleep(.01)
+
+    def start(self):
+        self.data.mkdir(parents=True,exist_ok=True)
+        (self.root/'var/run/world-state-enabled').touch()
+        self.consumer=asyncio.create_task(self.consume())
+
+    async def close(self):
+        self.closing=True
+        if self.consumer:await self.consumer
+        await self.worker.close()
+        (self.root/'var/run/world-state-enabled').unlink(missing_ok=True)
+
+    def authorize(self,artifact):
+        self.refresh()
+        op=self.kernel.scheduler.operations[identity.get()['operation_id']]
+        if not op.owner.get('agent_epoch') or not self.episode:
+            raise AgenticError('unauthorized','Current scene capture required')
+        with self.store.connection() as db:
+            row=db.execute('SELECT 1 FROM native_artifacts WHERE id=? AND acb=?',(artifact,op.task_id)).fetchone()
+        if not row or not any(f['artifact_id']==artifact for f in self.frames.values()):
+            raise AgenticError('unauthorized','Expected a caller-owned observation of this scene')
+
+    def add_categories(self,categories):
+        for category in categories:
+            name=category.strip().casefold()
+            if name and name not in self.categories:self.categories.append(name)
+
+    async def register(self,artifact_id,categories):
+        """Register task object names for continuous perception after an authorized snapshot."""
+        self.authorize(artifact_id)
+        self.add_categories(categories)
+        return dict(episode_id=self.episode,categories=list(self.categories),error=self.error)
+
+    def get_robot_state(self):
+        return dict(self.robot)
+
+    def get_object(self,object_id):
+        item=self.objects.get(object_id)
+        if not item:return None
+        current=dict(item)
+        current.pop('instance',None)
+        if item['last_seen_step']!=self.latest_device_step and item['visible']:
+            current.update(status='perception_pending',visible=None,position_m=None,bbox=None,mask_ref=None)
+        return current
+
+    def get_relations(self,object_id=None):
+        return [dict(r,current=r['observed_step']==self.latest_device_step)
+                for r in self.relations.values() if not object_id or r['subject']==object_id]
+
+    def get_current_state(self):
+        return dict(episode_id=self.episode,session_id=self.session_id,error=self.error,
+                    latest_device_step=self.latest_device_step,latest_perception_step=self.latest_perception_step,
+                    latest_state_version=self.version,robot=self.get_robot_state(),
+                    objects=[self.get_object(k) for k in self.objects],relations=self.get_relations())
+
+    def get_object_history(self,object_id):
+        with self.store.connection() as db:
+            return [dict(step=s,version=v,observation_ref=f,state=json.loads(body),operation_id=op)
+                for s,v,f,body,op in db.execute('SELECT control_step,state_version,observation_ref,state_after,'
+                'related_operation_id FROM world_history WHERE episode_id=? AND object_id=? ORDER BY state_version',
+                (self.episode,object_id))]
+
+    async def read(self,artifact_id,object_id=None,history=False):
+        """Read shared sensor state authorized by this task's scene observation. Stale positions are withheld."""
+        self.authorize(artifact_id)
+        if not object_id:return self.get_current_state()
+        result=dict(object=self.get_object(object_id),relations=self.get_relations(object_id))
+        if history:result['history']=self.get_object_history(object_id)
+        return result
+
+    def current_instances(self,frame):
+        return [o['instance']['instance_id'] for o in self.objects.values() if o.get('instance')
+                and o['status']=='observed' and o['artifact_id']==frame and o['visible']
+                and o['last_seen_step']==self.latest_device_step]
+
+    def on_operation(self,op):
+        if op.capability not in ('robot.move_tip','robot.set_gripper','evidence.verify','perception.locate'):return
+        if op.state not in ('running','succeeded','failed','timed_out','cancelled'):return
+        self.refresh()
+        step=self.latest_device_step
+        if step<0:return
+        value=op.result or {}
+        changes=[('operation',None,dict(name=op.capability,state=op.state,acb_id=op.task_id))]
+        def relation(subject,predicate,other,status,refs):
+            if not subject or not other:return
+            key=(subject,predicate,other)
+            changes.append(('relation',key,dict(subject=subject,predicate=predicate,object=other,status=status,
+                                               observed_step=step,evidence_refs=refs)))
+        if op.state=='succeeded':
+            if op.capability=='perception.locate' and value.get('status')=='PASS' and value.get('object_id'):
+                oid=value['object_id']
+                if value.get('observation_id')==self.frames[step]['artifact_id'] and oid not in self.registry.values():
+                    changes.append(('object',oid,dict(object_id=oid,track_id=None,category=value['name'],
+                        position_m=value.get('center_m'),bbox=value['region']['bounds'],score=None,instance=value,
+                        mask_ref=value['mask_ref'],visible=True,artifact_id=value['observation_id'],
+                        last_seen_step=step,updated_at=time.time(),status='unlinked_observation')))
+            if op.capability=='robot.set_gripper':
+                if value.get('target_opening')==0 and value.get('command_completed'):
+                    attempt=measured_attempt(self.kernel.acbs.agent.history(op.task_id),op.id)
+                    if attempt:
+                        relation(attempt['object_id'],'interacting_with','gripper','CLOSED',[op.id])
+                        relation(attempt['object_id'],'held_by','gripper','UNKNOWN',[op.id])
+                elif value.get('target_opening')==1 and value.get('target_reached'):
+                    for subject,predicate,other in self.relations:
+                        if predicate in ('interacting_with','held_by') and other=='gripper':
+                            relation(subject,predicate,other,'RELEASED',[op.id])
+            if op.capability=='evidence.verify' and value.get('effect') in ('payload_held','supported_by','inside'):
+                predicate={'payload_held':'held_by'}.get(value['effect'],value['effect'])
+                other='gripper' if predicate=='held_by' else value.get('destination_object_id')
+                relation(value.get('object_id'),predicate,other,value['status'],[op.id,*value['source_operation_ids']])
+        self.commit(step,changes,op.id)
+

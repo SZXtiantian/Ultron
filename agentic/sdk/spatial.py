@@ -63,7 +63,7 @@ class SpatialSDK:
 
 VERIFY_INPUT = obj({
     'observation_id': _TEXT, 'artifact_id': _TEXT, 'predicate': _TEXT,
-    'effect': {'type': 'string', 'enum': ['payload_held','supported_by','tip_at']}, 'target': _TEXT,
+    'effect': {'type': 'string', 'enum': ['payload_held','supported_by','inside','tip_at']}, 'target': _TEXT,
     'instance_id':_TEXT,'destination_id':_TEXT,
     'position_m':{'type':'array','minItems':3,'maxItems':3,'items':{'type':'number'}},
     'before_artifact_id': _TEXT, 'grip_operation_id': _TEXT, 'pose_operation_id': _TEXT,

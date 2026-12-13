@@ -28,9 +28,13 @@ class Kernel:
         self.scheduler.model_submit=self.models.submit_sdk
         from agentic.execution.acb.manager import ACBManager
         from agentic.kernel.services.discovery import Discovery
+        self.acbs=ACBManager(self)
+        self.world=None
+        if config.robot.get('backend')=='ladder' and config.vision.get('sam3_video_root'):
+            from agentic.kernel.services.world_state import WorldState
+            self.world=WorldState(self,config.vision['sam3_video_root'])
         self.discovery=Discovery(self)
         self.tasks.refresh_extensions=self.discovery.refresh
-        self.acbs=ACBManager(self)
         self.scheduler.check_owner=self.acbs.check_owner
         from agentic.kernel.effects import EffectState
         def instance(device):
@@ -229,11 +233,14 @@ class Kernel:
                                     scope={'session_id':op.owner['session_id'],'graph_revision':op.owner.get('graph_revision')})
                     db.execute('INSERT OR REPLACE INTO native_artifacts VALUES(?,?,?,?)',
                                (value['artifact_id'],op.id,op.task_id,json.dumps(provenance)))
+            if self.world:
+                self.world.on_operation(op)
 
     async def start(self):
         self.server = await asyncio.start_server(self.gateway.handle, "127.0.0.1", self.config.port, limit=MAX_MESSAGE)
         self.port = self.server.sockets[0].getsockname()[1]
         self.tasks.endpoint={"host":"127.0.0.1","port":self.port,"token":self.token}
+        if self.world:self.world.start()
         self.acbs.start()
         return {"host": "127.0.0.1", "port": self.port, "token": self.token, "pid": os.getpid()}
 
@@ -245,6 +252,7 @@ class Kernel:
             self.watchdog.cancel()
             await asyncio.gather(self.watchdog, return_exceptions=True)
         await self.acbs.stop()
+        if self.world:await self.world.close()
         await self.models.stop()
         await self.tasks.shutdown()
         await self.scheduler.shutdown()

@@ -336,6 +336,8 @@ class PlanningAgent:
             if not row['agent_context']:
                 guidance=(LADDER_POLICY if self.kernel.config.robot.get('backend')=='ladder'
                           else 'For registered Apps you may also use await apps.run(...) and cite verified receipts.')
+                if getattr(self.kernel,'world',None):
+                    guidance+='\nFor a physical scene, register all task object and destination categories once after the initial snapshot via world.register(artifact_id, categories). Use short visual nouns derived from the task. world.read(artifact_id) reports current tracks. Use perception.locate on the current frame for planning. Invisible tracks preserve identity only.'
                 row['agent_context']=[{'role':'system','content':BOOTSTRAP+'\n'+guidance}]
             state=dict(original_goal=row['original_goal'],goal=row['current_goal'],constraints=row['goal_constraints'],
                        criteria=row['acceptance_criteria'],remaining={k:remaining(row,k) for k in row['budget']},

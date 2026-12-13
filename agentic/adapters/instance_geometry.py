@@ -268,6 +268,26 @@ def plan(store, params, load, segment):
     if xyz is None:
         raise ValueError('depth_unavailable')
     if kind=='perception.locate':
+        # Reuse a tracked measurement only from this exact RGB-D frame. Apply
+        # the single-frame SAM3 seed checks before selecting a named region.
+        cached=[]
+        for key in params.get('_stream_instances',[]):
+            _,info=detection(store,params['before'],key)
+            if info['observation_id']!=params['before']:continue
+            if params.get('object_id') and info['object_id']!=params['object_id']:continue
+            if params.get('target'):
+                region=params['target']
+                if region['name'].casefold()!=info['name'].casefold():continue
+                mask=cv2.imread(str(store/info['mask_ref']),0)>0
+                x,y=region['pixel']
+                l,t,r,b=region['bounds']
+                if not (0<=l<x<r<image.shape[1] and 0<=t<y<b<image.shape[0]):continue
+                if not mask[y,x] or mask[t:b+1,l:r+1].sum()<max(24,.5*mask.sum()):continue
+            if params.get('object_id') or params.get('target'):cached.append(info)
+        if len(cached)==1:
+            return dict(cached[0],world_state_hit=True)
+        if len(cached)>1:
+            return dict(status='UNKNOWN',reason='ambiguous_object_track_in_current_frame')
         if params.get('confirm_stationary'):
             from instance_tracking import stationary_mask
             key=params.get('object_id')

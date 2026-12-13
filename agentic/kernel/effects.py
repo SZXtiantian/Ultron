@@ -60,6 +60,7 @@ class EffectState:
                     safe=fresh and mode=='CONSISTENT'
                     if fresh and effect['role']=='cartesian':
                         safe=self.world.permits_segment(monitor,params)
+                        if safe and params.get('_reuse_only'):return
                     state['transport_needs_check']=not safe
                     self.save(db,device,state)
                     if not safe:
@@ -129,6 +130,8 @@ class EffectState:
     def after(self,op,cap,params,result):
         effect=(cap.metadata or {}).get('physical_contract')
         if not effect:return
+        if effect['device']=='ladder' and effect['role']=='cartesian' and result.get('reused'):
+            return
         with self.store.transaction() as db:
             device=self.device_instance(effect['device'])
             state=self.state(db,device)
@@ -182,7 +185,8 @@ class EffectState:
                 if op['finished_at'] is None or observation_time<op['finished_at']:continue
                 # Any later command invalidates the image before committing this fact.
                 other=[json.loads(r[0]) for r in db.execute('SELECT body FROM native_operations WHERE acb=?',(key,))]
-                if any(o['kind']=='command' and o['started_at'] and o['started_at']>=observation_time for o in other):continue
+                if any(o['kind']=='command' and o['started_at'] and o['started_at']>=observation_time
+                       and not (o.get('result') or {}).get('reused') for o in other):continue
                 if state.get('observed_at',0)>observation_time:continue
                 state.pop('observation_waypoint',None)
                 state.update(verified=True,evidence=observation,verified_at=current_time,transport_needs_check=False,

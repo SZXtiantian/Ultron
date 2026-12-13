@@ -295,6 +295,15 @@ class WorldState:
         if not last or last['state']!='succeeded' or last['capability']!='robot.move_tip':return False
         if self.robot['operation_id']!=last['id']:return False
         path=[route[k] for k in ('inspection','clearance','transit','release') if k in route]
+        # A repeated waypoint is eligible only for a state read. The adapter
+        # must refuse it if any physical intervention or pose drift occurred.
+        if relation['monitor_status']=='CONSISTENT':
+            for waypoint in path:
+                if (last['result'].get('target_position_m')==waypoint['position_m']
+                        and _matching_contacts([waypoint],last)
+                        and all(params.get(k)==waypoint[k] for k in ('position_m','orientation_xyzw','speed_scale'))):
+                    params['_reuse_only']=last['id']
+                    return True
         for previous,nxt in zip(path,path[1:]):
             if not _matching_contacts([previous],last):continue
             if last['result'].get('target_position_m')!=previous['position_m']:continue

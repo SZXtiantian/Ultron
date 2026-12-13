@@ -207,7 +207,8 @@ define('robot.move_tip','Translate the fingertip to an absolute XYZ in base-fram
        obj({'position_m':VEC3,'yaw_rad':num(-3.141593,3.141593),'pitch_rad':num(-0.523599,0.523599),'orientation_xyzw':{'type':'array','items':num(-1,1),'minItems':4,'maxItems':4},'speed_scale':num(.25,1)},('position_m',)),obj({**SIM,'position_m':VEC3,'frame_id':TEXT,'target_reached':BOOL,
         'target_position_m':VEC3,'executed_target_position_m':VEC3,'orientation_xyzw':POSE['orientation_xyzw'],'command_completed':BOOL,'command_may_have_been_sent':BOOL,
         'translation_error_m':num(0),'rotation_error_rad':num(0),'elapsed_s':num(0),
-        'steps_used':{'type':'integer','minimum':0},'termination_reason':TEXT},
+        'steps_used':{'type':'integer','minimum':0},'termination_reason':TEXT,
+        'reused':BOOL,'source_operation_id':TOKEN,'step':{'type':'integer','minimum':0}},
        ('simulated','position_m','frame_id','target_reached')),effect='motion')
 
 # Explicit factual memory, isolated by trusted Session identity unless scope is selected.

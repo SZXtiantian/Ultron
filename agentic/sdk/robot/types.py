@@ -296,6 +296,9 @@ class MoveTipRequest(Request):
 
 @dataclass(frozen=True,kw_only=True)
 class MoveTipResult(Result):
+    reused: bool | None = field(default=None, metadata={"omit_none":True})
+    source_operation_id: str | None = field(default=None, metadata={"omit_none":True})
+    step: int | None = field(default=None, metadata={"omit_none":True})
     executed_target_position_m: list[float] | None = field(default=None, metadata={"omit_none":True})
     orientation_xyzw: list[float] | None = None
     target_position_m: list[float] | None = None

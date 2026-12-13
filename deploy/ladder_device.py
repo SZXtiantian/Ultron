@@ -61,6 +61,8 @@ class Device:
         self.on_step = None
         self.host = reference_controller(arm,self._observe,self._act)
         self.active_operation=None
+        self.last_move=None
+        self.active_owner=None
         self.published=None
         self.world=None
         if (root/'var/run/world-state-enabled').is_file():
@@ -96,6 +98,7 @@ class Device:
             joints=obs.get('joints'),gripper_state=[obs['gripper']]))
 
     def _act(self, action):
+        self.last_move=None
         self.command = action.arm_action.to_homogeneous_matrix()
         try:
             self.arm.step(self.command,action.gripper_action)
@@ -122,10 +125,28 @@ class Device:
         rotation = Rotation.from_matrix(flange[:3,:3])
         return flange[:3,3] + rotation.apply(self.offset), rotation
 
-    def drive(self, target, yaw, pitch=0., orientation=None, speed=1.):
+    def drive(self, target, yaw, pitch=0., orientation=None, speed=1., reuse_only=None):
+        goal = Rotation.from_euler("ZY",[yaw,pitch]) * self.home_rotation if orientation is None else orientation
+        last=self.last_move
+        step=self.arm.observation['step']
+        if (last and last['owner']==self.active_owner and last['step']==step
+                and (not reuse_only or reuse_only==last['operation_id'])
+                and np.array_equal(target,last['target'])
+                and (last['goal'].inv()*goal).magnitude()<1e-12):
+            actual,rotation=self.measured()
+            err=float(np.linalg.norm(actual-target))
+            angle=float((rotation.inv()*goal).magnitude())
+            if err<.005 and angle<.10:
+                return dict(simulated=True,frame_id='base',position_m=actual.tolist(),
+                    orientation_xyzw=rotation.as_quat().tolist(),target_position_m=target.tolist(),
+                    target_reached=True,translation_error_m=err,rotation_error_rad=angle,
+                    command_completed=False,command_may_have_been_sent=False,steps_used=0,
+                    reused=True,source_operation_id=last['operation_id'],step=step,
+                    termination_reason='no_op_already_reached')
+        self.last_move=None
+        if reuse_only:raise ValueError('Prior waypoint cannot be reused without motion')
         self.yaw_rad = yaw
         self.pitch_rad = pitch
-        goal = Rotation.from_euler("ZY",[yaw,pitch]) * self.home_rotation if orientation is None else orientation
         # SDK translation is already the finger TCP, but orientation is the flange.
         # SimRobot._issue converts the tool rotation and TCP back to flange once.
         tcp = np.eye(4)
@@ -167,6 +188,9 @@ class Device:
         with (self.out/'tcp.jsonl').open('a') as log:
             print(json.dumps(dict(result=result,samples=samples,target_orientation_xyzw=goal.as_quat().tolist(),
                                   interpolated_steps=min(count,40),settle_steps=len(samples)-1-min(count,40))),file=log)
+        if reached and result['steps_used'] and self.active_operation and self.active_owner:
+            self.last_move=dict(target=target.copy(),goal=goal,step=self.arm.observation['step'],
+                                owner=self.active_owner,operation_id=self.active_operation)
         return result
 
     def capture(self, kind):
@@ -263,6 +287,7 @@ class Device:
         if name == 'gripper_state':
             return dict(**tag, opening=opening, acquired_at=time.time())
         if name == 'set_gripper':
+            self.last_move=None
             if args.get('expected_pulses') is not None:
                 raise ValueError('This device reports normalized opening, not pulse feedback')
             target = float(args['opening'])
@@ -300,7 +325,7 @@ class Device:
                 if q.shape!=(4,) or not np.isfinite(q).all() or abs(np.linalg.norm(q)-1.)>1e-4 or any(k in args for k in ('yaw_rad','pitch_rad')):
                     raise ValueError('Expected a unit base-frame flange quaternion without yaw/pitch')
                 orientation=Rotation.from_quat(q)
-            return self.drive(target,float(args.get('yaw_rad',self.yaw_rad)),float(args.get('pitch_rad',self.pitch_rad)),orientation,float(args.get('speed_scale',1.)))
+            return self.drive(target,float(args.get('yaw_rad',self.yaw_rad)),float(args.get('pitch_rad',self.pitch_rad)),orientation,float(args.get('speed_scale',1.)),args.get('_reuse_only'))
         raise ValueError('Unknown device operation')
 
 
@@ -339,17 +364,20 @@ class LadderHardware:
                             temp=ticket.with_suffix('.tmp');temp.write_text(json.dumps(value));os.replace(temp,ticket)
                         before = arm.observation['step']
                         device.active_operation=owner.get('operation_id')
+                        device.active_owner=owner.get('source')
                         try:
                             reply = {'result':device.call(name,args)}
                         except (ValueError, KeyError, OSError) as exc:
+                            if name in ('move_tip','set_gripper'):device.last_move=None
                             reply = {'error':str(exc)}
                         finally:
                             device.active_operation=None
+                            device.active_owner=None
                         with (out/'device.jsonl').open('a') as log:
                             print(json.dumps(dict(op=name, args=args, before=before, after=arm.observation['step'], **reply)),file=log)
                         try:
                             client.sendall((json.dumps(reply,allow_nan=False)+'\n').encode())
                         except (BrokenPipeError, ConnectionResetError):
-                            pass
+                            device.last_move=None
             finally:
                 path.unlink(missing_ok=True)

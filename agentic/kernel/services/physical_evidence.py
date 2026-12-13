@@ -237,7 +237,7 @@ def measured_attempt(history,grip_id):
     grip=next((o for o in history if o['id']==grip_id and o['capability']=='robot.set_gripper'),None)
     if not grip or (grip.get('result') or {}).get('target_opening')!=0.:return None
     moves=[o for o in history if o['capability']=='robot.move_tip' and o.get('finished_at')
-           and o['finished_at']<=grip['started_at']]
+           and not (o.get('result') or {}).get('reused') and o['finished_at']<=grip['started_at']]
     if not moves:return None
     move=max(moves,key=lambda r:r['finished_at'])
     pose=move.get('result') or {}

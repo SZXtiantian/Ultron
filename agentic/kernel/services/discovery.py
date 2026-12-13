@@ -501,7 +501,8 @@ class Discovery:
         world=self.kernel.world
         if world and effect in ('payload_held','supported_by','inside') and not (artifact_id or observation_id):
             artifact_id=await self.current_camera(parent)
-        history=agent.history(parent.task_id)
+        history=[o for o in agent.history(parent.task_id)
+                 if not (o['capability']=='robot.move_tip' and (o.get('result') or {}).get('reused'))]
         if world:
             world.refresh()
             if world.frames:
@@ -518,7 +519,8 @@ class Discovery:
             if (status=='PASS' or effect=='payload_held') and photo and ladder:
                 with self.kernel.acbs.store.connection() as db:
                     newer=db.execute("SELECT 1 FROM native_operations WHERE json_extract(body,'$.kind')='command' "
-                        "AND json_extract(body,'$.capability') LIKE 'robot.%' AND json_extract(body,'$.started_at')>=? LIMIT 1",
+                        "AND json_extract(body,'$.capability') LIKE 'robot.%' "
+                        "AND COALESCE(json_extract(body,'$.result.reused'),0)=0 AND json_extract(body,'$.started_at')>=? LIMIT 1",
                         (photo['started_at'],)).fetchone()
                 if newer:status,reason='UNKNOWN','scene_changed_during_verification'
             if status=='PASS' and effect=='payload_held':

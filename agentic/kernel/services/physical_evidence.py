@@ -352,13 +352,14 @@ def offline_environment():
 
 class PerceptionWorker:
     """A private adapter process. Admission and operation ownership stay in the Kernel."""
-    def __init__(self,python,model_root,runtime,adapter='sam3'):
+    def __init__(self,python,model_root,runtime,adapter='sam3',*,streaming=False):
         self.python=python
         self.root=model_root
         self.runtime=runtime
         self.lock=asyncio.Lock()
         self.process=None
         self.adapter=adapter
+        self.streaming=streaming
 
     async def close(self):
         process,self.process=self.process,None
@@ -370,8 +371,10 @@ class PerceptionWorker:
     async def request(self,store,params):
         async with self.lock:
             if self.process is None or self.process.returncode is not None:
+                if self.streaming and (params.get('session_id') or params['step']!=0):
+                    return dict(status='UNKNOWN',reason='tracking_continuity_lost')
                 script=Path(__file__).resolve().parents[2]/'adapters'/(self.adapter+'_ladder.py')
-                log=self.runtime/'var/log'/(self.adapter+'-worker.log')
+                log=self.runtime/'var/log'/(self.adapter+('-stream' if self.streaming else '')+'-worker.log')
                 log.parent.mkdir(parents=True,exist_ok=True)
                 with log.open('ab') as stream:
                     self.process=await asyncio.create_subprocess_exec(
@@ -389,7 +392,8 @@ class PerceptionWorker:
                 raise
             except (OSError,ValueError,asyncio.TimeoutError):
                 await self.close()
-                return dict(status='UNKNOWN',reason=self.adapter+'_worker_unavailable',method=self.adapter)
+                reason='tracking_continuity_lost' if self.streaming else self.adapter+'_worker_unavailable'
+                return dict(status='UNKNOWN',reason=reason,method=self.adapter)
 
 
 async def compare(kernel, python, params):

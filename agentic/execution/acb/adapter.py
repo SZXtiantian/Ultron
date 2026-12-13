@@ -16,7 +16,8 @@ class KernelAdapter:
         self.scene=NativeScene(kernel,settings,self.plan)
 
     def catalogs(self):
-        return self.kernel.catalog.describe(),Apps(self.root,None).catalog()
+        apps=self.kernel.discovery.refresh()
+        return self.kernel.catalog.describe(),apps
 
     def prompt(self,row):
         caps,apps=self.catalogs()

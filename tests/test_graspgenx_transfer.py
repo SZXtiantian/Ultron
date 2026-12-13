@@ -285,7 +285,7 @@ class ContactSearch(unittest.TestCase):
 class RetryAdmission(unittest.TestCase):
     def test_local_retry_requires_verified_failure(self):
         from agentic.kernel.services.physical_evidence import local_retry_context
-        event=dict(id='f',capability='evidence.verify',scope_id='s',app_call='guarded_transfer',
+        event=dict(id='f',capability='evidence.verify',scope_id='s',app_call='test_scope',
                    state='succeeded',finished_at=3,result=dict(status='UNKNOWN',effect='payload_held'))
         self.assertIsNone(local_retry_context([event],'f',dict(destination_id='d',recovery_from='f'),'s',4))
 
@@ -294,7 +294,7 @@ class RetryAdmission(unittest.TestCase):
         ops=[]
         def add(key,cap,result,**params):
             ops.append(dict(id=key,capability=cap,kind='command' if cap.startswith('robot.') else 'query',
-                       params=params,scope_id='s',app_call='guarded_transfer',result=result,
+                       params=params,scope_id='s',app_call='test_scope',result=result,
                        state='succeeded',started_at=len(ops)+1,finished_at=len(ops)+1.5))
         c=dict(candidate_id='selected',variant_id='v',family_id='one',features=[],sample_index=5,
                position_m=[0,0,.03],orientation_xyzw=[0,0,0,1])
@@ -338,13 +338,11 @@ class RetryAdmission(unittest.TestCase):
         move['result']['target_reached']=False
         self.assertEqual(_matching_contacts(options,move),[])
 
-    def test_local_retry_preserves_budget(self):
-        import asyncio, importlib.util
+    def test_ladder_catalog_excludes_apps(self):
         from types import SimpleNamespace
-        spec=importlib.util.spec_from_file_location('transfer',Path(__file__).resolve().parents[1]/'apps/guarded_transfer/main.py')
-        mod=importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(mod)
-        ctx=SimpleNamespace(execution={'budget':{'max_local_retries':2}})
-        result=asyncio.run(mod.run(None,'b','s','d',3,ctx))
-        self.assertEqual(result['failure_type'],'invalid_retry_budget')
-        self.assertFalse(result['progress']['attempts'])
+        from agentic.kernel.services.discovery import Discovery
+        kernel=SimpleNamespace(config=SimpleNamespace(robot={'backend':'ladder'}))
+        catalog=SimpleNamespace(capabilities={'app.test_scope':object(),'robot.move_tip':object()})
+        service=SimpleNamespace(kernel=kernel,catalog=catalog)
+        self.assertEqual(Discovery.refresh(service),[])
+        self.assertEqual(list(catalog.capabilities),['robot.move_tip'])

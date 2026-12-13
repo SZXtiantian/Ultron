@@ -2,7 +2,7 @@
 
 <p align="center"><a href="README.zh-CN.md" lang="zh-CN">简体中文</a> · <strong lang="en">English</strong></p>
 
-Ultron lets developers use natural language to combine robot perception and control. For a request such as “check the robot’s status at the current station and take a photo,” the client can generate a Python task script that calls the built-in inspection app. The app reads the robot’s status and requests a camera frame through the SDK. The kernel schedules each call and records its result.
+Ultron translates natural language requests into Python policies. For a station inspection, a policy can read robot status and capture a camera frame through the SDK. The kernel schedules each call and records its result.
 
 [Quick start](#quick-start) · [English documentation](gitbook/en/README.md) · [SDK reference](gitbook/en/sdk/overview.md) · [App development guide](gitbook/en/agentic-app/develop-agent-apps.md)
 
@@ -14,9 +14,9 @@ The diagram shows the overall design. The table traces a station inspection thro
 
 | Layer | Role in a station inspection | Code and documentation |
 | --- | --- | --- |
-| App and Skill libraries | The `inspect_station` app implements the inspection. Its companion Skill tells the planner which arguments the app accepts and what it returns. | [Inspection app](apps/inspect_station/main.py) · [Inspection Skill](skills/app/inspect_station/SKILL.md) |
+| Apps and Skills | Users can install optional extensions. | [Extension API](agentic/execution/apps.py) |
 | Embodied compiler | The client uses the request, conversation context, and available capabilities to generate and validate a Python policy. The policy can call an existing app or compose individual SDK calls. | [Client](client/src) · [Policy validation](agentic/execution/policy.py) |
-| Ultron SDK | The inspection app calls `sdk.robot.status()` followed by `sdk.robot.snapshot()`. The SDK also provides access to system services, language models, and session memory. | [Typed SDK interfaces](agentic/sdk) |
+| Ultron SDK | The inspection policy calls `sdk.robot.status()` followed by `sdk.robot.snapshot()`. The SDK also provides access to system services, language models, and session memory. | [Typed SDK interfaces](agentic/sdk) |
 | Ultron kernel | The kernel checks dependencies, permissions, and resource availability for each SDK call. If two sessions need exclusive access to the same device, one waits. | [Kernel](agentic/kernel) · [Scheduling](gitbook/en/kernel-modules/scheduler.md) |
 | Operating system and hardware | Adapters route calls to the configured backend. The default mock backend returns simulated data. On Linux, the ROS backend can capture an image from a configured camera topic. | [Adapters](agentic/adapters) · [ROS setup](gitbook/en/getting-started/ros.md) |
 
@@ -35,7 +35,7 @@ python deploy/install.py --root "$HOME/ultron"
 export PATH="$HOME/ultron/bin:$PATH"
 
 agentic sdk call system.info
-agentic app run inspect_station --args '{"station":"demo"}' --json
+agentic sdk call robot.status --args '{}' --json
 ```
 
 The first `agentic` command reports host information. The second runs an inspection on the mock backend without a robot or model API key. Look for `station_label` set to `demo`, `navigated` set to `false` (the robot stayed at its current station), and simulated frame metadata in `frame`. On Windows, start the CLI with `bin\agentic.cmd` in the installation directory. [Installation guide](gitbook/en/getting-started/installation.md)
@@ -48,18 +48,20 @@ In the installation directory, open `config/agentic.toml` and set `base_url` and
 agentic plan "Check the robot's status at the current station, labeled demo, and take a photo."
 ```
 
-`agentic plan` generates, validates, and saves a script for review. A policy that reuses the inspection app can be a single app call.
+A policy can read status and capture a frame through the SDK.
 
 ```python
 async def main(sdk, apps):
-    return await apps.run("inspect_station", station="demo")
+    status = await sdk.robot.status()
+    photo = await sdk.robot.snapshot()
+    return {"status": status, "photo": photo}
 ```
 
 To execute tasks interactively, start `agentic` and enter `/mode task`. Use `agentic task list` to inspect tasks and `agentic resource list` to check which resources are in use. [Client guide](gitbook/en/client/overview.md)
 
 ## Develop apps and connect hardware
 
-- **Write an app.** Put task logic in a Python function that calls the SDK, declare parameters and configuration in `app.toml`, and write a Skill that helps the planner use the app. The `pick_block` example combines RGB images, point clouds, and arm motion planning to locate a block of a specified color and plan a grasp. [App development guide](gitbook/en/agentic-app/develop-agent-apps.md) · [Block grasping example](gitbook/en/agentic-app/pick-block.md)
+- [Write an optional App](gitbook/en/agentic-app/develop-agent-apps.md)
 - **Connect a robot.** On Linux, configure the ROS environment, camera topic, and robot parameters, then check image capture and status readings. Physical motion is disabled by default. When motion is enabled, the default configuration requires operator confirmation for each action. [Example configuration](config/agentic.example.toml) · [Permissions and execution records](gitbook/en/agentic-runtime/permissions-safety-audit.md)
 
 ## License

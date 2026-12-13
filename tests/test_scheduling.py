@@ -88,8 +88,12 @@ class KernelTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(all(e['conversation_id']=='a' for e in batch['events']))
         self.assertEqual(sorted(e['seq'] for e in batch['events']),[e['seq'] for e in batch['events']])
         self.assertEqual(self.kernel.tasks.read_events(batch['cursor'],'a')['events'],[])
-    async def test_app_phase_scope_releases_after_mock_grasp(self):
-        row=self.kernel.tasks.submit('async def main(sdk, apps):\n    return await apps.run("pick_block",color="red")\n')
+    async def test_app_phase_scope_releases_after_read(self):
+        app=self.root/'apps/scope_probe'
+        app.mkdir()
+        (app/'app.toml').write_text('id="scope_probe"\ndescription="Resource test"\nparameters=[]\n[resource_scopes]\nread=["robot.gripper"]\n')
+        (app/'main.py').write_text('async def run(sdk,context=None):\n    async with context.scope(sdk,"read"):\n        return await sdk.robot.gripper_state()\n')
+        row=self.kernel.tasks.submit('async def main(sdk, apps):\n    return await apps.run("scope_probe")\n')
         report=await self.done(row['id']);self.assertTrue(report['ok'],report)
         self.assertFalse(self.kernel.tasks.scopes);self.assertFalse(self.kernel.scheduler.resources.held)
     @unittest.skipUnless(os.name=='posix','Linux process-group acceptance')

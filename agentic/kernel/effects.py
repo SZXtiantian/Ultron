@@ -36,8 +36,13 @@ class EffectState:
                 if state.get('pose_unreached'):
                     raise AgenticError('pose_precondition','Gripper actuation requires a confirmed tip position after a missed movement',
                                        {'command_may_have_been_sent':False})
+                if state.get('retention_pending') and params['opening']>state.get('opening',1):
+                    raise AgenticError('precondition_unknown','Keep holding until retention or actual loss is confirmed',
+                                       {'command_may_have_been_sent':False,'grip_operation':state['grip_operation']})
                 if params['opening'] < state.get('opening',1):
-                    state.pop('release_attempt', None)
+                    for field in ('release_attempt','evidence','verified_at','observed_at'):
+                        state.pop(field,None)
+                    state['retention_pending']=effect['device']=='ladder'
                     state.update(owner=op.task_id,verified=False,transport_needs_check=False,grip_operation=op.id,
                                  probe_origin=state.get('position'),probe_issued=False)
                     self.save(db,device,state)
@@ -132,17 +137,25 @@ class EffectState:
                 # Any later command invalidates the image before committing this fact.
                 other=[json.loads(r[0]) for r in db.execute('SELECT body FROM native_operations WHERE acb=?',(key,))]
                 if any(o['kind']=='command' and o['started_at'] and o['started_at']>=observation_time for o in other):continue
-                state.update(verified=True,evidence=observation,verified_at=current_time,transport_needs_check=False)
+                if state.get('observed_at',0)>observation_time:continue
+                state.update(verified=True,evidence=observation,verified_at=current_time,transport_needs_check=False,
+                             observed_at=observation_time,retention_pending=False)
                 self.save(db,dev,state)
                 return True
         return False
 
-    def invalidate_retention(self,key,grip_id):
+    def invalidate_retention(self,key,grip_id,*,uncertain=False,observed_at=None):
         if not grip_id:return
         with self.store.transaction() as db:
             for device,body in db.execute('SELECT device,body FROM device_effects').fetchall():
                 state=json.loads(body)
                 if state.get('owner')==key and state.get('grip_operation')==grip_id:
-                    state.update(verified=False,transport_needs_check=False)
+                    if observed_at is not None:
+                        if state.get('observed_at',0)>observed_at:continue
+                        state['observed_at']=observed_at
+                    # An inconclusive view cannot revoke an earlier fact or authorize opening.
+                    state['retention_pending']=uncertain
+                    if not uncertain:
+                        state.update(verified=False,transport_needs_check=False)
                     self.save(db,device,state)
 

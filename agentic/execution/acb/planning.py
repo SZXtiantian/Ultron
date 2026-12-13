@@ -16,7 +16,7 @@ The initial registered_sdk already describes callable SDK signatures and result 
 only when information is missing. A requested camera observation returns a real image in the following
 planning turn. You can inspect it directly. Budget includes all explicit vision questions and verifications. Invoke independent tools together. Use registered names and parameters only. Camera results can carry real images.
 POLICY_SUBMIT or POLICY_REVISE: include "source" with complete Python async def main(sdk, apps).
-Use await sdk.<domain>.<method>(...), await sdk.invoke("registered.name", keyword=value), await apps.run(...), explicit sdk.submit/after/wait, assignments,
+Use await sdk.<domain>.<method>(...), await sdk.invoke("registered.name", keyword=value), explicit sdk.submit/after/wait, assignments,
 lists, dicts, if and return. Native local scalar arithmetic supports +, - and bounded numeric multiplication.
 Use dictionary keys from returns in the registered SDK metadata. No imports,
 loops or arbitrary Python methods. Camera images in llm.chat use {"type":"image_artifact","artifact_id":id}.
@@ -32,8 +32,6 @@ before/after observations and gate all dependent actions on PASS. Closure proves
 If a prerequisite fails, stop that dependent path, including later attempts on another target that
 assume the device is free. Supply evidence for the original goal after the final physical change.
 For COMPLETE supply "evidence" as an array of successful observation operation IDs and "answer".
-When the catalog offers a guarded transfer App matching the requested physical effect, prefer its closed-loop feedback and bounded local adaptation over unrolling motion by hand. Call apps.run with a literal installed App ID and named arguments after observing and binding identities. Never treat a transfer receipt as proof of the entire goal.
-For manual transfers, request complete paths from grasp.plan with a measured destination_id in the same frame; use operation_plan named poses and rates, checking each motion receipt and verification. When a capability supplies ranked alternatives, a policy may branch on the verification status. Use verification_result.operation_id as recovery_from.
 After a confirmed failure obtain a fresh snapshot after any necessary legal reopen/retreat, locate the persistent object_id and destination in that frame,
 and bind those returned instance IDs and artifact_id directly to grasp.plan. Bind returned plan fields directly to movement calls. Each named pose contains position_m, orientation_xyzw and speed_scale. Use the selected inspection, transit, release and retreat fields, including their orientations. Use optional clearance only when present. The planner-recommended waypoints and original receipt remain readable by operation ID.
 Across revisions you may read an owned plan by await sdk.invoke("operation.read",id=...) and use its ["result"].
@@ -44,12 +42,17 @@ Avoid redundant commands when the measured gripper opening already satisfies the
 If holding is confirmed but a motion missed, repair only the remaining path. If retention is uncertain supplement evidence in place.
 Use the pose angles returned with each candidate or waypoint. You can request verification of a relation
 on a fresh image with earlier tracked IDs. Uncertain identities need new measurements.
-For physical changes use evidence.verify with a fresh observation_id or artifact_id. An optional predicate checks an intermediate effect,
-or cite a goal-specific verified installed App receipt. WAIT or ASK_USER takes "reason". ABORT requires "reason".
+For physical changes use evidence.verify with a fresh observation_id or artifact_id. An optional predicate checks an intermediate effect. WAIT or ASK_USER takes "reason". ABORT requires "reason".
 You may continue discovery, repair a failed plan, or request missing evidence within the available budget.
 If the simulator disconnects during a motion, keep motion uncertainty and isolation. Request evidence.terminal_frame;
 if a post-command frame is available, request evidence.verify on that artifact with no intermediate effect for the original user goal. If the final view is occluded, evidence.terminal_frame(view='sequence') can supply the final command's public RGB sequence. Keep uncertainty when the view cannot establish the goal.
 All inference and effects go through Kernel operations. Do not invent devices, operations, measurements or facts."""
+
+
+LADDER_POLICY = """For LADDER use only SDK calls in your own Python Policy. Plan the current transfer from one snapshot and its source and destination instance IDs.
+When grasp.plan returns PASS, use its operation_plan immediately. Use position_m, orientation_xyzw, speed_scale of each waypoint with robot.move_tip. Require target_reached at every stage. Follow approach, contact, close with robot.set_gripper(opening=0, settle_steps=path["close_steps"]), then inspection in one policy. A stable command_completed closure can stop on the object without target_reached. No routine confirm_stationary or intervening re-localization. Do not open an already open gripper.
+Verify payload_held with the post-lift snapshot, original before_artifact_id, source name as target and original instance_id. UNKNOWN means keep holding and use non-destructive evidence. Never reopen merely because the target is hidden. Only confirmed loss permits a failed-grasp reset.
+On PASS, follow any clearance present, transit and release in the checked plan without repeated semantic checks during normal transport. Open at the reached release pose, check full release, use retreat, then verify supported_by with the fresh image and that source and destination IDs. Preserve verified progress. Never use another object's evidence."""
 
 
 def message(value,images=()):
@@ -331,7 +334,9 @@ class PlanningAgent:
         with self.store.edit(key,lease=lease) as (db,row):
             row.update(status='RUNNING',agent_phase='PLANNING',agent_turn=row['agent_turn']+1)
             if not row['agent_context']:
-                row['agent_context']=[{'role':'system','content':BOOTSTRAP}]
+                guidance=(LADDER_POLICY if self.kernel.config.robot.get('backend')=='ladder'
+                          else 'For registered Apps you may also use await apps.run(...) and cite verified receipts.')
+                row['agent_context']=[{'role':'system','content':BOOTSTRAP+'\n'+guidance}]
             state=dict(original_goal=row['original_goal'],goal=row['current_goal'],constraints=row['goal_constraints'],
                        criteria=row['acceptance_criteria'],remaining={k:remaining(row,k) for k in row['budget']},
                        graph_revision=row['graph_revision'])

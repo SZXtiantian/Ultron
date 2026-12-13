@@ -73,6 +73,56 @@ def retention_binding(history, grip, target, before, binding_id, instance_id):
     return binding
 
 
+def grip_context(history, binding, grip, measured, photo):
+    """Only public measurements from this closure, joined to its pre-contact identity."""
+    bind,instance=binding
+    obj=instance['object_id']
+    contact=next((op for op in reversed(history) if op['capability']==measured['capability']
+                  and op['state']=='succeeded' and op.get('finished_at')
+                  and op['finished_at']<=grip['started_at']),None)
+    if not contact or not contact['result'].get('target_reached') or not grip['result'].get('command_completed'):
+        return None
+    if grip['result'].get('stable') is False:
+        return None
+    motions=[op for op in history if op['capability']==measured['capability']
+             and op['state']=='succeeded' and op.get('finished_at')
+             and grip['finished_at']<=op['started_at'] and op['finished_at']<=photo['started_at']]
+    if not motions or motions[-1]['id']!=measured['id']:
+        return None
+    def receipt(op):
+        fields=('frame_id','position_m','orientation_xyzw','target_position_m','target_reached',
+                'command_completed','target_opening','opening','stable','translation_error_m')
+        return dict(operation_id=op['id'],**{k:op['result'][k] for k in fields if k in op['result']})
+    earlier=[]
+    for op in history:
+        if op['capability']!='evidence.verify' or op['state']!='succeeded' or not op.get('finished_at'):
+            continue
+        value=op.get('result') or {}
+        if (grip['finished_at']<=op['started_at'] and op['finished_at']<=photo['started_at']
+                and value.get('effect')=='payload_held' and value.get('object_id')==obj
+                and value.get('active_references',{}).get('grip_operation_id')==grip['id']):
+            earlier.append(dict(operation_id=op['id'],**{k:value.get(k) for k in
+                ('status','method','reason','source_operation_id')}))
+    return dict(object_id=obj,instance_id=instance['instance_id'],source_center_m=bind['result'].get('center_m'),
+                source_region={k:instance.get(k) for k in ('name','pixel','bounds','artifact_id')},
+                contact=receipt(contact),closure=receipt(grip),inspection=receipt(motions[0]),
+                current_pose=receipt(measured),earlier_verifications=earlier)
+
+
+def retention_verdict(observation):
+    """A missing mask, an occluded jaw or an unsupported binary answer proves neither outcome."""
+    if (observation.get('identified') is not True or
+            observation.get('visibility') not in ('clear','partial') or
+            observation.get('conflict') is not False or not observation.get('observation')):
+        return 'UNKNOWN'
+    if observation.get('verdict')=='yes' and observation.get('basis')=='lifted_with_gripper':
+        return 'PASS'
+    if (observation.get('verdict')=='no' and observation.get('visibility')=='clear'
+            and observation.get('basis') in ('visible_target_separated','observed_drop')):
+        return 'FAIL'
+    return 'UNKNOWN'
+
+
 def sensor_verdict(feedback, fields, target):
     """Fields have meaning only when the installed device declares their semantics."""
     if fields.get('slip') and feedback.get(fields['slip']) is True:
@@ -384,7 +434,8 @@ async def compare(kernel, python, params):
 def local_retry_context(history, event_id, params, scope, frame_time, foreign_command_at=None):
     """A seed reference is only valid inside the first inspection's live transfer scope."""
     if not scope or not params.get('destination_id') or params.get('recovery_from')!=event_id:return
-    owned=[op for op in history if op.get('scope_id')==scope and op.get('app_call')=='guarded_transfer']
+    owned=[op for op in history if op.get('scope_id')==scope and op.get('app_call')]
+    if len({op['app_call'] for op in owned})!=1:return
     if any(o.get('kind')=='command' and (o.get('uncertain_resources') or
            not o.get('finished_at') or o['finished_at']>frame_time) for o in history):return
     ledger={op['id']:op for op in owned if op.get('state')=='succeeded' and op.get('finished_at')}

@@ -58,6 +58,11 @@ class Table(MockRobot):
             self.held=None
         return result
 
+    async def gripper_state(self):
+        value=await super().gripper_state()
+        if self.held:value['opening']=.2
+        return value
+
     async def point_cloud(self,frame='sensor'):
         cloud=await super().point_cloud(frame)
         path=Path(cloud['points_path'])
@@ -148,8 +153,22 @@ class ParentAcceptance(unittest.IsolatedAsyncioTestCase):
                 facts=json.loads(req['messages'][-1]['content'])
                 owner.prompts.append(facts)
                 goal=facts['goal']
-                calls=["    await apps.run('pick_block', color="+repr(c)+", mode='transfer', destination_m="+repr(PLATE[c])+")" for c in PLATE]
-                source='\n'.join(['async def main(sdk, apps):',*calls,'    return True'])
+                # Mock arm coordinates belong only to Table. Run the policy through the SDK DAG.
+                calls=[]
+                for c in PLATE:
+                    src=owner.kernel.robot.origin[c]
+                    calls.extend([f"    p = await sdk.robot.plan_arm_move(position_m={src}, pitch_deg=76.0)",
+                                  "    await sdk.robot.execute_arm_plan(plan_id=p['id'])",
+                                  "    await sdk.robot.set_gripper(opening=0.0)",
+                                  "    state = await sdk.robot.gripper_state()",
+                                  "    if state['opening'] == 0.0:",
+                                  "        await sdk.robot.set_gripper(opening=1.0)",
+                                  "        await sdk.robot.set_gripper(opening=0.0)",
+                                  f"    p = await sdk.robot.plan_arm_move(position_m={PLATE[c]}, pitch_deg=76.0)",
+                                  "    await sdk.robot.execute_arm_plan(plan_id=p['id'])",
+                                  "    await sdk.robot.set_gripper(opening=1.0)",
+                                  f"    await sdk.evidence.verify(predicate='{c}')"])
+                source='\n'.join(['async def main(sdk, apps):',*calls,'    return await sdk.evidence.verify(predicate="table")'])
                 seen=[json.loads(m['content']) for m in req['messages'] if m['role']=='assistant']
                 feedback=[json.loads(m['content']) for m in req['messages'] if m['role']=='user' and isinstance(m['content'],str)]
                 if req['messages'][0]['content'].startswith('Validate a read-only answer'):
@@ -159,7 +178,7 @@ class ParentAcceptance(unittest.IsolatedAsyncioTestCase):
                               {'action':'SYSTEM_CALL','calls':[{'id':'read','name':'robot.gripper_state','params':{}}]})
                 elif seen and isinstance(feedback[-2],dict) and 'operations' in feedback[-2] and 'snapshot' not in feedback[-2]:
                     refs=[op['id'] for m in feedback if isinstance(m,dict) for op in m.get('operations',[])
-                          if op['capability']=='app.pick_block' and op['state']=='succeeded']
+                          if op['capability']=='evidence.verify' and op['state']=='succeeded']
                     decision={'action':'COMPLETE','evidence':refs}
                 else:
                     decision={'action':'POLICY_REVISE' if seen else 'POLICY_SUBMIT','source':source}
@@ -175,6 +194,14 @@ class ParentAcceptance(unittest.IsolatedAsyncioTestCase):
         private_write(self.root/'config/secrets.env','AGENTIC_LLM_API_KEY=test')
         with patch('agentic.adapters.robot_mock.MockRobot',Table):
             self.kernel=Kernel(Config(self.root))
+        from dataclasses import replace
+        async def verify(predicate):
+            colors=PLATE if predicate=='table' else [predicate]
+            reached=all(math.dist(self.kernel.robot.points[c],PLATE[c])<.002 for c in colors)
+            return dict(status='PASS' if reached else 'FAIL', verified=reached,
+                        goal=GOAL if predicate=='table' else predicate, target=predicate)
+        caps=self.kernel.catalog.capabilities
+        caps['evidence.verify']=replace(caps['evidence.verify'],handler=verify)
         self.endpoint=await self.kernel.start()
         self.client=ACBClient(Transport(self.endpoint),'table')
 
@@ -209,9 +236,10 @@ class ParentAcceptance(unittest.IsolatedAsyncioTestCase):
         for point in self.kernel.robot.points.values():
             self.assertLess(math.dist(point[:2],PLATE_CENTER),PLATE_RADIUS)
             self.assertAlmostEqual(point[2],.0506,delta=.002)
-        receipts=[o for o in bundle['operations'] if o['capability']=='app.pick_block' and o['state']=='succeeded']
-        self.assertEqual({o['result']['criterion'] for o in receipts},set(CRITERIA))
-        self.assertTrue(all(o['result']['effect_verified'] for o in receipts))
+        self.assertFalse(any(o['capability'].startswith('app.') for o in bundle['operations']))
+        verified={o['result']['goal'] for o in bundle['operations'] if o['capability']=='evidence.verify'
+                  and (o.get('result') or {}).get('verified')}
+        self.assertEqual(verified,{*PLATE,GOAL})
 
     async def test_handoff_reconcile_and_second_policy(self):
         await self.exercise(2,2)

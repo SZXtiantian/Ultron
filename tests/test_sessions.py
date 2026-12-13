@@ -77,7 +77,7 @@ class ProtocolTests(unittest.IsolatedAsyncioTestCase):
 
 class GrammarTests(unittest.TestCase):
     def test_grouped_commands_and_global_options_at_leaf(self):
-        cases=[(['sdk','call','system.info','--args','{}'],'sdk','call'),(['app','config','pick_block'],'app','config'),
+        cases=[(['sdk','call','system.info','--args','{}'],'sdk','call'),(['app','config','settings_probe'],'app','config'),
                (['session','delete','测试'],'session','delete'),(['task','show','abcd'],'task','show'),(['resource','list'],'resource','list')]
         for values,command,action in cases:
             row=parser().parse_args(values+['--json','--root','test-root'])

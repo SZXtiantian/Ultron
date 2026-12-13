@@ -27,6 +27,9 @@ def measured_support(sites, radius, destination_points, scene):
 
 def prefer_short_turn(ranked, candidate, start_rot):
     """Tie-break only independently admitted orientations of the very same grasp."""
+    def distance(item,c):
+        return (item.get('rotation_distance_rad',c['wrist_turn_rad']),
+                item.get('joint_distance_rad',0.),item.get('translation_distance_m',0.))
     chosen=[]
     first={}
     for item in ranked:
@@ -47,7 +50,7 @@ def prefer_short_turn(ranked, candidate, start_rot):
                    for k in ('reliability_score','E')):
             chosen.append(item)
             continue
-        if angle < previous['wrist_turn_rad']:
+        if distance(item,c) < distance(chosen[index],previous):
             chosen[index]=item
             previous,c=c,previous
         previous['equivalent_orientation']=dict(candidate_id=c['candidate_id'],
@@ -55,7 +58,7 @@ def prefer_short_turn(ranked, candidate, start_rot):
     return chosen
 
 
-def complete_plans(store,args,info,target,scene,model,stamp,result,*,expanded=False):
+def complete_plans(store,args,info,target,scene,model,stamp,result,*,expanded=False,motion_audit=None):
     from instance_geometry import detection
     if not result.get("candidates") or not args.get("destination_id"):
         return result
@@ -176,6 +179,9 @@ def complete_plans(store,args,info,target,scene,model,stamp,result,*,expanded=Fa
                 stages=(("approach",app,rot),("contact",tip,rot),("inspection",lift,rot),
                         *((("clearance",clear,rot),) if rise else ()),("transit",transit,release_rot),
                         ("release",release,release_rot),("retreat",retreat,release_rot))
+                if c.get('approach_via'):
+                    via=c['approach_via']
+                    stages=(('approach_via',np.asarray(via['position_m']),Rotation.from_quat(via['orientation_xyzw'])),*stages)
                 grip_steps=c.get("control",{}).get("settle_steps",3)
                 pos,quat=start,start_rot.as_quat()
                 path={}
@@ -195,12 +201,12 @@ def complete_plans(store,args,info,target,scene,model,stamp,result,*,expanded=Fa
             if best:break
         if best:paths.append(best)
     from transfer_routes import refine_paths
-    paths=refine_paths(paths,result["candidates"],target,scene,model,stamp,control,start,start_rot,next_obj,dst)
+    paths=refine_paths(paths,result["candidates"],target,scene,model,stamp,control,start,start_rot,next_obj,dst,motion_audit=motion_audit)
     if result.get('candidates') and 'robustness' in result['candidates'][0]:
         paths=[p for p in paths if p['trajectory_check']=='sampled_urdf_depth']
     if not paths:
         if guarded and not expanded:
-            widened=complete_plans(store,args,info,target,scene,model,stamp,result,expanded=True)
+            widened=complete_plans(store,args,info,target,scene,model,stamp,result,expanded=True,motion_audit=motion_audit)
             widened['placement_search']=dict(mode='alternate_sites_and_yaws',first_pass=dict(rejected))
             return widened
         return dict(status="UNKNOWN",reason="no_feasible_observed_transfer",observation_id=frame,

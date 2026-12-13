@@ -92,28 +92,91 @@ def robustness(hand, pose, cloud, outside, support, error):
                 position_probe_m=error,rotation_probe_rad=TCP_RAD,table_clearance_m=float(low))
 
 
-def approach_clear(model, collision, stamp, approach, tip, inspection, orientation):
+def _sample_record(stage,index,position,rotation,previous,result,bounds,collision_free):
+    q=np.asarray(result['joints_rad'])
+    delta=float(np.max(np.abs(q-previous)))
+    outside=bool(np.any(q<bounds[0]) or np.any(q>bounds[1]))
+    reason=('joint_limit' if outside or result.get('joint_limit') else
+            'joint_branch_discontinuity' if result.get('branch_jump') else
+            'intermediate_ik_unresolved' if result['status']!='FEASIBLE' else
+            'joint_branch_discontinuity' if delta>1.25 else
+            'arm_collision' if collision_free is False else None)
+    return dict(stage=stage,sample_index=index,position_m=position.tolist(),
+                orientation_xyzw=rotation.as_quat().tolist(),ik_status=result['status'],
+                translation_error_m=result['translation_error_m'],rotation_error_rad=result['rotation_error_rad'],
+                previous_joints_rad=previous.tolist(),current_joints_rad=q.tolist(),
+                max_joint_delta_rad=delta,collision_free=collision_free,reason=reason)
+
+
+def _sample_record(stage,index,position,rotation,previous,result,bounds,collision_free):
+    q=np.asarray(result['joints_rad'])
+    delta=float(np.max(np.abs(q-previous)))
+    outside=bool(np.any(q<bounds[0]) or np.any(q>bounds[1]))
+    reason=('joint_limit' if outside or result.get('joint_limit') else
+            'joint_branch_discontinuity' if result.get('branch_jump') else
+            'intermediate_ik_unresolved' if result['status']!='FEASIBLE' else
+            'joint_branch_discontinuity' if delta>1.25 else
+            'arm_collision' if collision_free is False else None)
+    return dict(stage=stage,sample_index=index,position_m=position.tolist(),
+                orientation_xyzw=rotation.as_quat().tolist(),ik_status=result['status'],
+                translation_error_m=result['translation_error_m'],rotation_error_rad=result['rotation_error_rad'],
+                previous_joints_rad=previous.tolist(),current_joints_rad=q.tolist(),
+                max_joint_delta_rad=delta,collision_free=collision_free,reason=reason)
+
+
+def approach_clear(model, collision, stamp, approach, tip, inspection, orientation, *, samples=None, via=None, baseline=False, original_route=False):
     """Sample the controller's Cartesian interpolation and continuous joint branch."""
     from scipy.spatial.transform import Rotation
     flange=np.asarray(stamp['proprioception']['flange_pose_base'])
     last=flange[:3,3]+flange[:3,:3]@model.tip_offset
     current=Rotation.from_matrix(flange[:3,:3])
     goal=Rotation.from_matrix(orientation)
-    joints=model.current
-    for i,end in enumerate((approach,tip,inspection)):
+    joints=model.current.copy()
+    stages=[("approach",approach,goal),("contact",tip,goal),("inspection",inspection,goal)]
+    if via is not None:stages.insert(0,("approach_via",*via))
+    for name,end,goal in stages:
         turn=(goal*current.inv()).as_rotvec()
         n=max(1,int(np.ceil(max(np.linalg.norm(end-last)/.025,np.linalg.norm(turn)/.16))))
-        for f in np.linspace(1/n,1,n):
+        for index,f in enumerate(np.linspace(1/n,1,n),1):
             r=Rotation.from_rotvec(f*turn)*current
-            q=model.solve_rotation(last+f*(end-last),r.as_matrix())
-            if q['status']!='FEASIBLE':
-                return False
+            pos=last+f*(end-last)
+            q=model.solve_rotation(pos,r.as_matrix(),seed=None if baseline else joints)
             new=np.asarray(q['joints_rad'])
-            if np.max(abs(new-joints))>1.25 or ((i or f==1) and not collision.arm_clear(new,float(i!=2))):
-                return False
+            valid=q['status']=='FEASIBLE' and np.max(abs(new-joints))<=1.25
+            # f706edd checked the terminal approach sample and all contact/lift
+            # samples. Only an independently admitted, unchanged Cartesian path
+            # may retain that scope. Newly feasible paths check every sample.
+            check=via is not None or name!='approach' or f==1 or not (baseline or original_route)
+            free=bool(collision.arm_clear(new,float(name!='inspection'))) if valid and check else None
+            if samples is not None:
+                samples.append(_sample_record(name,index,pos,r,joints,q,model.bounds,free))
+            if not valid or free is False:return False
             joints=new
         last,current=end,goal
     return True
+
+
+def approach_path(model,collision,stamp,approach,tip,inspection,orientation,audit,*,alternatives):
+    """Retain the original direct path or explicitly validate a new one."""
+    from scipy.spatial.transform import Rotation
+    args=(model,collision,stamp,approach,tip,inspection,orientation)
+    prior=[]
+    original=approach_clear(*args,samples=prior,baseline=True)
+    audit['baseline']=prior
+    audit['original_route']=original
+    samples=audit['direct']=[]
+    if approach_clear(*args,samples=samples,original_route=original):
+        return dict(mode='direct',samples=samples)
+    if not alternatives:return None
+    flange=np.asarray(stamp['proprioception']['flange_pose_base'])
+    start=flange[:3,3]+flange[:3,:3]@model.tip_offset
+    for mode,p,r in (('rotate_first',start,Rotation.from_matrix(orientation)),
+                     ('translate_first',approach,Rotation.from_matrix(flange[:3,:3]))):
+        samples=audit[mode]=[]
+        if approach_clear(*args,samples=samples,via=(p,r)):
+            return dict(mode=mode,samples=samples,
+                        via=dict(position_m=p.tolist(),orientation_xyzw=r.as_quat().tolist(),speed_scale=1.))
+    return None
 
 
 def surface_normals(cloud,tree=None):

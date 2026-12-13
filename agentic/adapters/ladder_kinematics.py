@@ -80,7 +80,7 @@ class WidowXModel:
         rot=Rotation.from_euler('ZY',[yaw,pitch]).as_matrix()@self.home
         return self.solve_rotation(tip,rot)
 
-    def solve_rotation(self,tip,rot):
+    def solve_rotation(self,tip,rot,seed=None):
         goal=transform(rot@CANONICAL_TO_WIDOWX, np.asarray(tip)-rot@self.tip_offset)
         # On the matched WX250S chain the last translation is parallel to the roll
         # axis, so the wrist-angle pivot is fixed by a requested tip pose. Triangle
@@ -114,19 +114,26 @@ class WidowXModel:
             angular=(np.eye(3)-.5*skew+coeff*skew@skew)@goal[:3,:3].T@np.asarray(axes).T
             return np.vstack((np.cross(axes,tcp-np.asarray(mounts)).T,.15*angular))
         low,high=self.bounds
-        # Two deterministic seeds. A failed numerical solve is reported as unresolved.
-        best=None
-        for seed in (np.clip(self.current,low,high),(low+high)/2):
-            sol=least_squares(residual,seed,jac=jacobian,bounds=self.bounds,max_nfev=60)
+        # An endpoint solve retains its original seeds. Path solves must also
+        # stay on the incoming joint branch, even when another seed converges.
+        starts=[np.clip(self.current,low,high),(low+high)/2]
+        if seed is not None and not np.array_equal(seed,starts[0]):
+            starts.insert(0,np.clip(seed,low,high))
+        best=jump=None
+        for initial in starts:
+            sol=least_squares(residual,initial,jac=jacobian,bounds=self.bounds,max_nfev=60)
             e=residual(sol.x)
             pos=float(np.linalg.norm(e[:3]))
             ang=float(np.linalg.norm(e[3:])/.15)
             rec=dict(joints_rad=sol.x.tolist(),translation_error_m=pos,rotation_error_rad=ang,link=self.link,
                      fixed_orientation_lower_bound_m=fixed_error,
                      status='FEASIBLE' if pos<.005 and ang<.10 else 'UNRESOLVED')
-            if rec['status']=='FEASIBLE':return rec
+            if rec['status']=='FEASIBLE':
+                if seed is None or np.max(abs(sol.x-seed))<=1.25:return rec
+                if jump is None:jump=dict(rec,status='UNRESOLVED',branch_jump=True)
+            if seed is not None and np.any(sol.active_mask):rec['joint_limit']=True
             if best is None or pos<best['translation_error_m']:best=rec
-        return best
+        return jump or best
 
     def select(self,positions,yaw,*,max_pitch=np.pi/6,preferred_pitch=0.):
         """Choose a common reachable orientation, minimizing tilt from the requested pose."""

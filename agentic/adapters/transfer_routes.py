@@ -6,7 +6,7 @@ from control_cost import interpolation_fits
 from observed_collision import ObservedCollision
 
 
-def refine_paths(paths,candidates,target,scene,model,stamp,control,start,start_rot,next_obj,destination):
+def refine_paths(paths,candidates,target,scene,model,stamp,control,start,start_rot,next_obj,destination,*,motion_audit=None):
     if not paths:return []
     collision=ObservedCollision(model.urdf,model,scene,target.points_m)
     from scipy.spatial import cKDTree
@@ -15,12 +15,15 @@ def refine_paths(paths,candidates,target,scene,model,stamp,control,start,start_r
     body=(target.points_m-target.center_m)@basis
     bounds=body.min(axis=0),body.max(axis=0)
     solves={}
-    def configuration(p,r,opening):
-        key=tuple(np.round(np.r_[p,r.as_quat(),opening],6))
+    def configuration(p,r,opening,previous):
+        # Equal poses reached on different joint branches are different solves.
+        key=(p.tobytes(),r.as_quat().tobytes(),opening,previous.tobytes())
         if key not in solves:
-            value=model.solve_rotation(p,r.as_matrix())
-            q=value.get('joints_rad')
-            solves[key]=np.asarray(q) if value['status']=='FEASIBLE' and collision.arm_clear(q,opening) else None
+            ik=model.solve_rotation(p,r.as_matrix(),seed=previous)
+            clear=None
+            if ik['status']=='FEASIBLE':
+                clear=bool(collision.arm_clear(ik['joints_rad'],opening))
+            solves[key]=(ik,clear)
         return solves[key]
     refined=[]
     vertical=np.array([0.,0.,1.])
@@ -51,6 +54,9 @@ def refine_paths(paths,candidates,target,scene,model,stamp,control,start,start_r
                 for retreat_dir in retreat_dirs:
                     # Keep the calibrated contact approach unchanged when a shorter standoff is not verified.
                     coords=[('approach',app,rot),('contact',tip,rot),('inspection',probe,rot)]
+                    if c.get('approach_via'):
+                        mid=c['approach_via']
+                        coords.insert(0,('approach_via',np.asarray(mid['position_m']),Rotation.from_quat(mid['orientation_xyzw'])))
                     if via is not None:coords.append(('clearance',via,rot))
                     coords.extend([('transit',transit,end),('release',release,end),('retreat',release+retreat_dir,end)])
                     pos=start;q=start_rot.as_quat();route={}
@@ -62,40 +68,61 @@ def refine_paths(paths,candidates,target,scene,model,stamp,control,start,start_r
                     if len(route)==len(coords):routes.append((route,coords))
         best=None
         # Preserve the existing route enumeration, accepting the first validated route.
+        trace=(motion_audit or {}).get(c.get('candidate_id'))
+        # Reuse the exact checked prefix (including any required intermediate
+        # waypoint), through contact only. Inspection height varies by route.
+        prefix=[]
+        if trace:
+            prefix=[s for s in trace[trace['mode']] if s['stage']!='inspection']
         for route,coords in routes:
-            prev_q=None
+            from contact_quality import _sample_record
+            samples=list(prefix)
+            prev_q=np.asarray(prefix[-1]['current_joints_rad']) if prefix else model.current.copy()
             valid=True
-            # The contact-to-inspection prefix is collinear with the accepted grasp backend's
-            # guarded lift. The physical verifier still gates every loaded transfer.
-            for i in range(2,len(coords)):
-                name,p,r=coords[i];_,last,old=coords[i-1]
+            if prefix:
+                last,old=tip,rot
+                pending=coords[2:]
+            else:
+                last,old=start,start_rot
+                pending=coords
+            for name,p,r in pending:
                 delta=(r*old.inv()).as_rotvec()
                 count=max(1,math.ceil(np.linalg.norm(p-last)/.025),math.ceil(np.linalg.norm(delta)/.16))
-                for a in np.linspace(0,1,count+1):
+                for index,a in enumerate(np.linspace(0,1,count+1)):
                     pos=(1-a)*last+a*p;at=Rotation.from_rotvec(a*delta)*old
-                    # During release/retreat contact with the known support at the measured placement is expected.
-                    if name=='inspection':
-                        ik=model.solve_rotation(pos,at.as_matrix())
-                        q=np.asarray(ik['joints_rad']) if ik['status']=='FEASIBLE' else None
-                    else:q=configuration(pos,at,float(name=='retreat'))
-                    if q is None or (prev_q is not None and np.max(np.abs(q-prev_q))>1.25):
+                    opening=float(name in ('approach_via','approach','contact','retreat'))
+                    ik,free=configuration(pos,at,opening,prev_q)
+                    sample=_sample_record(name,index,pos,at,prev_q,ik,model.bounds,free)
+                    samples.append(sample)
+                    if sample['reason']:
                         valid=False;break
-                    prev_q=q
-                    if name in ('retreat','inspection'):continue
+                    prev_q=np.asarray(ik['joints_rad'])
+                    if name not in ('clearance','transit','release'):continue
                     relative=at*rot.inv()
                     center=pos+relative.apply(offset)
-                    # Allow contact only with the measured destination surface on final insertion.
                     support=support_tree if name=='release' and np.linalg.norm(pos-release)<=.008 else None
                     if not collision.payload_clear(center,relative.as_matrix()@basis,bounds,.003,support):
+                        sample.update(reason='payload_collision',collision_free=False)
                         valid=False;break
                 if not valid:break
-            if valid:
-                best=plan.copy()
-                best.pop('clearance',None)
-                best.update(route,trajectory_check='sampled_urdf_depth',self_filter=collision.removed)
-                break
-        if best is None:
-            # Preserve the original backend's conservative plan and explicitly disclose its check scope.
-            best=dict(plan,trajectory_check='baseline_endpoint_ik_depth_corridor',self_filter=collision.removed)
-        refined.append(best)
+                last,old=p,r
+            if not valid:
+                if trace is not None:trace.setdefault('route_rejections',[]).append(samples[-1])
+                continue
+            best=plan.copy()
+            best.pop('clearance',None)
+            best.update(route,trajectory_check='sampled_urdf_depth',self_filter=collision.removed)
+            pos=start;orientation=start_rot
+            turn=travel=0.
+            for _,p,r in coords:
+                turn+=float((orientation.inv()*r).magnitude())
+                travel+=float(np.linalg.norm(p-pos))
+                pos,orientation=p,r
+            joints=sum(float(np.linalg.norm(np.subtract(s['current_joints_rad'],s['previous_joints_rad']))) for s in samples)
+            best.update(rotation_distance_rad=turn,joint_distance_rad=joints,translation_distance_m=travel)
+            if trace is not None:
+                trace.update(accepted_samples=samples,rotation_distance_rad=turn,joint_distance_rad=joints,
+                             translation_distance_m=travel)
+            break
+        if best is not None:refined.append(best)
     return refined

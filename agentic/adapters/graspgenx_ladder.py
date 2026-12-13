@@ -296,7 +296,7 @@ class Planner:
                 similarity=np.exp(-np.sum((delta/[.20,.3,.25,.2])**2,axis=1)/2)
                 angle=np.asarray([pose_distance(p,prior['model_pose']) for p in poses])
                 ranking=ranking-2.*similarity*np.exp(-.5*(angle/.35)**2)
-        from contact_quality import robustness, approach_clear, TCP_M, surface_normals, contact_pair
+        from contact_quality import robustness, approach_path, TCP_M, surface_normals, contact_pair
         from observed_collision import ObservedCollision
         collision=ObservedCollision(self.urdf,ik,scene,cloud)
         error,normals=context.error,context.normals
@@ -370,6 +370,7 @@ class Planner:
                                          candidate_id=trial+'-'+str(i)))
         feasible.sort(key=rank_key)
         selected_sites=set()
+        motion_audit={}
         for j,(i,approach,tip,inspect,rot,inside,jaw_support) in feasible:
             pose=poses[i]
             direction=pose[:3,2]
@@ -385,11 +386,16 @@ class Planner:
             if not reason:
                 quality=robustness(self.hand,pose,cloud,outside,info['support_z_m'],error)
                 if quality is None:reason='unconfirmed_pad_clearance_or_overlap'
-                elif not approach_clear(ik,collision,stamp,approach,tip,inspect,rot):reason='approach_or_lift_path'
+                else:
+                    audit=motion_audit[trial+'-'+str(i)]={}
+                    path=approach_path(ik,collision,stamp,approach,tip,inspect,rot,audit,
+                                       alternatives=bool(args.get('destination_id')))
+                    if not path:reason='approach_or_lift_path'
             if reason:
                 rejected[reason]+=1
                 status[i]=reason
                 continue
+            audit['mode']=path['mode']
             quality.update(pairs[i])
             quality.update(evaluated[i])
             width=float(np.ptp(inside[:,0]))
@@ -399,6 +405,7 @@ class Planner:
             if is_model[i]:
                 provenance={k:provenance_by_index[i][k] for k in ('family_id','variant_id','parent_sample_index',
                             'depth_delta_m','refinement_axis','stage','model_confidence')}
+            if 'via' in path:provenance['approach_via']=path['via']
             selected.append(dict(**provenance,robustness=quality,
                 reliability_score=quality['reliability_score'],E=quality['E'],faces=quality['faces'],depth_resolution_m=max(error,2*TCP_M),
                 position_m=tip.tolist(),orientation_xyzw=Rotation.from_matrix(rot).as_quat().tolist(),
@@ -443,13 +450,13 @@ class Planner:
             data.update(selected[0])
         if args.get('destination_id') and selected:
             from transfer_planning import complete_plans
-            data=complete_plans(store,args,info,shape,scene,ik,stamp,data)
+            data=complete_plans(store,args,info,shape,scene,ik,stamp,data,motion_audit=motion_audit)
         timings['transfer']=time.monotonic()-planning_start-sum(timings.values())
         # Preserve provenance and pre-transfer rejection reasons even if no complete route fits.
         data.setdefault('rejected',dict(rejected))
         if args.get('_feedback_operation'):
             data['recovery_operation']=args['_feedback_operation']
-        audit=dict(symmetry_error_m=self.hand.symmetry_error_m,contact_sites=sites,
+        audit=dict(motion=motion_audit,symmetry_error_m=self.hand.symmetry_error_m,contact_sites=sites,
                    extra_pose_parents=parents,contact_order=contact_order,beam=[c['candidate_id'] for c in selected],
                    returned=[c['candidate_id'] for c in data['candidates']],
                    trial=trial,poses=poses.tolist(),endpoint_checks={i:batch[3*j:3*j+3]

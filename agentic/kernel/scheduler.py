@@ -97,6 +97,9 @@ class Scheduler:
             async with self.admission.acquire(usage.resources,owner=op.task_id,group=op.owner["session_id"],
                 scope=scope,queue=op.queue,key=op.id,on_wait=waiting,kind=op.kind,acb_id=op.owner.get('acb_id'),source=op.owner['source'],wait_timeout=None if verifying else self.queue_timeout):
                 try:
+                    if self.effect_state and capability.kind=='command' and hasattr(self.effect_state,'wait_for_retention'):
+                        remaining=await self.effect_state.wait_for_retention(op,capability,timeout)
+                    else:remaining=timeout
                     self.check_owner({**op.owner,"dispatch_id":op.id})
                     if self.effect_state:self.effect_state.before(op,capability,params)
                     op.waiting_reason=None
@@ -104,7 +107,7 @@ class Scheduler:
                     op.queue_wait_s=op.started_at-op.ready_at
                     self.record(op)
                     token=identity.set({'session':op.owner['session_id'],'source':op.task_id,'operation_id':op.id,'verifying_evidence':verifying})
-                    try:result = await bounded((transport or capability.handler)(**params),timeout)
+                    try:result = await bounded((transport or capability.handler)(**params),remaining)
                     finally:identity.reset(token)
                     op.result=capability.validate_result(result)
                     if self.effect_state:self.effect_state.after(op,capability,params,op.result)

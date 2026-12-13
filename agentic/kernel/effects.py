@@ -1,11 +1,14 @@
 """Physical preconditions declared by device bindings, enforced under admission."""
+import asyncio
+import time
 import json
 import math
 from agentic.sdk.errors import AgenticError
 
 
 class EffectState:
-    def __init__(self,store,device_instance):
+    def __init__(self,store,device_instance,world=None):
+        self.world=world
         self.device_instance=device_instance
         self.store=store
         with store.transaction() as db:
@@ -23,6 +26,22 @@ class EffectState:
             state = self.state(db, self.device_instance(device))
             return state.get('grip_operation') if state.get('owner') == task_id else None
 
+    async def wait_for_retention(self,op,cap,timeout):
+        contract=(cap.metadata or {}).get('physical_contract') or {}
+        world=self.world
+        if not world or contract.get('device')!='ladder':return timeout
+        grip=self.grip_operation(op.task_id,'ladder')
+        if not grip or not world.retention(op.task_id,grip):return timeout
+        # Device admission holds only the arm. The stream owns its own CPU/GPU claim.
+        deadline=time.monotonic()+timeout if timeout is not None else None
+        world.refresh()
+        while world.latest_perception_step<world.latest_device_step:
+            if world.error or world.closing or (deadline and time.monotonic()>=deadline):
+                raise AgenticError('perception_pending','Pending retention measurement',
+                    {'command_may_have_been_sent':False,'step':world.latest_device_step})
+            await asyncio.sleep(.01)
+        return max(0.,deadline-time.monotonic()) if deadline else None
+
     def before(self,op,cap,params):
         effect=(cap.metadata or {}).get('physical_contract')
         if not effect:return
@@ -32,6 +51,21 @@ class EffectState:
             if state.get('owner') and state['owner']!=op.task_id:
                 raise AgenticError('payload_scope','Another ACB owns the outstanding physical effect',
                                    {'command_may_have_been_sent':False})
+            if self.world and effect['device']=='ladder' and state.get('verified'):
+                monitor=self.world.retention(op.task_id,state.get('grip_operation'))
+                if monitor:
+                    mode=monitor['monitor_status']
+                    fresh=(not self.world.error and monitor['last_processed_step']==self.world.latest_device_step
+                           and self.world.latest_perception_step==self.world.latest_device_step)
+                    safe=fresh and mode=='CONSISTENT'
+                    if fresh and effect['role']=='cartesian':
+                        safe=self.world.permits_segment(monitor,params)
+                    state['transport_needs_check']=not safe
+                    self.save(db,device,state)
+                    if not safe:
+                        raise AgenticError('precondition_unknown','Transport requires current retention and a checked segment',
+                            dict(command_may_have_been_sent=False,monitor_status=mode,reason=monitor['reason'],
+                                 grip_operation=state['grip_operation'],observation_step=monitor['last_processed_step']))
             if effect['role']=='aperture':
                 if state.get('pose_unreached'):
                     raise AgenticError('pose_precondition','Gripper actuation requires a confirmed tip position after a missed movement',
@@ -107,7 +141,12 @@ class EffectState:
                     error=math.dist(result['position_m'],requested['position_m'])
                     result['translation_error_m']=error
                     result['target_reached']=result['target_reached'] and error<effect['position_resolution_m']
-                if previous and state.get('verified') and effect.get('visual_retention_requires_inspection'):
+                monitor=(self.world and effect['device']=='ladder' and
+                         self.world.retention(op.task_id,state.get('grip_operation')))
+                if monitor and state.get('verified'):
+                    state['transport_needs_check']=(monitor['monitor_status']!='CONSISTENT'
+                        or monitor['last_processed_step']!=self.world.latest_device_step)
+                elif previous and state.get('verified') and effect.get('visual_retention_requires_inspection'):
                     axis=effect['inspection_axis']
                     if any(abs(previous[i]-result['position_m'][i])>effect['position_resolution_m'] for i in range(3) if i!=axis):
                         state['transport_needs_check']=True

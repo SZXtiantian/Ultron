@@ -1,5 +1,6 @@
 """Episode-scoped public sensor state. One writer on the Kernel event loop."""
 import asyncio
+import math
 import json
 import time
 from functools import partial
@@ -47,6 +48,7 @@ class WorldState:
         self.session_id=self.error=None
         self.version=0
         self.categories=[]
+        self.anchor=None
         self.object_aliases={}
         self.referenced=set()
         self.failed_plans={}
@@ -181,6 +183,127 @@ class WorldState:
         measurement.update(association=dict(canonical_id=old,alias_id=new,other_instance=other['instance']['instance_id'],
                                             iou=iou,center_distance_m=distance))
 
+    def retention(self,owner,grip):
+        return next((r for r in self.relations.values() if r.get('episode_id')==self.episode
+            and r['predicate']=='held_by' and r.get('owner_acb')==owner
+            and r.get('grip_operation_id')==grip and r.get('monitor_status')),None)
+
+    def _begin_hold(self,op,oid,step):
+        result=op.result
+        grip=result['active_references']['grip_operation_id']
+        old=self.retention(op.task_id,grip)
+        if old and old['subject']!=oid:return
+        if old and old['monitor_status']=='LOST':return
+        refs=[op.id,*result.get('source_operation_ids',[])]
+        status=result['status']
+        relation=dict(subject=oid,predicate='held_by',object='gripper',episode_id=self.episode,
+            owner_acb=op.task_id,grip_operation_id=grip,observed_step=step,evidence_refs=refs,
+            status=status,last_processed_step=step)
+        if status=='FAIL':
+            return {**(old or {}),**relation,'monitor_status':'LOST','reason':result['reason']}
+        if status!='PASS':
+            if old:
+                return dict(old,monitor_status='SUSPECTED_LOSS',status='UNKNOWN',
+                            reason=result['reason'],evidence_refs=refs,observed_step=step)
+            return relation
+        if old:
+            return dict(old,observed_step=step,evidence_refs=refs,last_positive_step=step,
+                        status='PASS',monitor_status='CONSISTENT',reason='supplemental_verification')
+        frame=self.frames[step]
+        instance=self.measurement(oid,frame['artifact_id']) or {}
+        attempt=result.get('grasp_attempt') or {}
+        empty_checked=None
+        if any(c.get('measurements',{}).get('empty_segment_clear') is True for c in result.get('checks',[])):
+            from agentic.kernel.services.discovery import observation_segment
+            empty_checked=observation_segment(self.kernel.acbs.agent.history(op.task_id),result['grip_context'],grip)
+        return dict(relation,initial_verification_id=op.id,anchor_step=step,anchor_artifact_id=frame['artifact_id'],
+            anchor_point_cloud_ref=instance.get('point_cloud_ref'),last_positive_step=step,
+            monitor_status='CONSISTENT',reason='initial_verification',candidate=attempt.get('candidate'),
+            plan_operation=attempt.get('plan_operation'),empty_checked=empty_checked)
+
+    def _retention_sample(self,relation,step,peers):
+        import numpy as np
+        from scipy.spatial import cKDTree
+        from scipy.spatial.transform import Rotation
+        start=time.thread_time_ns()
+        frame=self.frames[step]
+        current=dict(relation,observed_step=step,last_processed_step=step,metrics={})
+        oid=relation['subject']
+        samples=[s for s in peers if self.canonical(s['object_id'])==oid]
+        def finish(status,reason):
+            current.update(monitor_status=status,reason=reason,cpu_ms=(time.thread_time_ns()-start)/1e6)
+            if status=='CONSISTENT':current['last_positive_step']=step
+            if status=='SUSPECTED_LOSS':current['status']='UNKNOWN'
+            return current
+        if len(samples)>1 or any(v['status']=='identity_uncertain' for v in samples):
+            return finish('SUSPECTED_LOSS','identity_conflict')
+        item=samples[0] if samples else {}
+        i=item.get('instance') or {}
+        if (not item.get('visible') or item.get('status')!='observed' or i.get('frame_id')!='base'
+                or i.get('step')!=step or i.get('observation_id')!=frame['artifact_id']
+                or self.canonical(i.get('object_id'))!=oid):
+            return finish('OCCLUDED','no_current_measurement')
+        anchor=self.frames[relation['anchor_step']]
+        if step==relation['anchor_step']:
+            current['anchor_point_cloud_ref']=i['point_cloud_ref']
+            return finish('CONSISTENT','verified_anchor')
+        if not relation['anchor_point_cloud_ref']:
+            return finish('OCCLUDED','missing_anchor_geometry')
+        def local(points,robot):
+            return Rotation.from_quat(robot['tcp_orientation_xyzw']).inv().apply(
+                points-np.asarray(robot['tcp_position_m']))
+        try:
+            if self.anchor is None or self.anchor[0]!=relation['initial_verification_id']:
+                cloud=self._array(anchor['artifact_id'],relation['anchor_point_cloud_ref'])
+                self.anchor=(relation['initial_verification_id'],cKDTree(local(cloud,anchor)))
+            points=self._array(frame['artifact_id'],i['point_cloud_ref'])
+            with np.load(self.root/'var/data/photos'/frame['artifact_id']/'rgbd.npz',allow_pickle=False) as rgbd:
+                cam=rgbd['base_from_camera']
+                depth=(points-cam[:3,3])@cam[:3,2]
+                pixel=float(np.median(depth)/min(np.diag(rgbd['intrinsics'])[:2]))
+            if not np.isfinite(pixel) or pixel<=0:return finish('OCCLUDED','invalid_depth')
+            distance=self.anchor[1].query(local(points,frame),k=1)[0]
+        except (KeyError,OSError,ValueError):
+            return finish('OCCLUDED','geometry_unavailable')
+        resolution=self.kernel.catalog.get('robot.move_tip').metadata['physical_contract']['position_resolution_m']
+        epsilon=max(2*resolution,4*pixel)
+        count=int(np.count_nonzero(distance<=epsilon))
+        required=max(24,math.ceil(.20*len(points)))
+        current['metrics']=dict(median_distance=float(np.median(distance)),epsilon=epsilon,
+            rgbd_pixel_resolution_m=pixel,inlier_count=count,inlier_ratio=count/len(points),
+            min_inliers=required,points=len(points),point_cloud_ref=i['point_cloud_ref'])
+        if len(points)<24:return finish('OCCLUDED','insufficient_depth')
+        if count>=required:return finish('CONSISTENT','gripper_frame_overlap')
+        if count==0 and (frame['gripper_opening']<=.005 or
+                np.min(distance)>np.linalg.norm(i['extent_m'])+epsilon):
+            return finish('SUSPECTED_LOSS','separated_cloud')
+        return finish('OCCLUDED','insufficient_overlap')
+
+    def permits_segment(self,relation,params):
+        """Only a measured pose on the matched plan can authorize its next segment."""
+        from agentic.kernel.services.physical_evidence import _matching_contacts
+        if not relation.get('plan_operation') or relation['status']!='PASS':return False
+        history=self.kernel.acbs.agent.history(relation['owner_acb'])
+        plan=next((o['result'] for o in history if o['id']==relation['plan_operation']
+                   and o['capability']=='grasp.plan' and o['state']=='succeeded'),None)
+        if not plan or self.canonical(plan.get('object_id'))!=relation['subject']:return False
+        route=next((p for p in [plan.get('operation_plan'),*plan.get('alternatives',[])]
+                    if p and p.get('candidate_id')==relation['candidate']),None)
+        if not route or route.get('trajectory_check')!='sampled_urdf_depth':return False
+        last=next((o for o in reversed(history) if o['kind']=='command' and o.get('started_at')
+                   and not (o.get('result') or {}).get('reused')),None)
+        if not last or last['state']!='succeeded' or last['capability']!='robot.move_tip':return False
+        if self.robot['operation_id']!=last['id']:return False
+        path=[route[k] for k in ('inspection','clearance','transit','release') if k in route]
+        for previous,nxt in zip(path,path[1:]):
+            if not _matching_contacts([previous],last):continue
+            if last['result'].get('target_position_m')!=previous['position_m']:continue
+            if not all(params.get(k)==nxt[k] for k in ('position_m','orientation_xyzw','speed_scale')):continue
+            return relation['monitor_status']=='CONSISTENT' or (
+                relation['monitor_status']=='OCCLUDED' and relation['anchor_step']==self.latest_device_step
+                and relation.get('empty_checked')==nxt)
+        return False
+
     def accept(self,op):
         result=op.result or {}
         step=self.latest_perception_step+1
@@ -212,6 +335,10 @@ class WorldState:
             if oid not in seen and old['last_seen_step']<step and old['visible']:
                 changes.append(('object',oid,dict(old,visible=False,status='not_visible',position_m=None,
                                 bbox=None,mask_ref=None,instance=None,updated_at=frame['timestamp'])))
+        for key,relation in self.relations.items():
+            if (relation.get('episode_id')!=self.episode or relation.get('monitor_status') not in ('CONSISTENT','OCCLUDED')
+                    or step<relation['last_processed_step'] or step<relation['anchor_step']):continue
+            changes.append(('relation',key,self._retention_sample(relation,step,peers)))
         self.commit(step,changes,op.id)
         self.latest_perception_step=step
 
@@ -492,16 +619,31 @@ class WorldState:
                     self.reconcile_measurement(value['observation_id'],changes[-1][2])
             if op.capability=='robot.set_gripper':
                 if value.get('target_opening')==0 and value.get('command_completed'):
+                    self.anchor=None
+                    for key,prior in self.relations.items():
+                        if prior.get('monitor_status'):
+                            relation(*key,'SUPERSEDED',[op.id])
                     attempt=measured_attempt(self.kernel.acbs.agent.history(op.task_id),op.id)
                     if attempt:
                         relation(attempt['object_id'],'interacting_with','gripper','CLOSED',[op.id])
                         relation(attempt['object_id'],'held_by','gripper','UNKNOWN',[op.id])
                 elif value.get('target_opening')==1 and value.get('target_reached'):
+                    self.anchor=None
                     for subject,predicate,other in self.relations:
                         if predicate in ('interacting_with','held_by') and other=='gripper':
                             relation(subject,predicate,other,'RELEASED',[op.id])
             if op.capability=='evidence.verify' and value.get('effect') in ('payload_held','supported_by','inside'):
                 predicate={'payload_held':'held_by'}.get(value['effect'],value['effect'])
                 other='gripper' if predicate=='held_by' else value.get('destination_object_id')
-                relation(value.get('object_id'),predicate,other,value['status'],[op.id,*value['source_operation_ids']])
+                if predicate=='held_by':
+                    oid=self.resolve_id(value.get('object_id'))
+                    grip=(value.get('active_references') or {}).get('grip_operation_id')
+                    if (oid and grip and grip==self.kernel.effects.grip_operation(op.task_id,'ladder')
+                            and self.frames[step]['artifact_id'] in value.get('artifact_ids',[])
+                            and 'grip_context' in value and value.get('reason')!='scene_changed_during_verification'):
+                        held=self._begin_hold(op,oid,step)
+                        if held:
+                            if held.get('monitor_status')=='LOST':self.anchor=None
+                            changes.append(('relation',(oid,predicate,other),held))
+                else:relation(value.get('object_id'),predicate,other,value['status'],[op.id,*value['source_operation_ids']])
         self.commit(step,changes,op.id)

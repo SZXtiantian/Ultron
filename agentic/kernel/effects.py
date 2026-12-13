@@ -61,6 +61,12 @@ class EffectState:
                     if fresh and effect['role']=='cartesian':
                         safe=self.world.permits_segment(monitor,params)
                         if safe and params.get('_reuse_only'):return
+                    if (safe and effect['role']=='aperture' and params['opening']>state.get('opening',1)
+                            and monitor.get('plan_operation')):
+                        safe=self.world.permits_segment(monitor,params,release=True)
+                        if not safe:
+                            raise AgenticError('pose_precondition','Opening requires the checked, reached release pose',
+                                               {'command_may_have_been_sent':False})
                     state['transport_needs_check']=not safe
                     self.save(db,device,state)
                     if not safe:

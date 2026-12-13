@@ -11,11 +11,12 @@ from ladder_kinematics import NAMES, origin, transform
 
 
 @lru_cache(maxsize=4)
-def robot_meshes(path):
+def robot_meshes(path,visual_only=False):
     root=ET.parse(path).getroot()
     joints=root.findall('joint')
     meshes={}
     for link in root.findall('link'):
+        if bool(link.findall('collision'))==visual_only:continue
         triangles=[]
         for collision in link.findall('collision'):
             mesh=collision.find('geometry/mesh')
@@ -28,10 +29,8 @@ def robot_meshes(path):
             vertices=np.frombuffer(data,offset=84,dtype=dtype,count=n)['v']*np.fromstring(mesh.get('scale','1 1 1'),sep=' ')
             mount=origin(collision)
             triangles.extend(vertices@mount[:3,:3].T+mount[:3,3])
-        if not triangles:continue
-        tri=np.asarray(triangles)
+        tri=np.asarray(triangles,dtype=float).reshape(-1,3,3)
         points=tri.reshape(-1,3)
-        hull=ConvexHull(points)
         # Samples lie on actual triangles, never on the convex hull used for conservative occupancy.
         samples=[points]
         for visual in link.findall('visual'):
@@ -52,12 +51,18 @@ def robot_meshes(path):
                 vt=(v@pose[:3,:3].T+pose[:3,3])[indices,:]
                 tri=np.concatenate((tri,vt))
 
+        if not len(tri):continue
         longest=np.max(np.linalg.norm(tri-np.roll(tri,1,axis=1),axis=2),axis=1)
-        divisions=np.maximum(1,np.ceil(longest/.003).astype(int))
+        spacing=.00075 if visual_only else .003
+        divisions=np.maximum(1,np.ceil(longest/spacing).astype(int))
         for count in np.unique(divisions):
             faces=tri[divisions==count]
             weights=np.asarray([(a/count,b/count,1-(a+b)/count) for a in range(count+1) for b in range(count+1-a)])
             samples.append(np.einsum('ik,fkj->fij',weights,faces).reshape(-1,3))
+        if visual_only:
+            meshes[link.get('name')]=cKDTree(np.vstack(samples))
+            continue
+        hull=ConvexHull(points)
         vertices=points[hull.vertices]
         meshes[link.get('name')]=(vertices,np.unique(np.round(hull.equations,6),axis=0),cKDTree(np.vstack(samples)))
     adjacent={frozenset([j.find('parent').get('link'),j.find('child').get('link')]) for j in joints}
@@ -68,7 +73,7 @@ def robot_meshes(path):
 
 
 class ObservedCollision:
-    def __init__(self,path,model,scene,object_points):
+    def __init__(self,path,model,scene,object_points,*,protected=None):
         self.joints,self.meshes,self.disabled=robot_meshes(path)
         self.model=model
         points=scene.points
@@ -90,6 +95,19 @@ class ObservedCollision:
             moving[near[match]]=True
             self.removed[link]=int(match.sum())
         target=cKDTree(object_points).query(points,distance_upper_bound=.003)[0]<.003
+        if protected is not None and model.opening_fraction is not None:
+            # A visible attachment sharing another link's collision hull has
+            # no collision mesh of its own. Match only the measured surface
+            # at capture FK, never the interior of that hull or a scene mask.
+            captured=self.poses(model.current,model.opening_fraction)
+            claimed=cKDTree(protected).query(points,distance_upper_bound=1e-7)[0]<1e-7
+            for name,surface in robot_meshes(path,visual_only=True)[1].items():
+                pose=captured[name]
+                local=(points-pose[:3,3])@pose[:3,:3]
+                hit=surface.query(local,distance_upper_bound=.001)[0]<.001
+                extra=hit & ~claimed & ~target & ~moving
+                moving|=extra
+                self.removed[name]=int(extra.sum())
         self.self_points=points[moving&~target]
         self.points=points[~moving&~target]
         self.tree=cKDTree(self.points)

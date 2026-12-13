@@ -6,9 +6,9 @@ from control_cost import interpolation_fits
 from observed_collision import ObservedCollision
 
 
-def refine_paths(paths,candidates,target,scene,model,stamp,control,start,start_rot,next_obj,destination,*,motion_audit=None):
+def refine_paths(paths,candidates,target,scene,model,stamp,control,start,start_rot,next_obj,destination,*,motion_audit=None,obstacle=None,rejections=None):
     if not paths:return []
-    collision=ObservedCollision(model.urdf,model,scene,target.points_m)
+    collision=obstacle or ObservedCollision(model.urdf,model,scene,target.points_m)
     from scipy.spatial import cKDTree
     support_tree=cKDTree(destination.points_m)
     basis=Rotation.from_euler('z',target.yaw_rad).as_matrix()
@@ -27,16 +27,28 @@ def refine_paths(paths,candidates,target,scene,model,stamp,control,start,start_r
         return solves[key]
     refined=[]
     vertical=np.array([0.,0.,1.])
+    solved=set()
+    limits=stamp['proprioception']
     for plan in paths:
+        if plan['candidate_index'] in solved:continue
+        natural=plan.get('strategy')=='natural'
+        held='resume_from' in plan
         c=candidates[plan['candidate_index']]
         def point(key):return np.asarray(plan[key]['position_m'])
-        tip=point('contact');release=point('release');app=point('approach');old_lift=point('inspection')
-        rot=Rotation.from_quat(plan['contact']['orientation_xyzw']);end=Rotation.from_quat(plan['release']['orientation_xyzw'])
+        release=point('release')
+        if held:
+            tip=old_lift=start
+            rot=start_rot
+        else:
+            tip=point('contact');app=point('approach');old_lift=point('inspection')
+            rot=Rotation.from_quat(plan['contact']['orientation_xyzw'])
+        end=Rotation.from_quat(plan['release']['orientation_xyzw'])
         offset=target.center_m-tip
         lifting=old_lift[2]-tip[2]
         # Separate the full measured thickness from its source by at least two arrival tolerances.
         visible=min(lifting,max(.023,target.extent_m[2]+.010))
         release_clearance=max(.018,target.extent_m[2]*.65+.010)
+        if natural:release_clearance=point('transit')[2]-release[2]
         dst=release+vertical*release_clearance
         retreat_dirs=[vertical*release_clearance]
         if next_obj is not None:
@@ -49,11 +61,17 @@ def refine_paths(paths,candidates,target,scene,model,stamp,control,start,start_r
             upper=dst.copy();upper[2]=max(probe[2],upper[2])
             middle=(probe+upper)/2
             detour=max(.025,min(.085,np.linalg.norm(target.extent_m[:2])*.5))
-            for via,transit in [(None,dst),(None,upper),(middle+perp*detour,upper),(middle-perp*detour,upper),
-                    (np.r_[probe[:2],point('transit')[2]],point('transit'))]:
+            options=[(None,dst),(None,upper),(middle+perp*detour,upper),(middle-perp*detour,upper),
+                     (np.r_[probe[:2],point('transit')[2]],point('transit'))]
+            if natural:
+                # Rise before translating, never descend over the pickup site.
+                via=np.r_[probe[:2],upper[2]] if upper[2]>probe[2]+1e-6 else None
+                options=[(via,upper)]
+                if via is not None:options.append((None,upper))
+            for via,transit in options:
                 for retreat_dir in retreat_dirs:
                     # Keep the calibrated contact approach unchanged when a shorter standoff is not verified.
-                    coords=[('approach',app,rot),('contact',tip,rot),('inspection',probe,rot)]
+                    coords=[] if held else [('approach',app,rot),('contact',tip,rot),('inspection',probe,rot)]
                     if c.get('approach_via'):
                         mid=c['approach_via']
                         coords.insert(0,('approach_via',np.asarray(mid['position_m']),Rotation.from_quat(mid['orientation_xyzw'])))
@@ -62,6 +80,8 @@ def refine_paths(paths,candidates,target,scene,model,stamp,control,start,start_r
                     pos=start;q=start_rot.as_quat();route={}
                     for name,pt,r in coords:
                         speed=plan.get(name,plan['transit'])['speed_scale'];quat=r.as_quat()
+                        if natural and (np.any(pt<limits['workspace_min_m']) or np.any(pt>limits['workspace_max_m'])):
+                            break
                         if not interpolation_fits(pos,pt,q,quat,speed,control):break
                         route[name]=dict(position_m=pt.tolist(),orientation_xyzw=quat.tolist(),speed_scale=speed)
                         pos,q=pt,quat
@@ -74,6 +94,7 @@ def refine_paths(paths,candidates,target,scene,model,stamp,control,start,start_r
         prefix=[]
         if trace:
             prefix=[s for s in trace[trace['mode']] if s['stage']!='inspection']
+        reason='workspace_or_interpolation_limit'
         for route,coords in routes:
             from contact_quality import _sample_record
             samples=list(prefix)
@@ -81,7 +102,7 @@ def refine_paths(paths,candidates,target,scene,model,stamp,control,start,start_r
             valid=True
             if prefix:
                 last,old=tip,rot
-                pending=coords[2:]
+                pending=coords[next(i for i,item in enumerate(coords) if item[0]=='inspection'):]
             else:
                 last,old=start,start_rot
                 pending=coords
@@ -92,6 +113,9 @@ def refine_paths(paths,candidates,target,scene,model,stamp,control,start,start_r
                     pos=(1-a)*last+a*p;at=Rotation.from_rotvec(a*delta)*old
                     opening=float(name in ('approach_via','approach','contact','retreat'))
                     ik,free=configuration(pos,at,opening,prev_q)
+                    if held and free and not opening:
+                        free=(model.opening_fraction is not None and
+                              bool(collision.arm_clear(ik['joints_rad'],model.opening_fraction)))
                     sample=_sample_record(name,index,pos,at,prev_q,ik,model.bounds,free)
                     samples.append(sample)
                     if sample['reason']:
@@ -100,16 +124,24 @@ def refine_paths(paths,candidates,target,scene,model,stamp,control,start,start_r
                     if name not in ('clearance','transit','release'):continue
                     relative=at*rot.inv()
                     center=pos+relative.apply(offset)
-                    support=support_tree if name=='release' and np.linalg.norm(pos-release)<=.008 else None
+                    support=support_tree if not natural and name=='release' and np.linalg.norm(pos-release)<=.008 else None
                     if not collision.payload_clear(center,relative.as_matrix()@basis,bounds,.003,support):
                         sample.update(reason='payload_collision',collision_free=False)
                         valid=False;break
                 if not valid:break
+                if natural and name=='release':
+                    # At the stationary release TCP check the entire prismatic
+                    # opening range, then validate the unloaded retreat separately.
+                    if not all(collision.arm_clear(prev_q,float(o)) for o in np.linspace(0.,1.,17)):
+                        samples[-1].update(reason='opening_collision',collision_free=False)
+                        valid=False;break
                 last,old=p,r
             if not valid:
+                reason=samples[-1]['reason']
                 if trace is not None:trace.setdefault('route_rejections',[]).append(samples[-1])
                 continue
             best=plan.copy()
+            if natural:best['opening_samples']=17
             best.pop('clearance',None)
             best.update(route,trajectory_check='sampled_urdf_depth',self_filter=collision.removed)
             pos=start;orientation=start_rot
@@ -124,5 +156,9 @@ def refine_paths(paths,candidates,target,scene,model,stamp,control,start,start_r
                 trace.update(accepted_samples=samples,rotation_distance_rad=turn,joint_distance_rad=joints,
                              translation_distance_m=travel)
             break
-        if best is not None:refined.append(best)
+        if best is not None:
+            refined.append(best)
+            solved.add(plan['candidate_index'])
+        elif rejections is not None:
+            rejections[reason]+=1
     return refined

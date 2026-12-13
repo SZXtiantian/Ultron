@@ -398,6 +398,18 @@ def plan(store, params, load, segment):
                           source_mask=info['mask_ref'],destination_mask=dst_info['mask_ref'],reason='observed_footprint_and_surface_gap')
         elif kind=='placement.plan':
             if not model:return dict(status='UNKNOWN',reason='missing_calibrated_joint_feedback')
+            if params.get('_held'):
+                from transfer_planning import remaining_plan
+                held=params['_held']
+                original,_=detection(store,held['before'],held['instance_id'])
+                protected=np.zeros(xyz.shape[:2],dtype=bool)
+                for file in (store/params['before']).glob('instance-*/mask.png'):
+                    mask=cv2.imread(str(file),0)
+                    if mask is None or mask.shape!=protected.shape:raise ValueError('invalid_scene_mask')
+                    protected|=mask>0
+                scene.protected=xyz[protected & np.isfinite(xyz).all(2)]
+                scene.held_points=obj.points_m
+                return remaining_plan(params,info,obj,dst,dst_info,scene,model,metadata,original)
             point,above,orientation=placement_candidate(scene,obj,dst,model,yaw)
             result.update(release_m=point, approach_m=above, retreat_m=above,**orientation)
         elif kind=='push.plan':

@@ -195,6 +195,8 @@ class Discovery:
                             if world.robot.get('artifact_id')!=frame:
                                 return dict(status='UNKNOWN',reason='scene_changed_since_observation')
                             if _name=='grasp.plan':
+                                if not (params.get('destination_id') or params.get('destination_object_id')):
+                                    return dict(status='UNKNOWN',reason='destination_required_for_checked_transfer',candidates=[])
                                 problem=world.plan_inputs(params)
                                 if problem:return problem
                             if _name=='perception.locate':
@@ -246,13 +248,26 @@ class Discovery:
                                         cached=local_retry_context(journal,event_id,params,op.scope_id,photo['started_at'],foreign)
                                         if cached:feedback['_fast']=cached
                                 else:rejected=[]
+                        if _name=='placement.plan' and world:
+                            try:
+                                feedback['_held']=world.remaining_inputs(op.task_id,params)
+                            except ValueError as exc:
+                                return dict(status='UNKNOWN',reason=str(exc))
                         async def calculate():
                             return _output(await compare(kernel,python,dict(operation=_name,_tracks=tracks,
                                 _stream_instances=stream_instances,_rejected=rejected,**feedback,
                                 _urdf=kernel.config.vision.get('kinematics_urdf'),**params)))
                         if _name=='grasp.plan' and world:
                             return await world.planned(op,dict(**params,**feedback,_rejected=rejected),calculate)
-                        return await calculate()
+                        reply=await calculate()
+                        if _name=='placement.plan' and world and reply.get('status')=='PASS':
+                            world.refresh()
+                            try:
+                                if world.remaining_inputs(op.task_id,params)!=feedback['_held']:
+                                    return dict(status='UNKNOWN',reason='grip_changed_during_planning')
+                            except ValueError as exc:
+                                return dict(status='UNKNOWN',reason=str(exc))
+                        return reply
                     meta={'input_schema':schema,'parameters':list(schema['properties']),'output_schema':contract.output_schema,
                           'timeout_s':contract.timeout_s}
                     self.catalog.register(Capability(name,description,gpu if name in ('grasp.plan','perception.locate','geometry.spatial_relation') else (),geometric,partial(validate,schema=schema),
@@ -924,7 +939,9 @@ class Discovery:
         if effect=='supported_by':
             prompt[0]['content']=(
                 'Judge only whether the target is physically resting on the specified support in the LAST image. '
-                'Use earlier views for identity. How it arrived and whether a release was commanded are irrelevant. '
+                'Use earlier views for identity. Check separation from the fingers and a stable resting pose. '
+                'An open gripper alone proves nothing. Stacking on another item is valid when the specified '
+                'destination supports the stack and the goal permits it. Airborne or still held is not placed. '
                 'Use visible contact, resting pose and depth cues. Image overlap alone is insufficient. '
                 'Answer yes for clear support, no for clear separation or another support, and unknown if occlusion, '
                 'identity ambiguity or unclear contact prevents judgment. Return only JSON with verdict '

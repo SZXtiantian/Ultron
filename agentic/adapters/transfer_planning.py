@@ -58,6 +58,129 @@ def prefer_short_turn(ranked, candidate, start_rot):
     return chosen
 
 
+def _natural_sites(dst, target, obstacle):
+    """Five interior drop centres. Rank by edge clearance and observed relief."""
+    hull=cv2.convexHull(dst.points_m[:,:2].astype('float32'))
+    moments=cv2.moments(hull)
+    if not moments['m00']:return []
+    mid=np.array([moments['m10'],moments['m01']])/moments['m00']
+    radius=cv2.pointPolygonTest(hull,tuple(mid),True)
+    if radius<=0:return []
+    basis=Rotation.from_euler('z',target.yaw_rad).as_matrix()[:2,:2]
+    footprint=(target.points_m[:,:2]-target.center_m[:2])@basis
+    lo,hi=footprint.min(axis=0),footprint.max(axis=0)
+    sites=[]
+    for direction in ([0,0],[1,0],[-1,0],[0,1],[0,-1]):
+        xy=mid+.36*radius*np.asarray(direction)
+        edge=cv2.pointPolygonTest(hull,tuple(xy),True)
+        if edge<=0:continue
+        # Use the full observed payload box, including overhang. An occupied
+        # destination raises the release floor instead of invalidating the site.
+        uv=(obstacle.points[:,:2]-xy)@basis
+        mask=np.all((uv>=lo-.005)&(uv<=hi+.005),axis=1)
+        if not mask.any():continue
+        z=max(float(dst.top_m),float(obstacle.points[mask,2].max()))
+        sites.append((z-edge,xy,z,edge))
+    return sorted(sites,key=lambda v:v[0])
+
+
+def _natural_paths(result,info,target,dst,dst_info,scene,model,stamp,control,start,start_rot,
+                   next_obj,motion_audit,held=None,retry=False):
+    from observed_collision import ObservedCollision
+    from transfer_routes import refine_paths
+    from collections import Counter
+    collision=ObservedCollision(model.urdf,model,scene,
+        scene.held_points if held else target.points_m,protected=scene.protected if held else None)
+    sites=_natural_sites(dst,target,collision)
+    if retry and len(sites)>1:sites=sites[1:]
+    frame=info['observation_id']
+    # Finger vertices in TCP coordinates at the limits of the prismatic sweep.
+    fingers=[]
+    for opening in (0.,1.):
+        for link,pose in collision.poses(model.current,opening).items():
+            if 'finger' in link and link in collision.meshes:
+                vertices=collision.meshes[link][0]@pose[:3,:3].T+pose[:3,3]
+                fingers.append(start_rot.inv().apply(vertices-start))
+    if not fingers or not sites:
+        return [],dict(reason='missing_release_geometry',sites=len(sites))
+    fingers=np.vstack(fingers)
+    bottom=float(target.points_m[:,2].min())
+    paths=[]
+    for rank,c in enumerate(result['candidates']):
+        rot=(Rotation.from_quat(c['orientation_xyzw']) if c.get('orientation_xyzw') else
+             Rotation.from_euler('ZY',[c['yaw_rad'],c.get('pitch_rad',0.)])*Rotation.from_matrix(model.home))
+        tip=np.asarray(c['position_m'])
+        offset=target.center_m-tip
+        finger_low=float(rot.apply(fingers)[:,2].min())
+        # Put both the lowest payload point and the opening fingers above the
+        # measured scene. Keep the detector's 3 mm margin and arrival tolerance.
+        low=min(bottom-tip[2],finger_low)
+        def pose(p):
+            return dict(position_m=p.tolist(),orientation_xyzw=rot.as_quat().tolist(),speed_scale=1.)
+        for _,xy,surface,edge in sites:
+            release=np.r_[xy-offset[:2],surface+.003+.005+MIN_ABOVE_SUPPORT_M-low]
+            transit=release.copy()
+            transit[2]+=PLACE_CLEARANCE_M
+            path=dict(strategy='natural',candidate_index=rank,candidate_id=c.get('candidate_id'),
+                      object_id=info['object_id'],destination_id=dst_info['object_id'],observation_id=frame,
+                      open_steps=3,transit=pose(transit),release=pose(release),
+                      drop=dict(center_xy_m=xy.tolist(),edge_distance_m=edge,obstacle_z_m=surface,
+                                bottom_z_m=float(release[2]+bottom-tip[2]),finger_z_m=float(release[2]+finger_low),
+                                bottom_gap_m=float(release[2]+bottom-tip[2]-surface)))
+            if held:
+                path.update(resume_from=pose(start),grip_operation_id=held['grip_operation_id'],
+                            start_operation_id=held['start_operation_id'])
+            else:
+                path.update(approach=pose(np.asarray(c['approach_m'])),contact=pose(tip),
+                            inspection=pose(np.asarray(c['inspection_m'])),
+                            close_steps=c.get('control',{}).get('settle_steps',3))
+            paths.append(path)
+    rejected=Counter()
+    found=refine_paths(paths,result['candidates'],target,scene,model,stamp,control,start,start_rot,
+                       next_obj,dst,motion_audit=motion_audit,obstacle=collision,rejections=rejected)
+    return found,dict(strategy='natural',sites=len(sites),candidates=len(result['candidates']),
+                      evaluated=sum(rejected.values())+len(found),rejected=dict(rejected),feasible=len(found))
+
+
+def remaining_plan(args,info,target,dst,dst_info,scene,model,stamp,original):
+    """One already verified load, at the actual measured TCP. No pickup prefix."""
+    held=args['_held']
+    t=stamp['proprioception']
+    flange=np.asarray(t['flange_pose_base'])
+    start=flange[:3,3]+flange[:3,:3]@model.tip_offset
+    rot=Rotation.from_matrix(flange[:3,:3])
+    if info['object_id']==dst_info['object_id']:raise ValueError('destination_is_payload')
+    # The bound contact observation describes the carried body, even when
+    # the live mask now includes distant table returns. Transform the entire
+    # original cloud with measured poses, retaining unassociated scene points.
+    from dataclasses import replace
+    contact=held['contact']
+    change=rot*Rotation.from_quat(contact['orientation_xyzw']).inv()
+    def attached(points):
+        return start+change.apply(points-np.asarray(contact['position_m']))
+    body=attached(original.points_m)
+    center=attached(original.center_m)
+    axis=change.apply([math.cos(original.yaw_rad),math.sin(original.yaw_rad),0.])
+    target=replace(original,points_m=body,center_m=center,yaw_rad=math.atan2(axis[1],axis[0]),
+                   top_m=float(body[:,2].max()))
+    # A stray return in the live mask outside the carried box remains an obstacle.
+    basis=Rotation.from_euler('z',target.yaw_rad).as_matrix()
+    box=(body-center)@basis
+    local=(scene.held_points-center)@basis
+    scene.held_points=scene.held_points[np.all((local>=box.min(0)-.003)&(local<=box.max(0)+.003),axis=1)]
+    if not len(scene.held_points):raise ValueError('no_observed_payload_at_bound_pose')
+    c=dict(candidate_id=held['candidate_id'],position_m=start.tolist(),orientation_xyzw=rot.as_quat().tolist())
+    paths,search=_natural_paths(dict(candidates=[c]),info,target,dst,dst_info,scene,model,stamp,
+        t['control_cost'],start,rot,None,None,held)
+    if not paths:
+        return dict(status='UNKNOWN',reason='no_checked_remaining_path',placement_search=search)
+    path=paths[0]
+    return dict(status='PASS',reason='checked_remaining_path',operation_plan=path,placement_search=search,
+                approach_m=path['transit']['position_m'],release_m=path['release']['position_m'],
+                retreat_m=path['retreat']['position_m'],orientation_xyzw=c['orientation_xyzw'],
+                object_id=info['object_id'],instance_id=info['instance_id'],observation_id=info['observation_id'])
+
+
 def complete_plans(store,args,info,target,scene,model,stamp,result,*,expanded=False,motion_audit=None):
     from instance_geometry import detection
     if not result.get("candidates") or not args.get("destination_id"):
@@ -74,6 +197,15 @@ def complete_plans(store,args,info,target,scene,model,stamp,result,*,expanded=Fa
     flange=np.asarray(telemetry["flange_pose_base"])
     start=flange[:3,3]+flange[:3,:3]@np.asarray(telemetry["flange_tip_offset"])
     start_rot=Rotation.from_matrix(flange[:3,:3])
+    if args.get("release_strategy","natural")=="natural":
+        paths,search=_natural_paths(result,info,target,dst,dst_info,scene,model,stamp,control,
+                                    start,start_rot,next_obj,motion_audit,retry=args.get('retry_release',False))
+        if not paths:
+            return dict(status="UNKNOWN",reason="no_feasible_observed_transfer",observation_id=frame,
+                        instance_id=info["instance_id"],candidates=[],placement_search=search,
+                        rejected_stages=search.get('rejected') or {'missing_release_geometry':1})
+        result['placement_search']=search
+        return _select(paths,result,args,control,start_rot,'robustness' in result['candidates'][0])
     hull=cv2.convexHull(dst.points_m[:,:2].astype("float32"))
     # Sample measured destination cells and require support under the payload's visible footprint.
     footprint=target.points_m[::max(1,len(target.points_m)//70),:2]-target.center_m[:2]
@@ -211,6 +343,10 @@ def complete_plans(store,args,info,target,scene,model,stamp,result,*,expanded=Fa
             return widened
         return dict(status="UNKNOWN",reason="no_feasible_observed_transfer",observation_id=frame,
                     instance_id=info["instance_id"],candidates=[],rejected_stages=dict(rejected))
+    return _select(paths,result,args,control,start_rot,guarded)
+
+
+def _select(paths,result,args,control,start_rot,guarded):
     paths.sort(key=lambda p:contact_rank_key(result['candidates'][p['candidate_index']]))
     if guarded:
         paths=prefer_short_turn(paths,lambda p:result['candidates'][p['candidate_index']],start_rot)

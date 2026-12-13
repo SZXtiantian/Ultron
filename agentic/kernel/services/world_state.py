@@ -433,22 +433,71 @@ class WorldState:
             return finish('SUSPECTED_LOSS','separated_cloud')
         return finish('OCCLUDED','insufficient_overlap')
 
-    def permits_segment(self,relation,params):
-        """Only a measured pose on the matched plan can authorize its next segment."""
-        from agentic.kernel.services.physical_evidence import _matching_contacts
-        if not relation.get('plan_operation') or relation['status']!='PASS':return False
-        history=self.kernel.acbs.agent.history(relation['owner_acb'])
-        plan=next((o['result'] for o in history if o['id']==relation['plan_operation']
-                   and o['capability']=='grasp.plan' and o['state']=='succeeded'),None)
-        if not plan or self.canonical(plan.get('object_id'))!=relation['subject']:return False
+    def remaining_inputs(self,owner,params):
+        """Authorize a suffix from a measured, still verified grip, never from a caller pose."""
+        grip=self.kernel.effects.grip_operation(owner,'ladder')
+        rel=self.retention(owner,grip) if grip else None
+        if (not rel or rel['status']!='PASS' or rel['monitor_status']!='CONSISTENT'
+                or self.error or self.latest_device_step!=self.latest_perception_step
+                or rel['last_processed_step']!=self.latest_device_step):
+            raise ValueError('current_verified_grip_required')
+        if params['before']!=self.robot.get('artifact_id'):
+            raise ValueError('scene_changed_since_observation')
+        history=self.kernel.acbs.agent.history(owner)
+        attempt=measured_attempt(history,grip)
+        if (not attempt or attempt['candidate']!=rel['candidate'] or attempt['plan_operation']!=rel['plan_operation']):
+            raise ValueError('grasp_binding_mismatch')
+        source,_=self.grasp_source(owner,attempt)
+        if (source.handle!=rel['source_handle'] or self.canonical(source.producer_object)!=rel['subject']
+                or params.get('object_frame') not in (None,params['before'],source.artifact)):
+            raise ValueError('grasp_binding_mismatch')
+        last=next((o for o in reversed(history) if o['kind']=='command' and o.get('started_at')
+                   and not (o.get('result') or {}).get('reused')),None)
+        if (not last or last['id']!=self.robot['operation_id'] or last['state']!='succeeded'
+                or last['capability']!='robot.move_tip' or not last['result'].get('target_reached')):
+            raise ValueError('current_reached_pose_required')
+        params.pop('object_frame',None)
+        for field in ('instance_id','destination_id'):
+            info=self.measurement(params[field])
+            if not info or info['observation_id']!=params['before']:
+                raise ValueError('missing_current_measurement')
+            self.resource(info['resource_handle'],owner)
+            if (field=='instance_id')!=(info['canonical_object_id']==rel['subject']):
+                raise ValueError('grasp_identity_conflict')
+            params[field]=info['instance_id']
+        return dict(grip_operation_id=grip,candidate_id=attempt['candidate'],start_operation_id=last['id'],
+                    before=source.artifact,instance_id=source.instance,contact=attempt['observed_contact'])
+
+    def _active_route(self,relation,history):
+        if not relation.get('plan_operation') or relation['status']!='PASS':return
+        suffix=relation.get('placement_operation')
+        expected='placement.plan' if suffix else 'grasp.plan'
+        plan=next((o['result'] for o in history if o['id']==(suffix or relation['plan_operation'])
+                   and o['capability']==expected and o['state']=='succeeded'),None)
+        if not plan or plan.get('status')!='PASS' or self.canonical(plan.get('object_id'))!=relation['subject']:return
         route=next((p for p in [plan.get('operation_plan'),*plan.get('alternatives',[])]
                     if p and p.get('candidate_id')==relation['candidate']),None)
-        if not route or route.get('trajectory_check')!='sampled_urdf_depth':return False
+        if not route or route.get('trajectory_check')!='sampled_urdf_depth':return
+        if suffix and (route.get('grip_operation_id')!=relation['grip_operation_id']
+                or route.get('start_operation_id')!=relation.get('placement_start')
+                or route.get('observation_id')!=relation.get('placement_frame')):return
+        return route
+
+    def permits_segment(self,relation,params,*,release=False):
+        """Only a measured pose on the matched plan can authorize its next segment."""
+        from agentic.kernel.services.physical_evidence import _matching_contacts
+        history=self.kernel.acbs.agent.history(relation['owner_acb'])
+        route=self._active_route(relation,history)
+        if not route:return False
         last=next((o for o in reversed(history) if o['kind']=='command' and o.get('started_at')
                    and not (o.get('result') or {}).get('reused')),None)
         if not last or last['state']!='succeeded' or last['capability']!='robot.move_tip':return False
         if self.robot['operation_id']!=last['id']:return False
-        path=[route[k] for k in ('inspection','clearance','transit','release') if k in route]
+        if release:
+            end=route['release']
+            return (last['result'].get('target_position_m')==end['position_m']
+                    and bool(_matching_contacts([end],last)))
+        path=[route[k] for k in ('resume_from','inspection','clearance','transit','release') if k in route]
         # A repeated waypoint is eligible only for a state read. The adapter
         # must refuse it if any physical intervention or pose drift occurred.
         if relation['monitor_status']=='CONSISTENT':
@@ -460,7 +509,9 @@ class WorldState:
                     return True
         for previous,nxt in zip(path,path[1:]):
             if not _matching_contacts([previous],last):continue
-            if last['result'].get('target_position_m')!=previous['position_m']:continue
+            if previous is route.get('resume_from'):
+                if last['id']!=route['start_operation_id']:continue
+            elif last['result'].get('target_position_m')!=previous['position_m']:continue
             if not all(params.get(k)==nxt[k] for k in ('position_m','orientation_xyzw','speed_scale')):continue
             return relation['monitor_status']=='CONSISTENT' or (
                 relation['monitor_status']=='OCCLUDED' and relation['anchor_step']==self.latest_device_step
@@ -781,7 +832,7 @@ class WorldState:
                 and o['last_seen_step']==self.latest_device_step]
 
     def on_operation(self,op):
-        if op.capability not in ('robot.move_tip','robot.set_gripper','evidence.verify','perception.locate','grasp.plan'):return
+        if op.capability not in ('robot.move_tip','robot.set_gripper','evidence.verify','perception.locate','grasp.plan','placement.plan'):return
         if op.state not in ('running','succeeded','failed','timed_out','cancelled'):return
         self.refresh()
         step=self.latest_device_step
@@ -813,6 +864,20 @@ class WorldState:
                 try:self._bind(op,None,changes)
                 except (KeyError,OSError,TypeError,ValueError) as exc:
                     changes[0][2]['resource_error']=str(exc)
+            if op.capability=='placement.plan' and value.get('status')=='PASS':
+                path=value.get('operation_plan') or {}
+                gid=self.kernel.effects.grip_operation(op.task_id,'ladder')
+                current=self.retention(op.task_id,gid) if gid else None
+                if (current and current['status']=='PASS' and current['monitor_status']=='CONSISTENT'
+                        and current['last_processed_step']==step==self.latest_perception_step
+                        and path.get('grip_operation_id')==gid and path.get('candidate_id')==current['candidate']
+                        and path.get('observation_id')==self.robot['artifact_id']
+                        and path.get('start_operation_id')==self.robot['operation_id']
+                        and self.canonical(value.get('object_id'))==current['subject']
+                        and path.get('trajectory_check')=='sampled_urdf_depth'):
+                    key=(current['subject'],'held_by','gripper')
+                    changes.append(('relation',key,dict(current,placement_operation=op.id,
+                        placement_start=path['start_operation_id'],placement_frame=path['observation_id'])))
             if op.capability=='robot.set_gripper':
                 if value.get('target_opening')==0 and value.get('command_completed'):
                     self.anchor=None

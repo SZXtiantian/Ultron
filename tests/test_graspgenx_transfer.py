@@ -338,6 +338,34 @@ class RetryAdmission(unittest.TestCase):
         move['result']['target_reached']=False
         self.assertEqual(_matching_contacts(options,move),[])
 
+    def test_natural_release_occupied_interior(self):
+        import numpy as np
+        from types import SimpleNamespace as Item
+        from transfer_planning import _natural_sites
+        rim=np.array([[x,y,.01] for x in (-.06,.06) for y in (-.06,.06)])
+        dst=Item(points_m=rim,top_m=.01)
+        load=Item(points_m=rim*2,center_m=np.zeros(3),yaw_rad=0.)
+        scene=Item(points=np.vstack([rim,[0.,0.,.044]]))
+        sites=_natural_sites(dst,load,scene)
+        self.assertEqual(len(sites),5)
+        self.assertTrue(np.allclose(sites[0][1],[0.,0.]))
+        self.assertTrue(all(top==.044 and edge>0 for _,_,top,edge in sites))
+        self.assertEqual(_natural_sites(dst,load,Item(points=np.empty((0,3)))),[])
+
+    def test_airborne_release_has_no_support_exception(self):
+        import numpy as np
+        from types import SimpleNamespace
+        from scipy.spatial import cKDTree
+        from observed_collision import ObservedCollision
+        points=np.array([[.2,0.,.03]])
+        scene=SimpleNamespace(points=points,tree=cKDTree(points))
+        bounds=(-np.ones(3)*.01,np.ones(3)*.01)
+        def free(z,support=None):
+            return ObservedCollision.payload_clear(scene,[.2,0.,z],np.eye(3),bounds,.003,support)
+        self.assertTrue(free(.04,scene.tree))
+        self.assertFalse(free(.04))
+        self.assertTrue(free(.055))
+
     def test_ladder_catalog_excludes_apps(self):
         from types import SimpleNamespace
         from agentic.kernel.services.discovery import Discovery

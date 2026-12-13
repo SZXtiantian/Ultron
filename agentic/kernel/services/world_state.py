@@ -47,6 +47,8 @@ class WorldState:
         self.session_id=self.error=None
         self.version=0
         self.categories=[]
+        self.object_aliases={}
+        self.referenced=set()
         self.failed_plans={}
         self.plan_locks={}
         self.objects,self.registry,self.robot,self.relations,self.frames={},{},{},{},{}
@@ -100,6 +102,85 @@ class WorldState:
             self.commit(step,[('robot',None,dict(frame,active_operation_id=frame['operation_id']))])
             self.latest_device_step=step
 
+    def canonical(self,key):
+        return self.object_aliases.get(key,key)
+
+    def _members(self,key):
+        oid=self.canonical(key)
+        return [raw for raw in self.objects if self.canonical(raw)==oid]
+
+    def _current(self,oid):
+        members=self._members(oid)
+        if not members:return None
+        return max((self.objects[k] for k in members),
+                   key=lambda s:(s['last_seen_step'],s['visible'],s.get('track_id') is not None))
+
+    def _array(self,frame,ref,mask=False):
+        import numpy as np
+        folder=(self.root/'var/data/photos'/frame).resolve()
+        path=(self.root/'var/data/photos'/ref).resolve()
+        if path.parent.parent!=folder or path.name!=('mask.png' if mask else 'points.npy'):
+            raise ValueError('Foreign measurement geometry')
+        if mask:
+            from PIL import Image
+            with Image.open(path) as image:return np.asarray(image.convert('L'))!=0
+        points=np.load(path,allow_pickle=False)
+        if points.ndim!=2 or points.shape[1]!=3 or not len(points) or not np.isfinite(points).all():
+            raise ValueError('Invalid instance cloud')
+        return points
+
+    def reconcile_measurement(self,artifact_id,measurement,peers=()):
+        """Only alias unique, mutual same-exposure matches across the two sources."""
+        import numpy as np
+        def valid(m):
+            i=m.get('instance') or {}
+            return (m['visible'] and m['artifact_id']==artifact_id and m['status'] in ('observed','unlinked_observation')
+                and i.get('observation_id')==artifact_id and i.get('object_id')==m['object_id']
+                and i.get('frame_id')=='base' and i.get('step')==m['last_seen_step'])
+        if not valid(measurement):return
+        pool=[m for m in (*self.objects.values(),*peers,measurement) if valid(m)]
+        arrays={}
+        def geom(m):
+            i=m['instance']
+            k=i['instance_id']
+            if k not in arrays:
+                arrays[k]=(self._array(artifact_id,i['mask_ref'],True),
+                           self._array(artifact_id,i['point_cloud_ref']).mean(axis=0,dtype=float))
+            return arrays[k]
+        def matches(a):
+            candidates={}
+            for b in pool:
+                if ((a.get('track_id') is None)==(b.get('track_id') is None)
+                        or a['category']!=b['category'] or a['object_id']==b['object_id']):continue
+                ma,ca=geom(a)
+                mb,cb=geom(b)
+                if ma.shape!=mb.shape:continue
+                distance=float(np.linalg.norm(ca-cb))
+                iou=float(np.count_nonzero(ma & mb)/max(1,np.count_nonzero(ma | mb)))
+                if iou>=.90 and distance<=.010:candidates[b['object_id']]=(b,iou,distance)
+            return candidates
+        try:
+            possible=matches(measurement)
+            if len(possible)!=1:return
+            other,iou,distance=next(iter(possible.values()))
+            if len(matches(other))!=1:return
+        except (KeyError,OSError,ValueError):
+            return
+        new=self.canonical(measurement['object_id'])
+        old=self.canonical(other['object_id'])
+        if new==old:return
+        # Never collapse independent video tracks, including temporarily hidden ones.
+        tracked={self.canonical(v) for v in self.registry.values()}
+        if new in tracked and old in tracked:return
+        pinned=self.referenced | {k[0] for k in self.relations}
+        if new in pinned and old in pinned:return
+        if new in pinned or (new in self.objects and old not in pinned):
+            new,old=old,new
+        for key in self._members(new)+[new]:
+            self.object_aliases[key]=old
+        measurement.update(association=dict(canonical_id=old,alias_id=new,other_instance=other['instance']['instance_id'],
+                                            iou=iou,center_distance_m=distance))
+
     def accept(self,op):
         result=op.result or {}
         step=self.latest_perception_step+1
@@ -125,6 +206,8 @@ class WorldState:
             if conflict:
                 state.update(status='identity_uncertain',position_m=None,instance=None)
             changes.append(('object',oid,state))
+        peers=[m for kind,_,m in changes if kind=='object']
+        for item in peers:self.reconcile_measurement(frame['artifact_id'],item,peers)
         for oid,old in self.objects.items():
             if oid not in seen and old['last_seen_step']<step and old['visible']:
                 changes.append(('object',oid,dict(old,visible=False,status='not_visible',position_m=None,
@@ -196,9 +279,9 @@ class WorldState:
         return dict(self.robot)
 
     def get_object(self,object_id):
-        item=self.objects.get(object_id)
+        item=self._current(object_id)
         if not item:return None
-        current=dict(item)
+        current=dict(item,object_id=self.canonical(object_id))
         current.pop('instance',None)
         if item['last_seen_step']!=self.latest_device_step and item['visible']:
             current.update(status='perception_pending',visible=None,position_m=None,bbox=None,mask_ref=None)
@@ -206,20 +289,21 @@ class WorldState:
 
     def get_relations(self,object_id=None):
         return [dict(r,current=r['observed_step']==self.latest_device_step)
-                for r in self.relations.values() if not object_id or r['subject']==object_id]
+                for r in self.relations.values() if not object_id or self.canonical(r['subject'])==self.canonical(object_id)]
 
     def get_current_state(self):
         return dict(episode_id=self.episode,session_id=self.session_id,error=self.error,
                     latest_device_step=self.latest_device_step,latest_perception_step=self.latest_perception_step,
                     latest_state_version=self.version,robot=self.get_robot_state(),
-                    objects=[self.get_object(k) for k in self.objects],relations=self.get_relations())
+                    objects=[self.get_object(k) for k in self.objects if k not in self.object_aliases],relations=self.get_relations())
 
     def get_object_history(self,object_id):
+        members=self._members(object_id)
         with self.store.connection() as db:
             return [dict(step=s,version=v,observation_ref=f,state=json.loads(body),operation_id=op)
                 for s,v,f,body,op in db.execute('SELECT control_step,state_version,observation_ref,state_after,'
-                'related_operation_id FROM world_history WHERE episode_id=? AND object_id=? ORDER BY state_version',
-                (self.episode,object_id))]
+                'related_operation_id FROM world_history WHERE episode_id=? AND object_id IN ('+
+                ','.join('?' for _ in members)+') ORDER BY state_version',(self.episode,*members))]
 
     def terminal_event(self,acb):
         from agentic.adapters.robot_ladder import episode_end
@@ -236,12 +320,13 @@ class WorldState:
                 "SELECT DISTINCT object_id FROM world_history WHERE episode_id=? AND entity='object' "
                 "AND json_extract(state_after,'$.instance.instance_id')=? "
                 "AND json_extract(state_after,'$.status')!='identity_uncertain'",(self.episode,key)))
+        ids={self.canonical(i) for i in ids}
         if len(ids)!=1:return None
         oid=ids.pop()
-        item=self.objects.get(oid)
+        item=self._current(oid)
         if not item or item['status']=='identity_uncertain':return None
         tid=item.get('track_id')
-        if tid is not None and self.registry.get((self.episode,self.session_id,tid))!=oid:return None
+        if tid is not None and self.canonical(self.registry.get((self.episode,self.session_id,tid)))!=oid:return None
         return oid
 
     def measurement(self,key,artifact_id=None):
@@ -249,41 +334,45 @@ class WorldState:
         oid=self.resolve_id(key)
         if not oid:return None
         if not artifact_id:
-            current=self.objects[oid]
+            current=self._current(oid)
             if (self.error or current['last_seen_step']!=self.latest_device_step or not current['visible']
                     or current['artifact_id']!=self.robot.get('artifact_id')):return None
             if current.get('track_id') is not None and self.latest_perception_step!=self.latest_device_step:return None
             artifact_id=current['artifact_id']
+        members=self._members(oid)
         with self.store.connection() as db:
             rows=db.execute("SELECT state_after,related_operation_id,control_step FROM world_history "
-                "WHERE episode_id=? AND entity='object' AND object_id=? AND observation_ref=? "
-                "ORDER BY state_version DESC",(self.episode,oid,artifact_id)).fetchall()
+                "WHERE episode_id=? AND entity='object' AND observation_ref=? AND object_id IN ("+
+                ','.join('?' for _ in members)+") ORDER BY "
+                "(json_extract(state_after,'$.instance.instance_id') IS ?) DESC,"
+                "(object_id=?) DESC,state_version DESC",(self.episode,artifact_id,*members,key,key)).fetchall()
         for raw,op,step in rows:
             state=json.loads(raw)
             info=state.get('instance')
-            if not info or not state['visible'] or state['status'] not in ('observed','unlinked_observation'):return None
+            if not info or not state['visible'] or state['status'] not in ('observed','unlinked_observation'):continue
             if (self.frames.get(step,{}).get('artifact_id')!=artifact_id or
-                    info.get('observation_id')!=artifact_id or info.get('object_id')!=oid or
+                    info.get('observation_id')!=artifact_id or info.get('object_id')!=state['object_id'] or self.canonical(info['object_id'])!=oid or
                     info.get('step')!=step or info.get('frame_id')!='base'):return None
             if state.get('track_id') is not None and state.get('session_id')!=self.session_id:return None
-            return dict(**info,measurement_operation_id=op,rgbd_ref=artifact_id+'/rgbd.npz')
+            return dict(info,raw_object_id=info['object_id'],object_id=oid,measurement_operation_id=op,rgbd_ref=artifact_id+'/rgbd.npz')
         return None
 
     def reference(self,key,history,frame=None):
         """Project a real stream measurement, anchored in the caller's camera receipts."""
         oid=self.resolve_id(key)
         if not oid:return None
+        members=self._members(oid)
         photos={o['result']['artifact_id'] for o in history if o['capability']=='robot.snapshot'
                 and o['state']=='succeeded' and o['result'].get('image_available')}
         with self.store.connection() as db:
             rows=db.execute("SELECT observation_ref, json_extract(state_after,'$.instance.instance_id') "
-                "FROM world_history WHERE episode_id=? AND entity='object' AND object_id=? "
-                "AND json_extract(state_after,'$.status')='observed' ORDER BY state_version DESC",
-                (self.episode,oid)).fetchall()
+                "FROM world_history WHERE episode_id=? AND entity='object' AND object_id IN ("+
+                ','.join('?' for _ in members)+") AND json_extract(state_after,'$.status')='observed' ORDER BY state_version DESC",
+                (self.episode,*members)).fetchall()
         for fid,iid in rows:
             if fid not in photos or not iid or (frame and fid!=frame):continue
-            if not frame and key!=oid and key!=iid:continue
-            info=self.measurement(oid,fid)
+            if not frame and key not in members and key!=iid:continue
+            info=self.measurement(iid,fid)
             if info and info['instance_id']==iid:
                 return dict(id=info['measurement_operation_id'],result=info)
 
@@ -297,7 +386,7 @@ class WorldState:
         object_id=oid
         if at_artifact_id:self.authorize(at_artifact_id)
         result=dict(object=self.get_object(oid),relations=self.get_relations(oid),
-                    measurement=self.measurement(oid,at_artifact_id))
+                    measurement=self.measurement(instance_id or oid,at_artifact_id))
         if not result['measurement']:
             result.update(status='UNKNOWN',reason='perception_pending' if not at_artifact_id
                 and self.latest_device_step>self.latest_perception_step else 'measurement_unavailable')
@@ -315,7 +404,7 @@ class WorldState:
             oid=self.resolve_id(key or other)
             if not oid or (key and other and self.resolve_id(other)!=oid):
                 return dict(status='UNKNOWN',reason='unresolved_or_conflicting_identity',field=field)
-            info=self.measurement(oid)
+            info=self.measurement(other or key)
             if not info:
                 reason=self.error or ('perception_pending' if self.latest_perception_step<self.latest_device_step
                          else 'missing_current_measurement')
@@ -324,6 +413,7 @@ class WorldState:
             if info['observation_id']!=params['before']:
                 return dict(status='UNKNOWN',reason='scene_changed_since_observation')
             params[field]=info['instance_id']
+            self.referenced.add(oid)
 
     async def planned(self,op,params,calculate):
         """Coalesce deterministic failures only for identical inputs in this physical scene."""
@@ -387,6 +477,7 @@ class WorldState:
         changes=[('operation',None,dict(name=op.capability,state=op.state,acb_id=op.task_id))]
         def relation(subject,predicate,other,status,refs):
             if not subject or not other:return
+            subject,other=self.canonical(subject),self.canonical(other)
             key=(subject,predicate,other)
             changes.append(('relation',key,dict(subject=subject,predicate=predicate,object=other,status=status,
                                                observed_step=step,evidence_refs=refs)))
@@ -398,6 +489,7 @@ class WorldState:
                         position_m=value.get('center_m'),bbox=value['region']['bounds'],score=None,instance=value,
                         mask_ref=value['mask_ref'],visible=True,artifact_id=value['observation_id'],
                         last_seen_step=step,updated_at=time.time(),status='unlinked_observation')))
+                    self.reconcile_measurement(value['observation_id'],changes[-1][2])
             if op.capability=='robot.set_gripper':
                 if value.get('target_opening')==0 and value.get('command_completed'):
                     attempt=measured_attempt(self.kernel.acbs.agent.history(op.task_id),op.id)

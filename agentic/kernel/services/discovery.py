@@ -562,8 +562,10 @@ class Discovery:
             if not world or not world.episode:
                 return answer('UNKNOWN','world_identity_unavailable','provenance')
             for stable,alias in ((object_id,instance_id),(destination_object_id,destination_id)):
-                if stable and (world.resolve_id(stable)!=stable or (alias and world.resolve_id(alias)!=stable)):
+                if stable and (world.resolve_id(stable)!=world.canonical(stable) or (alias and world.resolve_id(alias)!=world.canonical(stable))):
                     return answer('UNKNOWN','unresolved_or_conflicting_identity','provenance')
+            object_id=world.canonical(object_id)
+            destination_object_id=world.canonical(destination_object_id)
             instance_id=object_id or instance_id
             destination_id=destination_object_id or destination_id
             if object_id and not target:target=world.objects[object_id]['category']

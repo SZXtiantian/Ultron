@@ -17,7 +17,7 @@ def binding_for(history, target, before=None, binding_id=None, instance_id=None,
     available=[o for o in history if o['capability']=='perception.locate' and o['state']=='succeeded'
                and (not before or (o.get('result') or {}).get('observation_id')==before)
                and (not binding_id or o['id']==binding_id)]
-    op=support_reference(available,key,target,binding_id)
+    op=support_reference(available,key,target,binding_id,world=world)
     if not op and world and key and not binding_id:
         op=world.reference(key,history,before)
     if op:
@@ -56,7 +56,8 @@ def retention_binding(history, grip, target, before, binding_id, instance_id, *,
     current=support_reference(prior,key,None,world=world) if key else None
     stable=(current['result'].get('object_id') if current else None) or (attempt or {}).get('object_id')
     if key and not current:return None
-    if attempt and stable!=attempt['object_id']:return None
+    if world:stable=world.canonical(stable)
+    if attempt and stable!=(world.canonical(attempt['object_id']) if world else attempt['object_id']):return None
     if not stable:return binding_for(prior,target,before,binding_id,instance_id,world=world)
     label=current['result']['name'] if current and target==key else target
     # Identity belongs to the measured attempt. A pre-grasp photograph may
@@ -70,7 +71,7 @@ def retention_binding(history, grip, target, before, binding_id, instance_id, *,
         if not supplied:return None
         evidence=supplied.get('result') or {}
         if supplied['capability']=='perception.locate':
-            if evidence.get('object_id')!=stable:return None
+            if (world.canonical(evidence.get('object_id')) if world else evidence.get('object_id'))!=stable:return None
         elif supplied['capability']=='evidence.bind_targets':
             info=binding[1]
             matches=[r for r in evidence.get('bindings',[]) if r.get('state')=='BOUND'
@@ -154,8 +155,11 @@ def support_reference(history, key, name, binding_id=None, *, world=None):
         if not info.get('instance_id') or not info.get('name'):
             continue
         stable=info.get('object_id') or info.get('instance_id')
+        if world:
+            stable=world.canonical(stable)
+            op=dict(op,result=dict(info,object_id=stable))
         if key:
-            if key in (stable,info.get('instance_id')) and (not binding_id or op['id']==binding_id):return op
+            if (world.canonical(key) if world else key) in (stable,info.get('instance_id')) and (not binding_id or op['id']==binding_id):return op
         elif binding_id and op['id']==binding_id:return op
         elif not binding_id and name and info['name'].casefold()==name.casefold():
             matches.setdefault(stable,op)

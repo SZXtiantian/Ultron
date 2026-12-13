@@ -101,26 +101,7 @@ async def run(sdk, before, source_id, destination_id, retries=2, context=None):
             arrival = await move(path['approach'])
             if not arrival.target_reached:
                 return finish('approach_missed')
-            # Re-establish identity before descending. Never treat a stale pose as a fresh observation.
-            pre = await sdk.robot.snapshot()
-            check = await sdk.perception.locate(before=pre.artifact_id, object_id=source_id, confirm_stationary=True)
             tol = min(.005, min(obj['extent_m'][:2])/6)
-            if check.get('confirmed_id') != source_id or check.get('reference') != obj['instance_id']:
-                current = await sdk.perception.locate(before=pre.artifact_id, object_id=source_id)
-                if current.get('object_id') != source_id:
-                    return finish('pregrasp_occlusion_or_identity_loss')
-                if dist(current['center_m'],obj['center_m']) > tol:
-                    if index == retries:
-                        return finish('target_displaced')
-                    # The approach itself may hide the support. A moved target invalidates
-                    # the plan. Restore the measured open-hand view before replacing both bindings.
-                    changes.append('remeasure')
-                    back=await move(dict(position_m=vantage.position_m,orientation_xyzw=vantage.orientation_xyzw,
-                                         speed_scale=path['approach']['speed_scale']))
-                    if not back.target_reached:
-                        return finish('visibility_retreat_missed')
-                    before=(await sdk.robot.snapshot()).artifact_id
-                    continue
             attempt['stage'] = 'contact'
             contact = await move(goal)
             # Only settle an acknowledged small residual inside the checked corridor.

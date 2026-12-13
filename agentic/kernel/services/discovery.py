@@ -603,7 +603,13 @@ class Discovery:
                 refs.extend([before['id'],grip['id'],measured['id']]);artifacts.append(before['result']['artifact_id'])
                 contract=(self.catalog.get(grip['capability']).metadata or {})['physical_contract']
                 prior=[o for o in history if o.get('finished_at') and o['finished_at']<=grip['started_at']]
-                from agentic.kernel.services.physical_evidence import retention_binding, grip_context
+                from agentic.kernel.services.physical_evidence import retention_binding, grip_context, measured_attempt
+                pregrasp=next((o for o in reversed(prior) if o['capability']==photo['capability']
+                    and o['state']=='succeeded' and o['result'].get('image_available')
+                    and o['result'].get('frame_id')==photo['result'].get('frame_id')
+                    and o['result'].get('artifact_id')==before_artifact_id),None)
+                if before_artifact_id and not pregrasp:
+                    return answer('UNKNOWN','owned_pregrasp_image_unavailable','provenance')
                 binding=retention_binding(history,grip,target,before_artifact_id,binding_operation_id,instance_id)
                 if binding:
                     receipt_context['object_id']=binding[1].get('object_id')
@@ -613,16 +619,21 @@ class Discovery:
                 if not binding and (instance_id or re.fullmatch('[0-9a-f]{32}',target) or len(named)>1):
                     return answer('UNKNOWN','unresolved_target_identity','provenance')
                 if ladder:
-                    if not binding or not receipt_context.get('object_id'):
+                    if not binding and (binding_operation_id or measured_attempt(history,grip['id']) or 'vlm' not in methods):
                         return answer('UNKNOWN','unresolved_target_identity','provenance')
-                    attempt_context=grip_context(history,binding,grip,measured,photo)
+                    attempt_context=grip_context(history,binding,grip,measured,photo,target)
                     if not attempt_context:
                         return answer('UNKNOWN','incomplete_contact_or_gripper_receipt','provenance')
                     receipt_context['grip_context']=attempt_context
-                    refs.extend([binding[0]['id'],binding[1]['source_operation_id'],
-                                 attempt_context['contact']['operation_id'],attempt_context['inspection']['operation_id']])
+                    refs.extend([attempt_context['contact']['operation_id'],attempt_context['inspection']['operation_id']])
                     refs.extend(v['operation_id'] for v in attempt_context['earlier_verifications'])
-                    artifacts.append(binding[1]['artifact_id'])
+                    if binding:
+                        refs.extend([binding[0]['id'],binding[1]['source_operation_id']])
+                        artifacts.append(binding[1]['artifact_id'])
+                        receipt_context['identity_observation_id']=binding[1]['artifact_id']
+                    if pregrasp:
+                        refs.append(pregrasp['id'])
+                        artifacts.append(before_artifact_id)
                     # A fresh artifact ID at the same LADDER step and camera does not add another view.
                     frame_id=photo['result']['artifact_id']
                     view=[photo['result'].get('frame_id'),frame_id]
@@ -642,7 +653,13 @@ class Discovery:
                     if previous and 'vlm' in methods:
                         refs.append(previous['id'])
                         receipt_context['prior_verification_id']=previous['id']
-                        methods=[name for name in methods if name!='vlm']
+                        cached=previous['result']
+                        for field in ('visual_assessment','view_operations'):
+                            if field in cached:receipt_context[field]=cached[field]
+                        refs.extend(cached.get('source_operation_ids',[]))
+                        artifacts.extend(cached.get('artifact_ids',[]))
+                        checks.extend(cached['checks'])
+                        return answer(cached['status'],cached['reason'],'reused')
                 if 'sensor' in methods:
                     fields=contract.get('feedback_fields',{})
                     feedback={}
@@ -656,8 +673,11 @@ class Discovery:
                     checks.append(dict(method='sensor',status=status,reason=reason,receipt=grip['result']))
                     if status!='UNKNOWN':return answer(status,reason,'sensor')
                 if 'geometry' in methods and 'perception.compare_instance' in self.catalog.capabilities:
-                    if binding:
-                        bind,instance=binding
+                    geometry_binding=binding
+                    if ladder and binding and pregrasp and binding[1]['artifact_id']!=before_artifact_id:
+                        geometry_binding=binding_for(prior,target,before_artifact_id,instance_id=binding[1]['object_id'])
+                    if geometry_binding:
+                        bind,instance=geometry_binding
                         source=next((o for o in history if o['id']==instance['source_operation_id']),None)
                         pose=next((o for o in reversed(history) if o['capability']==measured['capability']
                                   and o['state']=='succeeded' and o['finished_at']<=grip['started_at']),None)
@@ -693,6 +713,9 @@ class Discovery:
                     refs.extend([binding[0]['id'],anchor['id']])
                     artifacts.append(binding[1]['artifact_id'])
                     context['reference_region']=binding[1]
+                if pregrasp and pregrasp not in frames:
+                    frames.append(pregrasp)
+                    frames.sort(key=lambda f:f['started_at'])
                 if 'grip_context' in receipt_context:
                     lift_started=next(op['started_at'] for op in history if op['id']==attempt_context['inspection']['operation_id'])
                     closed_view=next((op for op in reversed(history) if op['capability']==photo['capability']
@@ -729,7 +752,8 @@ class Discovery:
                 receipt_context['view_operations']=[f['id'] for f in frames]
                 context['images_in_order']=[dict(artifact_id=f['result']['artifact_id'],
                     role=('post_lift_current' if f['id']==photo['id'] else 'closed_before_lift' if f is closed_view
-                          else 'contact_before_close' if f is before and binding and f['id']!=binding[1]['source_operation_id']
+                          else 'contact_before_close' if f is before and (not binding or f['id']!=binding[1]['source_operation_id'])
+                          else 'pre_grasp' if f is pregrasp
                           else 'earlier_inspection' if f['started_at']>grip['finished_at'] else 'identity_reference'))
                     for f in frames]
                 causes.extend(dict.fromkeys(refs))

@@ -56,7 +56,11 @@ def retention_binding(history, grip, target, before, binding_id, instance_id):
     if attempt and stable!=attempt['object_id']:return None
     if not stable:return binding_for(prior,target,before,binding_id,instance_id)
     label=current['result']['name'] if current and target==key else target
-    binding=binding_for(prior,label,before,instance_id=stable)
+    # Identity belongs to the measured attempt. A pre-grasp photograph may
+    # have been taken after localization, without another segmentation.
+    binding=binding_for(prior,label,(attempt or {}).get('before'),instance_id=stable)
+    if not binding:
+        binding=binding_for(prior,label,instance_id=stable)
     if not binding:return None
     if binding_id:
         supplied=next((o for o in history if o['id']==binding_id and o.get('state')=='succeeded'),None)
@@ -73,9 +77,9 @@ def retention_binding(history, grip, target, before, binding_id, instance_id):
     return binding
 
 
-def grip_context(history, binding, grip, measured, photo):
+def grip_context(history, binding, grip, measured, photo, target=None):
     """Only public measurements from this closure, joined to its pre-contact identity."""
-    bind,instance=binding
+    bind,instance=binding or (None,dict(name=target,object_id=None,instance_id=None))
     obj=instance['object_id']
     contact=next((op for op in reversed(history) if op['capability']==measured['capability']
                   and op['state']=='succeeded' and op.get('finished_at')
@@ -100,10 +104,11 @@ def grip_context(history, binding, grip, measured, photo):
         value=op.get('result') or {}
         if (grip['finished_at']<=op['started_at'] and op['finished_at']<=photo['started_at']
                 and value.get('effect')=='payload_held' and value.get('object_id')==obj
+                and (obj or value.get('target')==target)
                 and value.get('active_references',{}).get('grip_operation_id')==grip['id']):
             earlier.append(dict(operation_id=op['id'],**{k:value.get(k) for k in
                 ('status','method','reason','source_operation_id')}))
-    return dict(object_id=obj,instance_id=instance['instance_id'],source_center_m=bind['result'].get('center_m'),
+    return dict(object_id=obj,instance_id=instance['instance_id'],source_center_m=bind['result'].get('center_m') if bind else None,
                 source_region={k:instance.get(k) for k in ('name','pixel','bounds','artifact_id')},
                 contact=receipt(contact),closure=receipt(grip),inspection=receipt(motions[0]),
                 current_pose=receipt(measured),earlier_verifications=earlier)

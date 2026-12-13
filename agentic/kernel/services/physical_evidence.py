@@ -22,18 +22,21 @@ def binding_for(history, target, before=None, binding_id=None, instance_id=None,
         op=world.reference(key,history,before)
     if op:
         info=op['result']
-        if key and re.fullmatch('[0-9a-f]{32}',target) and target not in (info.get('object_id'),info.get('instance_id')):
+        stable=world.canonical(info.get('object_id')) if world else info.get('object_id')
+        if key and re.fullmatch('[0-9a-f]{32}',target) and (world.canonical(target) if world else target) not in (stable,info.get('instance_id')):
             return None
         if key and not re.fullmatch('[0-9a-f]{32}',target):
             aliases={o['result']['name'].casefold() for o in history if o['capability']=='perception.locate'
-                     and (o.get('result') or {}).get('status')=='PASS' and o['result'].get('object_id')==info.get('object_id')}
+                     and (o.get('result') or {}).get('status')=='PASS' and
+                     (world.canonical(o['result'].get('object_id')) if world else o['result'].get('object_id'))==stable}
             aliases.add(info['name'].casefold())
             if target.casefold() not in aliases:return None
         source=next((o for o in history if o['state']=='succeeded' and isinstance(o.get('result'),dict)
                      and o['result'].get('image_available') and o['result'].get('artifact_id')==info['observation_id']),None)
         if source:
             return op,dict(**{**info['region'],'name':info['name']},artifact_id=info['observation_id'],
-                           source_operation_id=source['id'],instance_id=info['instance_id'],object_id=info.get('object_id'))
+                           source_operation_id=source['id'],instance_id=info['instance_id'],object_id=info.get('object_id'),
+                           raw_object_id=info.get('object_id'),canonical_object_id=stable)
     if key:return None
     for op in reversed(history):
         if op['capability']!='evidence.bind_targets' or op['state']!='succeeded':
@@ -53,6 +56,49 @@ def retention_binding(history, grip, target, before, binding_id, instance_id, *,
     prior=[o for o in history if o.get('finished_at') and o['finished_at']<=grip['started_at']]
     key=instance_id or (target if re.fullmatch('[0-9a-f]{32}',target) else None)
     attempt=measured_attempt(history,grip['id'])
+    if world and world.episode and (attempt or grip['id'] in world.bindings):
+        if not attempt:return None
+        owner=grip['task_id']
+        try:
+            resource,info=world.grasp_source(owner,attempt)
+        except (OSError,KeyError,TypeError,ValueError):
+            return None
+        stable=world.canonical(resource.producer_object)
+        if key and world.resolve_id(key)!=stable:return None
+        if re.fullmatch('[0-9a-f]{32}',target):
+            if world.resolve_id(target)!=stable:return None
+        elif target.casefold()!=resource.name.casefold():
+            if not any(o['capability']=='perception.locate' and o['state']=='succeeded'
+                       and o['result'].get('status')=='PASS' and o['result'].get('name','').casefold()==target.casefold()
+                       and world.canonical(o['result'].get('object_id'))==stable for o in prior):return None
+        owned={o['id']:o for o in prior if o['state']=='succeeded' and o.get('task_id')==owner}
+        plan=owned.get(attempt['plan_operation'])
+        contact=owned.get(attempt['motion_operation'])
+        if not plan or not contact or plan['result'].get('status')!='PASS':return None
+        if binding_id and binding_id!=resource.producer_operation:
+            # A locate may have reused the exact stream measurement.
+            supplied=owned.get(binding_id)
+            if not supplied or supplied['capability']!='perception.locate' or any(
+                    supplied['result'].get(k)!=info[k] for k in
+                    ('status','object_id','instance_id','observation_id','point_cloud_ref','mask_ref')):
+                return None
+        if resource.source=='locate':
+            producer=owned.get(resource.producer_operation)
+            if (not producer or producer['capability']!='perception.locate'
+                    or producer['finished_at']>plan['started_at']
+                    or any(producer['result'].get(k)!=info[k] for k in
+                           ('status','object_id','instance_id','observation_id','point_cloud_ref','mask_ref'))):
+                return None
+        else:
+            # Stream measurements belong to the scene. Never fabricate a locate receipt.
+            producer=dict(id=resource.producer_operation,capability='perception.stream',result=info)
+        source=next((o for o in owned.values() if o['capability']=='robot.snapshot'
+                     and o['result'].get('image_available') and o['result'].get('artifact_id')==resource.artifact
+                     and o['finished_at']<=plan['started_at']),None)
+        if not source:return None
+        return producer,dict(info['region'],name=resource.name,artifact_id=resource.artifact,
+            source_operation_id=source['id'],instance_id=resource.instance,object_id=resource.producer_object,
+            raw_object_id=resource.producer_object,canonical_object_id=stable,resource_handle=resource.handle)
     current=support_reference(prior,key,None,world=world) if key else None
     stable=(current['result'].get('object_id') if current else None) or (attempt or {}).get('object_id')
     if key and not current:return None
@@ -84,7 +130,7 @@ def retention_binding(history, grip, target, before, binding_id, instance_id, *,
 def grip_context(history, binding, grip, measured, photo, target=None):
     """Only public measurements from this closure, joined to its pre-contact identity."""
     bind,instance=binding or (None,dict(name=target,object_id=None,instance_id=None))
-    obj=instance['object_id']
+    obj=instance.get('canonical_object_id',instance['object_id'])
     contact=next((op for op in reversed(history) if op['capability']==measured['capability']
                   and op['state']=='succeeded' and op.get('finished_at')
                   and op['finished_at']<=grip['started_at']),None)
@@ -106,6 +152,7 @@ def grip_context(history, binding, grip, measured, photo, target=None):
         if op['capability']!='evidence.verify' or op['state']!='succeeded' or not op.get('finished_at'):
             continue
         value=op.get('result') or {}
+        if value.get('service_error'):continue
         if (grip['finished_at']<=op['started_at'] and op['finished_at']<=photo['started_at']
                 and value.get('effect')=='payload_held' and value.get('object_id')==obj
                 and (obj or value.get('target')==target)
@@ -157,9 +204,6 @@ def support_reference(history, key, name, binding_id=None, *, world=None):
         stable=info.get('object_id') or info.get('instance_id')
         if world:
             stable=world.canonical(stable)
-            # Keep the immutable instance's owner distinct from its canonical
-            # identity. Only the latter is used for cross-backend comparisons.
-            op=dict(op,result=dict(info,object_id=stable,raw_object_id=info.get('object_id')))
         if key:
             if (world.canonical(key) if world else key) in (stable,info.get('instance_id')) and (not binding_id or op['id']==binding_id):return op
         elif binding_id and op['id']==binding_id:return op
@@ -253,7 +297,8 @@ def measured_attempt(history,grip_id):
             c=matches[0]
             return dict(candidate=c['candidate_id'],plan_operation=op['id'],close_operation=grip_id,
                         motion_operation=move['id'],observed_contact=pose,gripper_receipt=grip['result'],
-                        before=plan['observation_id'],object_id=plan['object_id'],point_cloud_ref=plan['point_cloud_ref'],
+                        before=plan['observation_id'],object_id=plan['object_id'],instance_id=plan.get('instance_id'),
+                        point_cloud_ref=plan['point_cloud_ref'],
                         proposals_ref=plan['proposals_ref'],features=c['features'],sample_index=c['sample_index'])
     return None
 

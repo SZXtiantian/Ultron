@@ -1,5 +1,7 @@
 """Episode-scoped public sensor state. One writer on the Kernel event loop."""
 import asyncio
+import hashlib
+from dataclasses import asdict, dataclass
 import math
 import json
 import time
@@ -14,6 +16,25 @@ from agentic.kernel.services.physical_evidence import PerceptionWorker, measured
 from agentic.sdk.contracts import TOKEN, obj
 from agentic.sdk.errors import AgenticError
 from agentic.sdk.schema import validate
+
+
+@dataclass(frozen=True)
+class Observation:
+    handle: str
+    episode: str
+    artifact: str
+    instance: str
+    producer_object: str
+    producer_operation: str
+    source: str
+    step: int
+    name: str
+    frame: str
+    mask: str
+    cloud: str
+    metadata_digest: str
+    owner_acb: str | None
+    session_id: str | None
 
 
 class WorldState:
@@ -50,6 +71,7 @@ class WorldState:
         self.categories=[]
         self.anchor=None
         self.object_aliases={}
+        self.resources,self.resource_index,self.bindings={},{},{}
         self.referenced=set()
         self.failed_plans={}
         self.plan_locks={}
@@ -60,6 +82,132 @@ class WorldState:
             if stored:
                 self.version=stored
                 self.error='tracking_continuity_lost'
+                self._restore(episode)
+
+    def _instance_data(self,artifact,instance):
+        """Dereference only native, immutable geometry under the Artifact Store."""
+        if any(not isinstance(v,str) or not v or v in ('.','..') or '/' in v or '\\' in v
+               for v in (artifact,instance)):
+            raise ValueError('invalid_resource_reference')
+        root=(self.root/'var/data/photos').resolve()
+        folder=root/artifact/('instance-'+instance)
+        meta=folder/'instance.json'
+        if meta.resolve()!=meta:raise ValueError('foreign_instance')
+        raw=meta.read_bytes()
+        info=json.loads(raw)
+        if (not isinstance(info,dict) or info.get('observation_id')!=artifact or info.get('instance_id')!=instance
+                or info.get('status')!='PASS' or info.get('frame_id')!='base' or not info.get('object_id')
+                or self.frames.get(info.get('step'),{}).get('artifact_id')!=artifact):
+            raise ValueError('source_instance_mismatch')
+        for field,name in [('mask_ref','mask.png'),('point_cloud_ref','points.npy')]:
+            path=folder/name
+            if info.get(field)!=path.relative_to(root).as_posix() or path.resolve()!=path or not path.is_file():
+                raise ValueError('invalid_geometry_reference')
+        return info,hashlib.sha256(raw).hexdigest()
+
+    def _publish(self,info,op,source,changes,session=None):
+        """Stage the exact producer identity, never an alias or merged mask."""
+        artifact,instance=info['observation_id'],info['instance_id']
+        data,digest=self._instance_data(artifact,instance)
+        if any(data[k]!=info.get(k) for k in ('object_id','step','frame_id','status','mask_ref','point_cloud_ref')):
+            raise ValueError('source_instance_mismatch')
+        owner=None if session else op.task_id
+        if not op.id or (not session and not self._owns_frame(owner,artifact)):
+            raise ValueError('foreign_observation')
+        handle='sws:'+hashlib.sha256(json.dumps([self.episode,artifact,instance],separators=(',',':')).encode()).hexdigest()
+        record=Observation(handle,self.episode,artifact,instance,data['object_id'],op.id,source,
+                           data['step'],data['name'],data['frame_id'],data['mask_ref'],data['point_cloud_ref'],
+                           digest,owner,session)
+        existing=self.resources.get(handle)
+        if existing:
+            # A locate can return an already published stream instance. Keep the first producer.
+            if existing.metadata_digest!=digest or (session and session!=existing.session_id):
+                raise ValueError('conflicting_publication')
+        else:
+            changes.append(('resource',handle,asdict(record)))
+        return handle
+
+    def _owns_frame(self,owner,artifact):
+        with self.store.connection() as db:
+            return bool(db.execute('SELECT 1 FROM native_artifacts WHERE acb=? AND id=?',
+                                   (owner,artifact)).fetchone())
+
+    def resource(self,handle,owner):
+        record=self.resources.get(handle)
+        if (not record or record.episode!=self.episode or record.owner_acb not in (None,owner)
+                or (record.session_id and record.session_id!=self.session_id)
+                or not self._owns_frame(owner,record.artifact)):
+            raise ValueError('unauthorized_resource')
+        info,digest=self._instance_data(record.artifact,record.instance)
+        if digest!=record.metadata_digest or info['object_id']!=record.producer_object:
+            raise ValueError('immutable_metadata_changed')
+        return record,info
+
+    def _bind(self,op,attempt,changes):
+        """Bind the exact plan input, then inherit it through the unique measured contact."""
+        if attempt:
+            plan=self.bindings.get(attempt['plan_operation'])
+            if not plan or plan['owner_acb']!=op.task_id:
+                raise ValueError('missing_plan_binding')
+            record,_=self.resource(plan['handle'],op.task_id)
+            if (attempt['before'],attempt['object_id'],attempt['point_cloud_ref'],attempt['instance_id'])!=(
+                    record.artifact,record.producer_object,record.cloud,record.instance):
+                raise ValueError('grasp_binding_mismatch')
+            binding=dict(plan,grip_operation=op.id,contact_operation=attempt['motion_operation'],
+                         candidate=attempt['candidate'])
+        else:
+            p=op.result
+            handle=self.resource_index.get((p['observation_id'],p['instance_id']))
+            record,_=self.resource(handle,op.task_id)
+            if p['object_id']!=record.producer_object or p['point_cloud_ref']!=record.cloud:
+                raise ValueError('plan_binding_mismatch')
+            binding=dict(handle=handle,owner_acb=op.task_id,plan_operation=op.id,
+                         producer_operation=record.producer_operation)
+        previous=self.bindings.get(op.id)
+        if previous and previous!=binding:raise ValueError('immutable_binding_conflict')
+        if not previous:changes.append(('binding',op.id,binding))
+
+    def grasp_source(self,owner,attempt):
+        binding=self.bindings.get(attempt['close_operation'])
+        if (not binding or binding['owner_acb']!=owner or binding['plan_operation']!=attempt['plan_operation']
+                or binding['candidate']!=attempt['candidate'] or binding['contact_operation']!=attempt['motion_operation']):
+            raise ValueError('missing_or_conflicting_binding')
+        record,info=self.resource(binding['handle'],owner)
+        if (record.artifact,record.producer_object,record.cloud,record.instance)!=(
+                attempt['before'],attempt['object_id'],attempt['point_cloud_ref'],attempt['instance_id']):
+            raise ValueError('grasp_binding_mismatch')
+        return record,info
+
+    def _restore(self,episode):
+        # Restore provenance and history only. Never resume live tracking from stale frames.
+        with self.store.connection() as db:
+            rows=db.execute("SELECT entity,state_after,related_operation_id FROM world_history "
+                "WHERE episode_id=? AND entity IN ('robot','stream','object','resource','binding') "
+                "ORDER BY state_version,rowid",(episode,))
+            for kind,body,op in rows:
+                value=json.loads(body)
+                if kind=='robot':
+                    self.frames[value['step']]=self.robot=value
+                    self.latest_device_step=value['step']
+                elif kind=='stream':
+                    self.session_id=value['session_id']
+                    self.latest_perception_step=value['step']
+                elif kind=='object':
+                    oid=value['object_id']
+                    self.objects[oid]=value
+                    if value.get('track_id') is not None:
+                        self.registry[episode,value['session_id'],value['track_id']]=oid
+                    assoc=value.get('association')
+                    if assoc:
+                        for key in self._members(assoc['alias_id'])+[assoc['alias_id']]:
+                            self.object_aliases[key]=self.canonical(assoc['canonical_id'])
+                elif kind=='resource':
+                    record=Observation(**value)
+                    if record.episode==episode and record.producer_operation==op:
+                        self.resources[record.handle]=record
+                        self.resource_index[record.artifact,record.instance]=record.handle
+                elif kind=='binding' and value['handle'] in self.resources:
+                    self.bindings[op]=value
 
     def internal(self,params):
         if params is not self.submitting:
@@ -83,6 +231,11 @@ class WorldState:
         with self.store.transaction() as db:
             db.executemany('INSERT INTO world_history VALUES(?,?,?,?,?,?,?,?,?,?)',rows)
         for kind,key,value in changes:
+            if kind=='resource':
+                record=Observation(**value)
+                self.resources[key]=record
+                self.resource_index[record.artifact,record.instance]=key
+            if kind=='binding':self.bindings[key]=value
             if kind=='robot':self.robot=value
             if kind=='object':self.objects[key]=value
             if kind=='relation':self.relations[key]=value
@@ -198,6 +351,7 @@ class WorldState:
         status=result['status']
         relation=dict(subject=oid,predicate='held_by',object='gripper',episode_id=self.episode,
             owner_acb=op.task_id,grip_operation_id=grip,observed_step=step,evidence_refs=refs,
+            source_handle=result.get('resource_handle'),
             status=status,last_processed_step=step)
         if status=='FAIL':
             return {**(old or {}),**relation,'monitor_status':'LOST','reason':result['reason']}
@@ -325,16 +479,27 @@ class WorldState:
         frame=self.frames[step]
         changes=[('stream',None,dict({k:v for k,v in result.items() if k!='tracks'},
                        queue_s=op.queue_wait_s,finished_at=op.finished_at,lag=self.latest_device_step-step))]
+        from collections import Counter
+        counts=Counter(t['track_id'] for t in result['tracks'])
         seen=set()
         for track in result['tracks']:
             key=(self.episode,self.session_id,track['track_id'])
             oid=self.registry.setdefault(key,uuid5(UUID(self.session_id),str(track['track_id'])).hex)
             old=self.objects.get(oid)
-            conflict=oid in seen or (old and old['category']!=track['category'])
+            conflict=counts[track['track_id']]!=1 or oid in seen or (old and old['category']!=track['category'])
             seen.add(oid)
             state=dict(track,object_id=oid,visible=True,artifact_id=frame['artifact_id'],
                        last_seen_step=step,updated_at=frame['timestamp'],session_id=self.session_id,
                        status='observed' if track.get('position_m') else 'missing_depth')
+            if not conflict and state['status']=='observed' and state.get('instance'):
+                try:
+                    info=state['instance']
+                    if (info['object_id']!=oid or info['step']!=step or info['observation_id']!=frame['artifact_id']):
+                        raise ValueError('foreign_track')
+                    state['resource_handle']=self._publish(info,op,'stream',changes,self.session_id)
+                except (KeyError,OSError,TypeError,ValueError) as exc:
+                    conflict=True
+                    state['resource_error']=str(exc)
             if conflict:
                 state.update(status='identity_uncertain',position_m=None,instance=None)
             changes.append(('object',oid,state))
@@ -490,7 +655,10 @@ class WorldState:
                     info.get('observation_id')!=artifact_id or info.get('object_id')!=state['object_id'] or self.canonical(info['object_id'])!=oid or
                     info.get('step')!=step or info.get('frame_id')!='base'):return None
             if state.get('track_id') is not None and state.get('session_id')!=self.session_id:return None
-            return dict(info,raw_object_id=info['object_id'],object_id=oid,measurement_operation_id=op,rgbd_ref=artifact_id+'/rgbd.npz')
+            handle=self.resource_index.get((artifact_id,info['instance_id']))
+            if not handle:continue
+            return dict(info,raw_object_id=info['object_id'],canonical_object_id=oid,resource_handle=handle,
+                        measurement_operation_id=self.resources[handle].producer_operation,rgbd_ref=artifact_id+'/rgbd.npz')
         return None
 
     def reference(self,key,history,frame=None):
@@ -553,9 +721,9 @@ class WorldState:
 
     async def planned(self,op,params,calculate):
         """Coalesce deterministic failures only for identical inputs in this physical scene."""
-        import hashlib
         frame=params['before']
         effective=dict(params)
+        target=None
         effective.setdefault('backend',self.kernel.config.vision.get('grasp_backend','geometry'))
         effective.setdefault('top_k',3)
         for field in ('instance_id','destination_id','next_instance_id'):
@@ -563,10 +731,15 @@ class WorldState:
             info=self.measurement(params[field])
             if not info or info['observation_id']!=frame or info['instance_id']!=params[field]:
                 return dict(status='UNKNOWN',reason='measurement_changed',field=field)
+            try:
+                record,_=self.resource(info['resource_handle'],op.task_id)
+                if field=='instance_id':target=record
+            except (OSError,ValueError):
+                return dict(status='UNKNOWN',reason='unavailable_measurement_resource',field=field)
             path=self.root/'var/data/photos'/info['mask_ref']
             if path.is_symlink() or path.resolve().parent.parent!=(self.root/'var/data/photos'/frame).resolve():
                 raise AgenticError('evidence','Invalid scene mask')
-            effective[field]=(info['object_id'],hashlib.sha256(path.read_bytes()).hexdigest())
+            effective[field]=(info['canonical_object_id'],hashlib.sha256(path.read_bytes()).hexdigest())
         cache_key=(self.episode,op.task_id,json.dumps(effective,sort_keys=True))
         async with self.plan_locks.setdefault(cache_key,asyncio.Lock()):
             self.refresh()
@@ -579,6 +752,10 @@ class WorldState:
             result=await calculate()
             self.refresh()
             if frame!=self.robot.get('artifact_id'):return dict(status='UNKNOWN',reason='scene_changed_during_planning')
+            if result.get('status')=='PASS' and (not target or
+                    (result.get('observation_id'),result.get('instance_id'),result.get('object_id'),result.get('point_cloud_ref'))
+                    !=(target.artifact,target.instance,target.producer_object,target.cloud)):
+                return dict(status='UNKNOWN',reason='plan_binding_mismatch')
             reason=result.get('reason')
             if result.get('status')=='UNKNOWN' and reason in (
                     'no_feasible_observed_transfer','no_executable_sample','no_ik_confirmed_grasp'):
@@ -604,7 +781,7 @@ class WorldState:
                 and o['last_seen_step']==self.latest_device_step]
 
     def on_operation(self,op):
-        if op.capability not in ('robot.move_tip','robot.set_gripper','evidence.verify','perception.locate'):return
+        if op.capability not in ('robot.move_tip','robot.set_gripper','evidence.verify','perception.locate','grasp.plan'):return
         if op.state not in ('running','succeeded','failed','timed_out','cancelled'):return
         self.refresh()
         step=self.latest_device_step
@@ -619,13 +796,23 @@ class WorldState:
                                                observed_step=step,evidence_refs=refs)))
         if op.state=='succeeded':
             if op.capability=='perception.locate' and value.get('status')=='PASS' and value.get('object_id'):
+                try:
+                    handle=self._publish(value,op,'locate',changes)
+                except (KeyError,OSError,TypeError,ValueError) as exc:
+                    changes[0][2]['resource_error']=str(exc)
+                    self.commit(step,changes,op.id)
+                    return
                 oid=value['object_id']
                 if value.get('observation_id')==self.frames[step]['artifact_id'] and oid not in self.registry.values():
                     changes.append(('object',oid,dict(object_id=oid,track_id=None,category=value['name'],
-                        position_m=value.get('center_m'),bbox=value['region']['bounds'],score=None,instance=value,
+                        resource_handle=handle,position_m=value.get('center_m'),bbox=value['region']['bounds'],score=None,instance=value,
                         mask_ref=value['mask_ref'],visible=True,artifact_id=value['observation_id'],
                         last_seen_step=step,updated_at=time.time(),status='unlinked_observation')))
                     self.reconcile_measurement(value['observation_id'],changes[-1][2])
+            if op.capability=='grasp.plan' and value.get('status')=='PASS':
+                try:self._bind(op,None,changes)
+                except (KeyError,OSError,TypeError,ValueError) as exc:
+                    changes[0][2]['resource_error']=str(exc)
             if op.capability=='robot.set_gripper':
                 if value.get('target_opening')==0 and value.get('command_completed'):
                     self.anchor=None
@@ -634,6 +821,9 @@ class WorldState:
                             relation(*key,'SUPERSEDED',[op.id])
                     attempt=measured_attempt(self.kernel.acbs.agent.history(op.task_id),op.id)
                     if attempt:
+                        try:self._bind(op,attempt,changes)
+                        except (KeyError,OSError,TypeError,ValueError) as exc:
+                            changes[0][2]['resource_error']=str(exc)
                         relation(attempt['object_id'],'interacting_with','gripper','CLOSED',[op.id])
                         relation(attempt['object_id'],'held_by','gripper','UNKNOWN',[op.id])
                 elif value.get('target_opening')==1 and value.get('target_reached'):
@@ -641,7 +831,7 @@ class WorldState:
                     for subject,predicate,other in self.relations:
                         if predicate in ('interacting_with','held_by') and other=='gripper':
                             relation(subject,predicate,other,'RELEASED',[op.id])
-            if op.capability=='evidence.verify' and value.get('effect') in ('payload_held','supported_by','inside'):
+            if op.capability=='evidence.verify' and not value.get('service_error') and value.get('effect') in ('payload_held','supported_by','inside'):
                 predicate={'payload_held':'held_by'}.get(value['effect'],value['effect'])
                 other='gripper' if predicate=='held_by' else value.get('destination_object_id')
                 if predicate=='held_by':

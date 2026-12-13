@@ -214,7 +214,7 @@ class Kernel:
                         self.acbs.store.event(db,task,'goal.recheck',{'operation_id':op.id,'device_instance':device})
                         db.execute('UPDATE parents SET revision=?,body=? WHERE id=?',(saved['revision'],json.dumps(saved),task))
                 if (op.capability=='evidence.verify' and op.state=='succeeded' and isinstance(value,dict)
-                        and value.get('effect') in (None,'supported_by','tip_at') and value.get('goal') and value.get('source_operation_id')):
+                        and not value.get('service_error') and value.get('effect') in (None,'supported_by','tip_at') and value.get('goal') and value.get('source_operation_id')):
                     row=self.acbs.store.read(op.task_id,db)
                     predicate=value['goal']
                     if value.get('status')=='PASS' or predicate in row['verified_progress']:

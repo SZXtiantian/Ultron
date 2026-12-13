@@ -32,6 +32,30 @@ def text_arg(value):
     return isinstance(value,str) and len(value)<=2048
 
 
+def _visual_result(reply,held):
+    """A broken verifier response is not a physical observation."""
+    import json
+    if not isinstance(reply,dict):raise ValueError('invalid_verifier_response')
+    if reply.get('finish_reason') in ('length','max_tokens','max_output_tokens'):
+        raise ValueError('truncated_verifier_response')
+    content=reply.get('content')
+    if not isinstance(content,str) or not content.strip():
+        raise ValueError('empty_verifier_response')
+    try:parsed=json.loads(content)
+    except ValueError as exc:raise ValueError('invalid_verifier_response') from exc
+    if (not isinstance(parsed,dict) or parsed.get('verdict') not in ('yes','no','unknown')
+            or not isinstance(parsed.get('observation'),str) or not parsed['observation'].strip()):
+        raise ValueError('invalid_verifier_response')
+    if held and (not isinstance(parsed.get('identified'),bool) or not isinstance(parsed.get('conflict'),bool)
+            or parsed.get('visibility') not in ('clear','partial','occluded','unknown')
+            or parsed.get('source_surface') not in ('exposed','occupied','occluded','unknown')
+            or parsed.get('table_target') not in ('original','elsewhere','absent','unknown')
+            or parsed.get('basis') not in ('lifted_with_gripper','table_disappearance','visible_target_separated',
+                                            'observed_drop','inconclusive')):
+        raise ValueError('invalid_verifier_response')
+    return parsed
+
+
 def observation_segment(history, attempt, grip_id, *, world=None):
     """Only the next non-release waypoint of the exact, previously checked loaded route."""
     from agentic.kernel.services.physical_evidence import measured_attempt, _matching_contacts
@@ -529,7 +553,7 @@ class Discovery:
                 import time
                 if not self.kernel.effects.confirm_retention(parent.task_id,photo['id'],photo['started_at'],time.time(),active_grip_id):
                     status,reason='UNKNOWN','grip_or_scene_changed'
-            if effect=='payload_held' and status!='PASS' and (not ladder or 'grip_context' in receipt_context):
+            if method!='service_error' and effect=='payload_held' and status!='PASS' and (not ladder or 'grip_context' in receipt_context):
                 visual=receipt_context.get('visual_assessment',{})
                 allow_view=(ladder and status=='UNKNOWN' and next_view and reason!='scene_changed_during_verification'
                             and visual.get('table_target') not in ('original','elsewhere')
@@ -548,7 +572,7 @@ class Discovery:
             missing=[c['reason'] for c in checks if c['status']=='UNKNOWN']
             actionable=next((hints[r] for r in [reason,*missing] if r in hints),'change_view_or_verification_method')
             attempt={}
-            if effect=='payload_held' and active_grip_id and (not ladder or 'grip_context' in receipt_context):
+            if method!='service_error' and effect=='payload_held' and active_grip_id and (not ladder or 'grip_context' in receipt_context):
                 from agentic.kernel.services.physical_evidence import measured_attempt
                 record=measured_attempt(history,active_grip_id)
                 if record:attempt['grasp_attempt']=dict(record,after=list(artifacts),verification_operation=parent.id)
@@ -607,8 +631,9 @@ class Discovery:
             source=support_reference(history,instance_id,target,binding_operation_id,world=world)
             destination=support_reference(history,destination_id,None,world=world)
             if source and destination:
-                receipt_context.update(object_id=source['result'].get('object_id'),
-                                       destination_object_id=destination['result'].get('object_id'))
+                canonical=world.canonical if world else lambda key:key
+                receipt_context.update(object_id=canonical(source['result'].get('object_id')),
+                                       destination_object_id=canonical(destination['result'].get('object_id')))
                 previous=next((o for o in reversed(history) if o['capability']=='evidence.verify'
                     and o['state']=='succeeded' and o['result'].get('effect')==effect
                     and o['result'].get('source_operation_id')==photo['id']
@@ -701,7 +726,10 @@ class Discovery:
                     if not before_artifact_id:
                         before_artifact_id=binding[1]['artifact_id']
                         pregrasp=next((o for o in prior if o['id']==binding[1]['source_operation_id']),None)
-                    receipt_context['object_id']=binding[1].get('object_id')
+                    receipt_context['object_id']=binding[1].get('canonical_object_id',binding[1].get('object_id'))
+                    if binding[1].get('resource_handle'):
+                        receipt_context.update(resource_handle=binding[1]['resource_handle'],
+                                               producer_object_id=binding[1]['object_id'])
                     receipt_context['active_references']['binding_operation_id']=binding[0]['id']
                 named={o['result'].get('object_id') for o in prior if o['capability']=='perception.locate'
                        and (o.get('result') or {}).get('status')=='PASS' and o['result'].get('instance_id') and o['result'].get('name','').casefold()==target.casefold()}
@@ -769,7 +797,8 @@ class Discovery:
                     if status!='UNKNOWN':return answer(status,reason,'sensor')
                 if 'geometry' in methods and 'perception.compare_instance' in self.catalog.capabilities:
                     geometry_binding=binding
-                    if ladder and binding and pregrasp and binding[1]['artifact_id']!=before_artifact_id:
+                    if (ladder and binding and not binding[1].get('resource_handle')
+                            and pregrasp and binding[1]['artifact_id']!=before_artifact_id):
                         geometry_binding=binding_for(prior,target,before_artifact_id,instance_id=binding[1]['object_id'],world=world)
                     if geometry_binding:
                         bind,instance=geometry_binding
@@ -787,8 +816,7 @@ class Discovery:
                             if ladder:
                                 # instance_mask validates the original on-disk producer ID.
                                 # The grip and its plan stay bound to the canonical subject.
-                                raw=bind['result'].get('raw_object_id') or instance['object_id']
-                                params['target'].update(instance_id=instance['instance_id'],object_id=raw,
+                                params['target'].update(instance_id=instance['instance_id'],object_id=instance['object_id'],
                                                         position_resolution_m=contract.get('position_resolution_m'))
                                 next_segment=observation_segment(history,attempt_context,grip['id'],world=world)
                                 if next_segment:
@@ -877,7 +905,8 @@ class Discovery:
                 context['last_command']={'id':terminal_op,'state':last['state'],'acknowledged':last['state']=='succeeded'}
                 context['prior_effects']=[dict(target=o['result'].get('target'),effect=o['result']['effect'],
                     status=o['result']['status'],operation_id=o['id']) for o in history
-                    if o['capability']=='evidence.verify' and o['state']=='succeeded' and o['result'].get('effect')]
+                    if o['capability']=='evidence.verify' and o['state']=='succeeded' and o['result'].get('effect')
+                    and not o['result'].get('service_error')]
             context['terminal_evidence']={'frame_steps_left_to_right':photo['result']['observed_steps'],
                 'instruction':'The rightmost panel is terminal. Earlier panels provide motion and identity context only. If the terminal relation is not observable, return unknown.'}
         prompt=[{'role':'system','content':'Evaluate the entire supplied goal only from the attached sensor evidence. Return JSON with verdict yes, no or unknown and a concise observation. Every requested condition must be visible for yes.'},
@@ -912,10 +941,21 @@ class Discovery:
             if receipt_context.get('prior_verification_id'):
                 return answer('UNKNOWN','unchanged_view_no_new_evidence','combined')
             return answer('UNKNOWN','insufficient_requested_evidence','combined')
+        # Key by physical evidence, not a policy revision, requested methods or model call id.
+        subject=receipt_context.get('object_id') or target
+        evidence_key=[effect,subject,receipt_context.get('destination_object_id') or destination_id,
+                      active_grip_id,receipt_context.get('inspection_view') or photo['result']['artifact_id'],
+                      receipt_context.get('resource_handle'),None if subject else predicate or row['current_goal']]
+        previous=next((o for o in reversed(history) if o['capability']=='evidence.verify'
+                       and (o.get('result') or {}).get('service_failure_key')==evidence_key),None)
+        if previous:
+            refs.append(previous['id'])
+            receipt_context.update(service_error=True,failed_verifier_operation=previous['id'])
+            return answer('UNKNOWN','no_new_evidence_after_verifier_error','service_error')
         owner={**parent.owner,'call_id':parent.id,'causal_operation_ids':causes}
         try:
             reply=await agent.infer(row,prompt,owner)
-            parsed=json.loads(reply['content'])
+            parsed=_visual_result(reply,ladder and effect=='payload_held')
             status={'yes':'PASS','no':'FAIL','unknown':'UNKNOWN'}.get(parsed.get('verdict'),'UNKNOWN')
             reason=parsed.get('observation') or 'inconclusive_visual_evidence'
             if effect=='payload_held':
@@ -937,7 +977,10 @@ class Discovery:
                           and parsed.get('identified') is True):
                         status='PASS'
         except (AgenticError,ValueError,TypeError,AttributeError) as exc:
-            status,reason='UNKNOWN',getattr(exc,'code','invalid_verifier_response')
+            reason=exc.code if isinstance(exc,AgenticError) else str(exc) if isinstance(exc,ValueError) else 'invalid_verifier_response'
+            receipt_context.update(service_error=True,service_failure_key=evidence_key)
+            refs.extend(o['id'] for o in agent.history(parent.task_id) if o['owner']==owner)
+            return answer('UNKNOWN',reason,'service_error')
         refs.extend(o['id'] for o in agent.history(parent.task_id) if o['owner']==owner)
         checks.append(dict(method='vlm',status=status,reason=reason))
         return answer(status,reason,'vlm')

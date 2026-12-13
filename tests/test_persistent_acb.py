@@ -156,6 +156,8 @@ class ParentAcceptance(unittest.IsolatedAsyncioTestCase):
                 # Mock arm coordinates belong only to Table. Run the policy through the SDK DAG.
                 calls=[]
                 for c in PLATE:
+                    if c=='green' and any(m['role']=='assistant' for m in req['messages']):
+                        calls.append("    await sdk.robot.arm_pose()")
                     src=owner.kernel.robot.origin[c]
                     calls.extend([f"    p = await sdk.robot.plan_arm_move(position_m={src}, pitch_deg=76.0)",
                                   "    await sdk.robot.execute_arm_plan(plan_id=p['id'])",

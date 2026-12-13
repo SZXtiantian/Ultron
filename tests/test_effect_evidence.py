@@ -144,6 +144,57 @@ class EvidenceTests(unittest.IsolatedAsyncioTestCase):
             finally:
                 await kernel.stop()
 
+    def test_visual_absence_and_occlusion_do_not_establish_loss(self):
+        from agentic.kernel.services.physical_evidence import retention_verdict
+        separation=dict(verdict="no",identified=True,visibility="clear",conflict=False,
+                        observation="Target on support, visible apart from raised jaws",basis="visible_target_separated")
+        self.assertEqual(retention_verdict(separation),"FAIL")
+        for update in (dict(visibility="occluded"),dict(identified=False),dict(conflict=True),
+                       dict(basis="inconclusive"),dict(verdict="yes")):
+            self.assertEqual(retention_verdict({**separation,**update}),"UNKNOWN")
+        self.assertEqual(retention_verdict(dict(verdict="no",observation="mask missing")),"UNKNOWN")
+        self.assertEqual(retention_verdict(dict(verdict="yes",opening=.2)),"UNKNOWN")
+        self.assertEqual(retention_verdict({**separation,"basis":"lifted_with_gripper","verdict":"yes",
+            "visibility":"partial","observation":"Identifiable ends moved up with jaws and cleared support"}),"PASS")
+
+    def test_previous_assessments_belong_to_object_and_closure(self):
+        from agentic.kernel.services.physical_evidence import grip_context
+        def op(name,number,**result):
+            return dict(id=str(number),capability=name,started_at=number,finished_at=number+.1,
+                        state='succeeded',result=result)
+        contact=op('robot.move_tip',1,target_reached=True,position_m=[0,0,.01])
+        close=op('robot.set_gripper',2,command_completed=True,opening=.2,stable=True)
+        lift=op('robot.move_tip',3,target_reached=True,position_m=[0,0,.06])
+        prior=[op('evidence.verify',i,effect='payload_held',status='PASS',object_id=obj,
+                  active_references=dict(grip_operation_id=g))
+               for i,(obj,g) in enumerate([('a','other'),('b','2'),('a','2')],4)]
+        history=[contact,close,lift,*prior]
+        binding=(op('perception.locate',0),dict(object_id='a',instance_id='aa'))
+        context=grip_context(history,binding,close,lift,op('robot.snapshot',8))
+        self.assertEqual([e['operation_id'] for e in context['earlier_verifications']],['6'])
+        self.assertEqual(context['contact']['position_m'],[0,0,.01])
+        self.assertEqual(context['inspection']['position_m'],[0,0,.06])
+
+    def test_unknown_retains_verified_history_but_does_not_authorize_open(self):
+        from tempfile import TemporaryDirectory
+        from pathlib import Path
+        from types import SimpleNamespace
+        from agentic.kernel.effects import EffectState
+        from agentic.execution.acb.store import ControlStore
+        from agentic.sdk.errors import AgenticError
+        with TemporaryDirectory() as root:
+            effects=EffectState(ControlStore(Path(root)/'db'),lambda d:d)
+            with effects.store.transaction() as db:
+                effects.save(db,'ladder',dict(verified=True,owner='a',grip_operation='g',opening=.2))
+            effects.invalidate_retention('a','g',uncertain=True)
+            with effects.store.connection() as db:
+                self.assertTrue(effects.state(db,'ladder')['verified'])
+            cap=SimpleNamespace(metadata={'physical_contract':dict(device='ladder',role='aperture')})
+            op=SimpleNamespace(task_id='a',id='open')
+            with self.assertRaises(AgenticError):effects.before(op,cap,{'opening':1.})
+            effects.invalidate_retention('a','g')
+            effects.before(op,cap,{'opening':1.})
+
     def graph(self):
         source="""async def main(sdk, apps):
     await sdk.robot.move(0.01)

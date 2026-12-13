@@ -538,51 +538,42 @@ class Discovery:
             source=support_reference(history,instance_id,target,binding_operation_id)
             destination=support_reference(history,destination_id,None)
             if source and not instance_id:instance_id=source['result']['instance_id']
-            if not instance_id or not destination_id:
-                return answer('UNKNOWN','missing_current_instance_pair','geometry')
-            owner={**parent.owner,'call_id':parent.id,'causal_operation_ids':causes}
-            actual=await agent.call(row,owner,'geometry.spatial_relation',
-                                    dict(before=artifacts[0],instance_id=instance_id,destination_id=destination_id))
-            refs.extend(o['id'] for o in agent.history(parent.task_id) if o['owner']==owner)
-            checks.append(dict(method='geometry',**actual) if 'method' not in actual else actual)
-            if not actual.get('source_name') and not (source and destination):
-                return answer('UNKNOWN',actual.get('reason','missing_geometry'),'geometry')
-            target=actual.get('source_name') or source['result']['name']
-            destination_name=actual.get('destination_name') or destination['result']['name']
-            predicate=target+' supported by '+destination_name
-            if actual['status']=='FAIL':
-                return answer('FAIL',actual['reason'],'geometry')
-            release=next((o for o in reversed(history) if o['capability']=='robot.set_gripper'
-                          and o.get('started_at') and o['started_at']<=photo['started_at']),None)
-            receipt=(release or {}).get('result') or {}
-            if (actual['status']=='PASS' and receipt.get('target_reached') and receipt.get('target_opening')==1
-                    and (actual.get('measured_tip_clearance_m') or 0)>actual.get('gripper_clearance_bound_m',float('inf'))):
-                refs.append(release['id'])
-                return answer('PASS','observed_support_with_measured_open_and_clear_gripper','geometry')
+            # Support is a current scene relation, independent of how the object arrived.
+            actual=dict(status='UNKNOWN',reason='missing_current_instance_pair')
+            if instance_id and destination_id and (methods is None or 'geometry' in methods):
+                owner={**parent.owner,'call_id':parent.id,'causal_operation_ids':list(causes)}
+                try:
+                    actual=await agent.call(row,owner,'geometry.spatial_relation',
+                                            dict(before=artifacts[0],instance_id=instance_id,destination_id=destination_id))
+                except AgenticError as exc:
+                    actual=dict(status='UNKNOWN',reason=exc.code)
+                refs.extend(o['id'] for o in agent.history(parent.task_id) if o['owner']==owner)
+                checks.append({'method':'geometry',**actual})
+            target=actual.get('source_name') or (source['result']['name'] if source else target)
+            support=actual.get('destination_name') or (destination['result']['name'] if destination else None)
+            if not support and destination_id and not re.fullmatch('[0-9a-f]{32}',destination_id):
+                support=destination_id
+            if target and support:predicate=f'{target} supported by {support}'
+            if actual.get('status') in ('PASS','FAIL'):
+                return answer(actual['status'],actual['reason'],'geometry')
             if methods is not None and 'vlm' not in methods:
-                return answer('UNKNOWN',actual.get('reason') if not actual.get('source_name') else 'identity_or_release_requires_independent_observation','geometry')
-            if release:
-                refs.append(release['id'])
-                causes.append(release['id'])
-            if release and (not receipt.get('command_completed') or receipt.get('target_opening')!=1):
-                return answer('UNKNOWN','release_not_confirmed','sensor')
-            if actual.get('reason')=='ambiguous_object_track':
-                return answer('UNKNOWN','ambiguous_object_track','geometry')
+                return answer('UNKNOWN',actual['reason'],'geometry')
             anchors=[]
-            for record in (source,destination):
+            for role,record in (('target',source),('support',destination)):
                 if not record:continue
                 info=record['result']
                 anchor=next((o for o in history if o['capability']=='robot.snapshot' and o['state']=='succeeded'
-                             and o['result'].get('artifact_id')==info['observation_id']),None)
+                             and o['result'].get('image_available') and o['result'].get('artifact_id')==info['observation_id']),None)
                 if anchor:
                     if anchor not in frames:frames.insert(-1,anchor)
                     refs.extend([record['id'],anchor['id']])
                     artifacts.append(info['observation_id'])
-                    causes.extend([record['id'],anchor['id']])
-                    anchors.append(dict(frame=info['observation_id'],region=info['region']))
-            context={'geometry':actual,'anchors':anchors,'image_order':[f['result']['artifact_id'] for f in frames],
-                     'release_receipt':{k:receipt.get(k) for k in ('target_reached','target_opening','opening')},
-                     'question':'Use identified regions in the reference frames. In the final frame, is the same target resting on the same destination with the gripper released? If identities, contact or release are ambiguous, return unknown.'}
+                    anchors.append(dict(role=role,frame=info['observation_id'],name=info['name'],region=info.get('region')))
+            causes=list(dict.fromkeys([parent.id,*refs]))
+            context={'target':target,'support':support,'anchors':anchors,
+                     'image_order':[f['result']['artifact_id'] for f in frames]}
+            if not predicate:
+                predicate='Judge only the requested support relation in this task. '+row['current_goal']
         if effect=='payload_held':
             target=target or instance_id
             if not target:raise AgenticError('arguments','Payload verification requires a target name or owned instance ID')
@@ -760,6 +751,14 @@ class Discovery:
         prompt=[{'role':'system','content':'Evaluate the entire supplied goal only from the attached sensor evidence. Return JSON with verdict yes, no or unknown and a concise observation. Every requested condition must be visible for yes.'},
                 message({'goal':predicate or row['current_goal'],'constraints':row['goal_constraints'],**context},
                         [frame['result']['artifact_id'] for frame in frames])]
+        if effect=='supported_by':
+            prompt[0]['content']=(
+                'Judge only whether the target is physically resting on the specified support in the LAST image. '
+                'Use earlier views for identity. How it arrived and whether a release was commanded are irrelevant. '
+                'Use visible contact, resting pose and depth cues. Image overlap alone is insufficient. '
+                'Answer yes for clear support, no for clear separation or another support, and unknown if occlusion, '
+                'identity ambiguity or unclear contact prevents judgment. Return only JSON with verdict '
+                '(yes/no/unknown) and observation (one short sentence of visible evidence).')
         if effect=='payload_held':
             prompt[0]['content']=(
                 'Use the public sensor images and measured receipts for this specific grasp. Treat earlier assessments '

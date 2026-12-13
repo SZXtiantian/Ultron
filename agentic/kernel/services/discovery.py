@@ -32,11 +32,13 @@ def text_arg(value):
     return isinstance(value,str) and len(value)<=2048
 
 
-def observation_segment(history, attempt, grip_id):
+def observation_segment(history, attempt, grip_id, *, world=None):
     """Only the next non-release waypoint of the exact, previously checked loaded route."""
     from agentic.kernel.services.physical_evidence import measured_attempt, _matching_contacts
     record=measured_attempt(history,grip_id)
-    if not record or record['object_id']!=attempt['object_id']:return
+    if not record:return
+    subject=world.canonical(record['object_id']) if world else record['object_id']
+    if not subject or subject!=attempt['object_id']:return
     if attempt['inspection']['operation_id']!=attempt['current_pose']['operation_id']:return
     if any(v['status']=='FAIL' for v in attempt['earlier_verifications']):return
     plan=next(o['result'] for o in history if o['id']==record['plan_operation'])
@@ -783,9 +785,12 @@ class Discovery:
                                         target={k:instance[k] for k in ('pixel','bounds','name')},
                                         positions=[pose['result']['position_m'],measured['result']['position_m']])
                             if ladder:
-                                params['target'].update(instance_id=instance['instance_id'],object_id=instance['object_id'],
+                                # instance_mask validates the original on-disk producer ID.
+                                # The grip and its plan stay bound to the canonical subject.
+                                raw=bind['result'].get('raw_object_id') or instance['object_id']
+                                params['target'].update(instance_id=instance['instance_id'],object_id=raw,
                                                         position_resolution_m=contract.get('position_resolution_m'))
-                                next_segment=observation_segment(history,attempt_context,grip['id'])
+                                next_segment=observation_segment(history,attempt_context,grip['id'],world=world)
                                 if next_segment:
                                     params['target']['observation_segment']=dict(
                                         pose=attempt_context['current_pose'],waypoint=next_segment)

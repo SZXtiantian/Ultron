@@ -157,7 +157,9 @@ def support_reference(history, key, name, binding_id=None, *, world=None):
         stable=info.get('object_id') or info.get('instance_id')
         if world:
             stable=world.canonical(stable)
-            op=dict(op,result=dict(info,object_id=stable))
+            # Keep the immutable instance's owner distinct from its canonical
+            # identity. Only the latter is used for cross-backend comparisons.
+            op=dict(op,result=dict(info,object_id=stable,raw_object_id=info.get('object_id')))
         if key:
             if (world.canonical(key) if world else key) in (stable,info.get('instance_id')) and (not binding_id or op['id']==binding_id):return op
         elif binding_id and op['id']==binding_id:return op

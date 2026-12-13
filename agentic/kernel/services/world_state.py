@@ -215,7 +215,7 @@ class WorldState:
         empty_checked=None
         if any(c.get('measurements',{}).get('empty_segment_clear') is True for c in result.get('checks',[])):
             from agentic.kernel.services.discovery import observation_segment
-            empty_checked=observation_segment(self.kernel.acbs.agent.history(op.task_id),result['grip_context'],grip)
+            empty_checked=observation_segment(self.kernel.acbs.agent.history(op.task_id),result['grip_context'],grip,world=self)
         return dict(relation,initial_verification_id=op.id,anchor_step=step,anchor_artifact_id=frame['artifact_id'],
             anchor_point_cloud_ref=instance.get('point_cloud_ref'),last_positive_step=step,
             monitor_status='CONSISTENT',reason='initial_verification',candidate=attempt.get('candidate'),

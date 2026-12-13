@@ -53,9 +53,106 @@ def appearance(image):
     return (lab[:,:,0]*16+lab[:,:,1])*16+lab[:,:,2]
 
 
+def instance_mask(frame, target):
+    """Use the immutable mask bound to this observation. Ignore caller-supplied file paths."""
+    key=target['instance_id']
+    if not isinstance(key,str) or len(key)!=32 or any(c not in '0123456789abcdef' for c in key):
+        raise ValueError('invalid_instance_id')
+    folder=frame/('instance-'+key)
+    if any(p.is_symlink() for p in (folder,folder/'instance.json',folder/'mask.png')):
+        raise ValueError('invalid_instance_path')
+    info=json.loads((folder/'instance.json').read_text())
+    stamp=json.loads((frame/'metadata.json').read_text())
+    if (info.get('observation_id')!=frame.name or info.get('instance_id')!=key or
+            info.get('object_id')!=target.get('object_id') or info.get('frame_id')!='base' or
+            info.get('step')!=stamp.get('step') or info['region']['pixel']!=target['pixel']):
+        raise ValueError('source_instance_mismatch')
+    mask=cv2.imread(str(folder/'mask.png'),cv2.IMREAD_GRAYSCALE)
+    if mask is None:raise ValueError('source_mask_missing')
+    return mask>0,info
+
+
+def table_evidence(frame, info, xyz, after, region, baseline, colored, tip, resolution):
+    """Check the former support footprint and search the visible table, in base metres."""
+    support=float(info['support_z_m'])
+    height=float(info['extent_m'][2])
+    if not np.isfinite([support,height]).all() or height<=0:
+        return {'table_status':'unknown'}
+    # Separate the measured support from the object's thickness. The projected footprint
+    # is different from the visible upper surface, especially for oblique cameras.
+    tol=resolution  # Existing device resolution, for reporting depth counts only.
+    sample=xyz[region & np.isfinite(xyz).all(axis=2) & (xyz[:,:,2]>support+tol)].copy()
+    if len(sample)<24:return {'table_status':'unknown'}
+    sample[:,2]=support
+    with np.load(frame/'rgbd.npz',allow_pickle=False) as d:
+        tf,k=d['base_from_camera'],d['intrinsics']
+        dh,dw=d['depth_m'].shape
+    h,w=region.shape
+    rays=((sample-tf[:3,3])@tf[:3,:3])@k.T
+    if not np.isfinite(rays).all() or np.any(rays[:,2]<=0):return {'table_status':'unknown'}
+    u,v=np.rint(rays[:,:2]/rays[:,2:]*[w/dw,h/dh]).astype(int).T
+    if np.any((u<0)|(v<0)|(u>=w)|(v>=h)):return {'table_status':'unknown'}
+    footprint=np.zeros_like(region)
+    footprint[v,u]=True
+    near=np.linalg.norm(sample[:,:2]-tip[:2],axis=1)<=min(info['extent_m'][:2])/2
+    at_contact=np.zeros_like(region)
+    at_contact[v[near],u[near]]=True
+    plane=np.abs(after[:,:,2]-support)<=tol
+    exposed=int((plane & footprint).sum())
+    contact_exposed=int((plane & at_contact).sum())
+    fcount=int(footprint.sum())
+    ccount=int(at_contact.sum())
+    # Visibility is descriptive. In particular occluded pixels are not vacant.
+    valid=np.isfinite(after).all(axis=2)
+    on_table=colored & (after[:,:,2]>support+tol) & (after[:,:,2]<=support+height+tol)
+    old=baseline & ~region & (xyz[:,:,2]>support+tol) & (xyz[:,:,2]<=support+height+tol)
+    new=on_table & ~old
+    count,_,stats,_=cv2.connectedComponentsWithStats(new.astype(np.uint8))
+    largest=max(stats[1:],key=lambda row:row[4]) if count>1 else None
+    return dict(support_z_m=support,support_tolerance_m=tol,footprint_pixels=fcount,
+                exposed_support_pixels=exposed,contact_pixels=ccount,exposed_contact_pixels=contact_exposed,
+                invalid_depth_pixels=int((footprint & ~valid).sum()),
+                elevated_or_occluding_pixels=int((footprint & (after[:,:,2]>support+tol)).sum()),
+                new_table_appearance_pixels=int(new.sum()),existing_table_appearance_pixels=int(old.sum()),
+                largest_new_table_patch_xywh_pixels=largest.tolist() if largest is not None else None,
+                source_mask_exposed_pixels=int((region & plane).sum()),source_mask_pixels=int(region.sum()))
+
+
+def empty_segment_clear(frame, xyz, pose, waypoint, urdf):
+    """Recheck the one already planned observation segment with the source left on the table."""
+    from instance_geometry import Scene
+    from ladder_kinematics import WidowXModel
+    from observed_collision import ObservedCollision
+    from scipy.spatial.transform import Rotation
+    state=json.loads((frame/'metadata.json').read_text())['proprioception']
+    model=WidowXModel(urdf,state)
+    # Unlike the loaded plan, exclude no target points from the original scene.
+    collision=ObservedCollision(urdf,model,Scene(xyz),np.empty((0,3)))
+    p=np.asarray(pose['position_m'])
+    d=np.asarray(waypoint['position_m'])-p
+    start=Rotation.from_quat(pose['orientation_xyzw'])
+    angle=(Rotation.from_quat(waypoint['orientation_xyzw'])*start.inv()).as_rotvec()
+    # Same sampling and joint continuity as transfer_routes.refine_paths.
+    steps=max(1,int(np.ceil(max(np.linalg.norm(d)/.025,np.linalg.norm(angle)/.16))))
+    prev=None
+    for a in np.linspace(0,1,steps+1):
+        ik=model.solve_rotation(p+a*d,(Rotation.from_rotvec(a*angle)*start).as_matrix())
+        if ik['status']!='FEASIBLE':return False
+        q=np.asarray(ik['joints_rad'])
+        if prev is not None and np.max(np.abs(q-prev))>1.25:return False
+        if not collision.arm_clear(q,0.):return False
+        prev=q
+    return True
+
+
 def assess(store, params, segmenter=segment):
     before,xyz = load_frame(store/params['before'])
-    region = segmenter(before,params['target'])
+    info=None
+    if params['target'].get('instance_id') and params.get('after'):
+        region,info=instance_mask(store/params['before'],params['target'])
+        if region.shape!=before.shape[:2]:return unknown('source_mask_resolution_mismatch')
+    else:
+        region=segmenter(before,params['target'])
     x,y = params['target']['pixel']
     if xyz is None:
         return unknown('source_depth_unavailable')
@@ -111,13 +208,24 @@ def assess(store, params, segmenter=segment):
     stayed=count(xyz2,colored,center)/n
     measurements=dict(source_pixels=n,source_retained=stayed,at_lifted_pose=moved,
                       preexisting_at_lifted_pose=occupied,radius_m=radius,lift_m=float(delta[2]))
+    if info and params['target'].get('position_resolution_m'):
+        measurements.update(table_evidence(store/params['after'],info,xyz,xyz2,region,baseline,colored,a,
+                                           params['target']['position_resolution_m']))
     if occupied>.12:
         return unknown('lifted_volume_preoccupied',**measurements)
     source_at_grip=np.linalg.norm(contact-a)<=radius
+    measurements['source_at_grip']=bool(source_at_grip)
     if source_at_grip and .35<=moved<=2.8 and stayed<.16:
         return dict(status='PASS',reason='source_vacated_and_instance_moved_with_tip',measurements=measurements)
     if .65<=stayed<=1.65 and moved<.12:
         return dict(status='FAIL',reason='target_remains_at_source_after_inspection',measurements=measurements)
+    view=params['target'].get('observation_segment')
+    if view and params.get('_urdf'):
+        try:
+            measurements['empty_segment_clear']=empty_segment_clear(
+                store/params['before'],xyz,view['pose'],view['waypoint'],params['_urdf'])
+        except (ImportError,ValueError,KeyError,OSError,TypeError):
+            measurements['empty_segment_clear']=False
     return unknown('partial_or_conflicting_instance_track',**measurements)
 
 

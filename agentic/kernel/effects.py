@@ -40,7 +40,7 @@ class EffectState:
                     raise AgenticError('precondition_unknown','Keep holding until retention or actual loss is confirmed',
                                        {'command_may_have_been_sent':False,'grip_operation':state['grip_operation']})
                 if params['opening'] < state.get('opening',1):
-                    for field in ('release_attempt','evidence','verified_at','observed_at'):
+                    for field in ('release_attempt','evidence','verified_at','observed_at','observation_waypoint'):
                         state.pop(field,None)
                     state['retention_pending']=effect['device']=='ladder'
                     state.update(owner=op.task_id,verified=False,transport_needs_check=False,grip_operation=op.id,
@@ -57,6 +57,13 @@ class EffectState:
                     raise AgenticError('precondition_unknown','Acquire fresh payload evidence before another lateral transfer',
                                        {'command_may_have_been_sent':False,'grip_operation':state['grip_operation']})
             elif state.get('owner') and not state.get('verified'):
+                waypoint=state.get('observation_waypoint')
+                if (waypoint and state.get('retention_pending') and not state.get('pose_unreached')
+                        and not state.get('release_attempt') and all(params.get(k)==waypoint[k]
+                        for k in ('position_m','orientation_xyzw','speed_scale'))):
+                    state.pop('observation_waypoint')
+                    self.save(db,device,state)
+                    return
                 pos=params['position_m']
                 origin=state.get('probe_origin')
                 axis=effect['inspection_axis']
@@ -138,13 +145,14 @@ class EffectState:
                 other=[json.loads(r[0]) for r in db.execute('SELECT body FROM native_operations WHERE acb=?',(key,))]
                 if any(o['kind']=='command' and o['started_at'] and o['started_at']>=observation_time for o in other):continue
                 if state.get('observed_at',0)>observation_time:continue
+                state.pop('observation_waypoint',None)
                 state.update(verified=True,evidence=observation,verified_at=current_time,transport_needs_check=False,
                              observed_at=observation_time,retention_pending=False)
                 self.save(db,dev,state)
                 return True
         return False
 
-    def invalidate_retention(self,key,grip_id,*,uncertain=False,observed_at=None):
+    def invalidate_retention(self,key,grip_id,*,uncertain=False,observed_at=None,observation_waypoint=None):
         if not grip_id:return
         with self.store.transaction() as db:
             for device,body in db.execute('SELECT device,body FROM device_effects').fetchall():
@@ -153,9 +161,15 @@ class EffectState:
                     if observed_at is not None:
                         if state.get('observed_at',0)>observed_at:continue
                         state['observed_at']=observed_at
+                    state.pop('observation_waypoint',None)
+                    if observation_waypoint and uncertain and not state.get('pose_unreached') and state.get('probe_issued'):
+                        if db.execute("SELECT 1 FROM native_operations WHERE acb=? AND "
+                                      "json_extract(body,'$.kind')='command' AND json_extract(body,'$.started_at')>=? LIMIT 1",
+                                      (key,observed_at)).fetchone():return False
+                        state['observation_waypoint']=observation_waypoint
                     # An inconclusive view cannot revoke an earlier fact or authorize opening.
                     state['retention_pending']=uncertain
                     if not uncertain:
                         state.update(verified=False,transport_needs_check=False)
                     self.save(db,device,state)
-
+                    return bool(state.get('observation_waypoint'))

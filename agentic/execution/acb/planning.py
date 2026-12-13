@@ -191,6 +191,8 @@ class PlanningAgent:
             return await self.call(row,owner,n['capability_id'],params,timeout)
         checkpoint=lambda g:self.checkpoint(key,lease,g)
         result=await graph.run(dispatch,checkpoint)
+        if getattr(self.kernel,'world',None) and self.kernel.world.terminal_event(key):
+            return message(dict(event='episode_ended',graph_revision=graph.revision))
         if graph.evidence_wait and self.kernel.config.vision.get('evidence_recovery',True):
             for node,pending in list(graph.evidence_wait.items()):
                 verifier=graph.nodes[node]
@@ -251,7 +253,7 @@ class PlanningAgent:
             # can inform a revision plus a durable read reference for larger outputs.
             snap=payload['snapshot']
             snap['output_bindings']={k:dict(operation_id=graph.operations[k],
-                 summary={f:v[f] for f in ('status','reason','target_reached','object_id','instance_id','observation_id','position_m','artifact_id') if isinstance(v,dict) and f in v})
+                 summary={f:v[f] for f in ('status','reason','failure_stage','supplement','reused_failure','target_reached','object_id','instance_id','observation_id','position_m','artifact_id') if isinstance(v,dict) and f in v})
                  for k,v in snap['output_bindings'].items() if k in graph.operations}
             snap['operation_history']=[o for o in snap['operation_history'] if o['state']!='succeeded']+snap['operation_history'][-12:]
             payload['resources']=self.kernel.scheduler.resources.quarantined
@@ -330,14 +332,68 @@ class PlanningAgent:
         try:return self.complete(row,{'evidence':[refs[-1]]})
         except AgenticError:return []
 
+    async def finish_episode(self,key,lease,event):
+        """One read-only goal assessment. No policy repair or reconnect after EpisodeOver."""
+        row=self.store.read(key)
+        history=self.history(key)
+        last=next((o for o in reversed(history) if o['kind']=='command' and o.get('started_at')),None)
+        if not last or last['id']!=event['operation_id']:
+            raise AgenticError('terminal_ownership','Terminal event does not match the last dispatched command')
+        refs=self.terminal_evidence(row)
+        verdict='PASS' if refs else 'UNKNOWN'
+        reason='terminal_camera_unavailable'
+        evidence=[]
+        if not refs:
+            try:
+                owner=self.owner(row,call='terminal-camera',causes=[last['id']])
+                frame=await self.call(row,owner,'evidence.terminal_frame',{'view':'sequence'})
+                reason=frame.get('reason',reason)
+                if frame.get('terminal') and frame.get('source_operation_id')==last['id']:
+                    result=await self.call(row,self.owner(row,call='terminal-goal',causes=[last['id']]),
+                        'evidence.verify',dict(artifact_id=frame['artifact_id']))
+                    verdict,reason=result['status'],result['reason']
+                    evidence=result.get('source_operation_ids',[])
+                    refs=self.terminal_evidence(row)
+            except AgenticError as error:
+                reason=error.code
+        with self.store.edit(key,lease=lease) as (db,current):
+            if current.get('goal_generation',0)!=row.get('goal_generation',0) or current['desired']!='RUNNING':return
+            self.store.event(db,key,'episode.terminated',dict(operation=last['id'],verdict=verdict,refs=refs or evidence,
+                             last_observation_step=self.kernel.world.latest_device_step))
+            if refs:
+                current.update(status='SUCCEEDED',agent_phase='ARCHIVED',error=None,evidence_refs=refs,
+                               verified_progress={**current['verified_progress'],current['current_goal']:refs})
+                self.store.event(db,key,'acb.completed',{'evidence':refs})
+            else:
+                current.update(status='FAILED',agent_phase='ARCHIVED',error=dict(
+                    code='terminal_goal_failed' if verdict=='FAIL' else 'terminal_goal_uncertain',
+                    message=reason,operation_id=last['id']))
+
     async def turn(self,key,lease):
+        world=getattr(self.kernel,'world',None)
+        event=world.terminal_event(key) if world else None
+        if event:return await self.finish_episode(key,lease,event)
         with self.store.edit(key,lease=lease) as (db,row):
             row.update(status='RUNNING',agent_phase='PLANNING',agent_turn=row['agent_turn']+1)
             if not row['agent_context']:
                 guidance=(LADDER_POLICY if self.kernel.config.robot.get('backend')=='ladder'
                           else 'For registered Apps you may also use await apps.run(...) and cite verified receipts.')
                 if getattr(self.kernel,'world',None):
-                    guidance+='\nFor a physical scene, register all task object and destination categories once after the initial snapshot via world.register(artifact_id, categories). Use short visual nouns derived from the task. world.read(artifact_id) reports current tracks. Use perception.locate on the current frame for planning. Invisible tracks preserve identity only.'
+                    guidance=guidance.replace('Plan the current transfer from one snapshot and its source and destination instance IDs.',
+                        'Plan the current transfer by persistent object_id and destination_object_id.').replace(
+                        'with the post-lift snapshot, original before_artifact_id, source name as target and original instance_id.',
+                        'using await sdk.evidence.verify(effect="payload_held", object_id=source_id).')
+                    guidance+="""
+Register task categories once after an initial snapshot with sdk.invoke("world.register",artifact_id=...,categories=...).
+Read sdk.invoke("world.read",artifact_id=...) for current tracks. Use persistent object_id values directly.
+Prefer sdk.grasp.plan(object_id=source_id,destination_object_id=dest_id) and
+sdk.evidence.verify(effect="supported_by",object_id=source_id,destination_object_id=dest_id).
+Camera and receipt references are resolved automatically. An instance ID identifies only one measurement.
+Use perception.locate for ambiguous or missing measurements. If destination_support fails, supplement only
+the destination via perception.locate(backend="grabcut",before=current_frame,target=...) using a tight
+visible box and a seed on the support, excluding other objects. Use the returned ID only after checking identity.
+Do not retry unchanged failures. For perception_pending read the updated state before planning.
+Never issue more physical commands after episode_ended. The kernel will assess the final public view."""
                 row['agent_context']=[{'role':'system','content':BOOTSTRAP+'\n'+guidance}]
             state=dict(original_goal=row['original_goal'],goal=row['current_goal'],constraints=row['goal_constraints'],
                        criteria=row['acceptance_criteria'],remaining={k:remaining(row,k) for k in row['budget']},
@@ -397,6 +453,8 @@ class PlanningAgent:
                 raise AgenticError('decision','Unrecognized decision')
         except (AgenticError,ValueError,KeyError,TypeError) as e:
             feedback=message({'error':e.to_dict() if isinstance(e,AgenticError) else str(e)})
+        event=world.terminal_event(key) if world else None
+        if event:return await self.finish_episode(key,lease,event)
         verified=self.terminal_evidence(row)
         with self.store.edit(key,lease=lease) as (db,current):
             current['agent_context'].append(feedback)

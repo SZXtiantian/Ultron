@@ -34,7 +34,7 @@ class WorldState:
         for name,handler,schema in [
             ('world.register',self.register,obj({'artifact_id':TOKEN,'categories':{'type':'array',
                 'items':{'type':'string','minLength':1,'maxLength':128},'minItems':1}},('artifact_id','categories'))),
-            ('world.read',self.read,obj({'artifact_id':TOKEN,'object_id':TOKEN,'history':{'type':'boolean'}},('artifact_id',)))]:
+            ('world.read',self.read,obj({'artifact_id':TOKEN,'object_id':TOKEN,'instance_id':TOKEN,'at_artifact_id':TOKEN,'history':{'type':'boolean'}},('artifact_id',)))]:
             kernel.catalog.register(Capability(name,handler.__doc__,(),handler,partial(validate,schema=schema),
                 queue='disembodied',kind='query',metadata={'input_schema':schema}))
         kernel.catalog.register(Capability('perception.stream','Kernel-only incremental scene observation.',
@@ -47,6 +47,8 @@ class WorldState:
         self.session_id=self.error=None
         self.version=0
         self.categories=[]
+        self.failed_plans={}
+        self.plan_locks={}
         self.objects,self.registry,self.robot,self.relations,self.frames={},{},{},{},{}
         if episode:
             with self.store.connection() as db:
@@ -219,13 +221,156 @@ class WorldState:
                 'related_operation_id FROM world_history WHERE episode_id=? AND object_id=? ORDER BY state_version',
                 (self.episode,object_id))]
 
-    async def read(self,artifact_id,object_id=None,history=False):
+    def terminal_event(self,acb):
+        from agentic.adapters.robot_ladder import episode_end
+        event=episode_end(self.root)
+        if event and event['acb']==acb and event['episode_id']==self.episode:
+            return event
+
+    def resolve_id(self,key):
+        """An instance can identify an entity. It never supplies another frame's coordinates."""
+        if not key or not self.episode:return None
+        ids={key} if key in self.objects else set()
+        with self.store.connection() as db:
+            ids.update(r[0] for r in db.execute(
+                "SELECT DISTINCT object_id FROM world_history WHERE episode_id=? AND entity='object' "
+                "AND json_extract(state_after,'$.instance.instance_id')=? "
+                "AND json_extract(state_after,'$.status')!='identity_uncertain'",(self.episode,key)))
+        if len(ids)!=1:return None
+        oid=ids.pop()
+        item=self.objects.get(oid)
+        if not item or item['status']=='identity_uncertain':return None
+        tid=item.get('track_id')
+        if tid is not None and self.registry.get((self.episode,self.session_id,tid))!=oid:return None
+        return oid
+
+    def measurement(self,key,artifact_id=None):
+        """Only measured geometry, in one specified exposure or the current device exposure."""
+        oid=self.resolve_id(key)
+        if not oid:return None
+        if not artifact_id:
+            current=self.objects[oid]
+            if (self.error or current['last_seen_step']!=self.latest_device_step or not current['visible']
+                    or current['artifact_id']!=self.robot.get('artifact_id')):return None
+            if current.get('track_id') is not None and self.latest_perception_step!=self.latest_device_step:return None
+            artifact_id=current['artifact_id']
+        with self.store.connection() as db:
+            rows=db.execute("SELECT state_after,related_operation_id,control_step FROM world_history "
+                "WHERE episode_id=? AND entity='object' AND object_id=? AND observation_ref=? "
+                "ORDER BY state_version DESC",(self.episode,oid,artifact_id)).fetchall()
+        for raw,op,step in rows:
+            state=json.loads(raw)
+            info=state.get('instance')
+            if not info or not state['visible'] or state['status'] not in ('observed','unlinked_observation'):return None
+            if (self.frames.get(step,{}).get('artifact_id')!=artifact_id or
+                    info.get('observation_id')!=artifact_id or info.get('object_id')!=oid or
+                    info.get('step')!=step or info.get('frame_id')!='base'):return None
+            if state.get('track_id') is not None and state.get('session_id')!=self.session_id:return None
+            return dict(**info,measurement_operation_id=op,rgbd_ref=artifact_id+'/rgbd.npz')
+        return None
+
+    def reference(self,key,history,frame=None):
+        """Project a real stream measurement, anchored in the caller's camera receipts."""
+        oid=self.resolve_id(key)
+        if not oid:return None
+        photos={o['result']['artifact_id'] for o in history if o['capability']=='robot.snapshot'
+                and o['state']=='succeeded' and o['result'].get('image_available')}
+        with self.store.connection() as db:
+            rows=db.execute("SELECT observation_ref, json_extract(state_after,'$.instance.instance_id') "
+                "FROM world_history WHERE episode_id=? AND entity='object' AND object_id=? "
+                "AND json_extract(state_after,'$.status')='observed' ORDER BY state_version DESC",
+                (self.episode,oid)).fetchall()
+        for fid,iid in rows:
+            if fid not in photos or not iid or (frame and fid!=frame):continue
+            if not frame and key!=oid and key!=iid:continue
+            info=self.measurement(oid,fid)
+            if info and info['instance_id']==iid:
+                return dict(id=info['measurement_operation_id'],result=info)
+
+    async def read(self,artifact_id,object_id=None,history=False,instance_id=None,at_artifact_id=None):
         """Read shared sensor state authorized by this task's scene observation. Stale positions are withheld."""
         self.authorize(artifact_id)
-        if not object_id:return self.get_current_state()
-        result=dict(object=self.get_object(object_id),relations=self.get_relations(object_id))
+        if not object_id and not instance_id:return self.get_current_state()
+        oid=self.resolve_id(object_id or instance_id)
+        if not oid or (instance_id and self.resolve_id(instance_id)!=oid):
+            return dict(status='UNKNOWN',reason='unresolved_or_conflicting_identity')
+        object_id=oid
+        if at_artifact_id:self.authorize(at_artifact_id)
+        result=dict(object=self.get_object(oid),relations=self.get_relations(oid),
+                    measurement=self.measurement(oid,at_artifact_id))
+        if not result['measurement']:
+            result.update(status='UNKNOWN',reason='perception_pending' if not at_artifact_id
+                and self.latest_device_step>self.latest_perception_step else 'measurement_unavailable')
         if history:result['history']=self.get_object_history(object_id)
         return result
+
+    def plan_inputs(self,params):
+        """Resolve aliases only after the caller has acquired the current camera exposure."""
+        if not params.get('object_id') and not params.get('instance_id'):
+            return dict(status='UNKNOWN',reason='missing_grasp_identity')
+        for alias,field in [('object_id','instance_id'),('destination_object_id','destination_id'),(None,'next_instance_id')]:
+            key=params.pop(alias,None) if alias else None
+            other=params.get(field)
+            if not key and not other:continue
+            oid=self.resolve_id(key or other)
+            if not oid or (key and other and self.resolve_id(other)!=oid):
+                return dict(status='UNKNOWN',reason='unresolved_or_conflicting_identity',field=field)
+            info=self.measurement(oid)
+            if not info:
+                reason=self.error or ('perception_pending' if self.latest_perception_step<self.latest_device_step
+                         else 'missing_current_measurement')
+                return dict(status='UNKNOWN',reason=reason,field=field,object_id=oid,
+                            device_step=self.latest_device_step,perception_step=self.latest_perception_step)
+            if info['observation_id']!=params['before']:
+                return dict(status='UNKNOWN',reason='scene_changed_since_observation')
+            params[field]=info['instance_id']
+
+    async def planned(self,op,params,calculate):
+        """Coalesce deterministic failures only for identical inputs in this physical scene."""
+        import hashlib
+        frame=params['before']
+        effective=dict(params)
+        effective.setdefault('backend',self.kernel.config.vision.get('grasp_backend','geometry'))
+        effective.setdefault('top_k',3)
+        for field in ('instance_id','destination_id','next_instance_id'):
+            if field not in params:continue
+            info=self.measurement(params[field])
+            if not info or info['observation_id']!=frame or info['instance_id']!=params[field]:
+                return dict(status='UNKNOWN',reason='measurement_changed',field=field)
+            path=self.root/'var/data/photos'/info['mask_ref']
+            if path.is_symlink() or path.resolve().parent.parent!=(self.root/'var/data/photos'/frame).resolve():
+                raise AgenticError('evidence','Invalid scene mask')
+            effective[field]=(info['object_id'],hashlib.sha256(path.read_bytes()).hexdigest())
+        cache_key=(self.episode,op.task_id,json.dumps(effective,sort_keys=True))
+        async with self.plan_locks.setdefault(cache_key,asyncio.Lock()):
+            self.refresh()
+            if frame!=self.robot.get('artifact_id'):return dict(status='UNKNOWN',reason='scene_changed_since_observation')
+            prior=self.failed_plans.get(cache_key)
+            if prior:
+                operation,reason,detail=prior
+                return dict(status='UNKNOWN',reason=reason,prior_operation_id=operation,reused_failure=True,
+                            inference_batches=0,candidates=[],**detail)
+            result=await calculate()
+            self.refresh()
+            if frame!=self.robot.get('artifact_id'):return dict(status='UNKNOWN',reason='scene_changed_during_planning')
+            reason=result.get('reason')
+            if result.get('status')=='UNKNOWN' and reason in (
+                    'no_feasible_observed_transfer','no_executable_sample','no_ik_confirmed_grasp'):
+                stages=result.get('rejected_stages',{})
+                support=stages.get('support',0) or stages.get('unconfirmed_destination_surface',0)
+                if support and not any(v for k,v in stages.items() if k not in ('support','unconfirmed_destination_surface')):
+                    detail=dict(failure_stage='destination_support',supplement=(
+                        'No measured site supported the payload footprint. Inspect the current destination only. '
+                        'Use perception.locate with backend=grabcut, a tight visible region and a seed on the '
+                        'support itself. Check the resulting mask and use that measurement if unambiguous.'))
+                elif reason=='no_feasible_observed_transfer':
+                    detail=dict(failure_stage='transfer_constraints',supplement='Review rejected_stages before changing the route or observation.')
+                else:
+                    detail=dict(failure_stage='grasp_constraints',supplement='Review contact, collision and IK rejections before changing inputs.')
+                detail.update(rejected_stages=stages)
+                self.failed_plans[cache_key]=(op.id,reason,detail)
+                result.update(detail)
+            return result
 
     def current_instances(self,frame):
         return [o['instance']['instance_id'] for o in self.objects.values() if o.get('instance')
@@ -268,4 +413,3 @@ class WorldState:
                 other='gripper' if predicate=='held_by' else value.get('destination_object_id')
                 relation(value.get('object_id'),predicate,other,value['status'],[op.id,*value['source_operation_ids']])
         self.commit(step,changes,op.id)
-

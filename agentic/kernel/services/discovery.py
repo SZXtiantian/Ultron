@@ -145,8 +145,12 @@ class Discovery:
                         schema={**schema,'properties':{**schema['properties'],'backend':{'type':'string','enum':[installed]}}}
                         description+=f' This deployment binds grasp.plan to {installed}. The backend parameter is optional.'
                     async def geometric(_name=name,_output=contract.output,**params):
-                        frame=params['before']
                         op=kernel.scheduler.operations[identity.get()['operation_id']]
+                        frame=params.get('before')
+                        if _name=='grasp.plan' and not frame and kernel.world:
+                            frame=await self.current_camera(op)
+                            params['before']=frame
+                        if not frame:raise AgenticError('arguments','Expected a current camera artifact')
                         with kernel.acbs.store.connection() as db:
                             import json
                             raw=db.execute('SELECT operation FROM native_artifacts WHERE acb=? AND id=?',
@@ -164,10 +168,16 @@ class Discovery:
                             world.refresh()
                             if world.robot.get('artifact_id')!=frame:
                                 return dict(status='UNKNOWN',reason='scene_changed_since_observation')
+                            if _name=='grasp.plan':
+                                problem=world.plan_inputs(params)
+                                if problem:return problem
                             if _name=='perception.locate':
                                 if params.get('target'):world.add_categories([params['target']['name']])
                                 if not params.get('confirm_stationary') and 'backend' not in params:
                                     stream_instances=world.current_instances(frame)
+                        elif _name=='grasp.plan':
+                            if not params.get('instance_id') or params.get('object_id') or params.get('destination_object_id'):
+                                return dict(status='UNKNOWN',reason='world_identity_unavailable')
                         tracks=[]
                         if _name in ('geometry.spatial_relation','perception.locate'):
                             from agentic.kernel.services.physical_evidence import transport_receipts
@@ -193,6 +203,7 @@ class Discovery:
                                 current=next((o['result'] for o in reversed(journal) if o['capability']=='perception.locate' and
                                     (o.get('result') or {}).get('observation_id')==frame and params['instance_id'] in
                                     (o['result'].get('instance_id'),o['result'].get('object_id')) and o['result'].get('status')=='PASS'),{})
+                                if world and not current:current=world.measurement(params['instance_id']) or {}
                                 event_id=next((r['operation_id'] for r in reversed(rejected) if current.get('object_id') and
                                                r.get('object_id')==current['object_id'] and r['reason']=='confirmed_empty_or_lost'),None)
                             if event_id:
@@ -209,9 +220,13 @@ class Discovery:
                                         cached=local_retry_context(journal,event_id,params,op.scope_id,photo['started_at'],foreign)
                                         if cached:feedback['_fast']=cached
                                 else:rejected=[]
-                        return _output(await compare(kernel,python,dict(operation=_name,_tracks=tracks,
-                            _stream_instances=stream_instances,_rejected=rejected,**feedback,
-                            _urdf=kernel.config.vision.get('kinematics_urdf'),**params)))
+                        async def calculate():
+                            return _output(await compare(kernel,python,dict(operation=_name,_tracks=tracks,
+                                _stream_instances=stream_instances,_rejected=rejected,**feedback,
+                                _urdf=kernel.config.vision.get('kinematics_urdf'),**params)))
+                        if _name=='grasp.plan' and world:
+                            return await world.planned(op,dict(**params,**feedback,_rejected=rejected),calculate)
+                        return await calculate()
                     meta={'input_schema':schema,'parameters':list(schema['properties']),'output_schema':contract.output_schema,
                           'timeout_s':contract.timeout_s}
                     self.catalog.register(Capability(name,description,gpu if name in ('grasp.plan','perception.locate','geometry.spatial_relation') else (),geometric,partial(validate,schema=schema),
@@ -343,6 +358,23 @@ class Discovery:
             desc['manifest']=next(a for a in apps if 'app.'+a['id']==name)
         return desc
 
+    async def current_camera(self,parent):
+        """A current, caller-owned observation or an authorized passive snapshot."""
+        world=self.kernel.world
+        world.refresh()
+        agent=self.kernel.acbs.agent
+        fid=world.robot.get('artifact_id')
+        if fid:
+            for op in reversed(agent.history(parent.task_id)):
+                if op['kind']=='command' and op.get('started_at'):break
+                if (op['capability']=='robot.snapshot' and op['state']=='succeeded'
+                        and op['result'].get('artifact_id')==fid):return fid
+        row=self.kernel.acbs.store.read(parent.task_id)
+        owner={**parent.owner,'call_id':parent.id,'causal_operation_ids':[parent.id]}
+        result=await agent.call(row,owner,'robot.snapshot',{})
+        world.refresh()
+        return result['artifact_id']
+
     async def terminal_frame(self,view='final'):
         import asyncio,json,time,uuid
         from agentic.kernel.services.physical_evidence import offline_environment
@@ -456,8 +488,9 @@ class Discovery:
 
     async def verify(self,observation_id=None,artifact_id=None,predicate=None,effect=None,target=None,
                      before_artifact_id=None,grip_operation_id=None,pose_operation_id=None,
-                     binding_operation_id=None,methods=None,instance_id=None,destination_id=None,position_m=None):
-        """Verify the full current goal with artifact_id alone, including an owned terminal image. A custom predicate checks that predicate only. Returns PASS, FAIL or UNKNOWN, method and evidence IDs. For payload_held, supply the target and optionally the original binding and receipt IDs. Omit methods for automatic sensor, calibrated tracking and optional VLM evidence."""
+                     binding_operation_id=None,methods=None,instance_id=None,destination_id=None,position_m=None,
+                     object_id=None,destination_object_id=None):
+        """Verify the full current goal with artifact_id alone, including an owned terminal image. A custom predicate checks that predicate only. Returns PASS, FAIL or UNKNOWN, method and evidence IDs. For tracked effects supply object_id and effect. Use destination_object_id for support. The Kernel binds camera and command receipts automatically. Omit methods for automatic sensor, calibrated tracking and optional VLM evidence."""
         from agentic.kernel.services.physical_evidence import binding_for, sensor_verdict
         import json
         from agentic.execution.acb.planning import message
@@ -465,13 +498,15 @@ class Discovery:
         parent=self.kernel.scheduler.operations[caller['operation_id']]
         row=self.kernel.acbs.store.read(parent.task_id)
         agent=self.kernel.acbs.agent
-        history=agent.history(parent.task_id)
         world=self.kernel.world
+        if world and effect in ('payload_held','supported_by','inside') and not (artifact_id or observation_id):
+            artifact_id=await self.current_camera(parent)
+        history=agent.history(parent.task_id)
         if world:
             world.refresh()
             if world.frames:
                 history=[o for o in history if (o.get('started_at') or 0)>=world.frames[0]['timestamp']]
-        photo=next((o for o in history if o['id']==observation_id or (artifact_id and isinstance(o.get('result'),dict) and o['result'].get('artifact_id')==artifact_id and o['result'].get('image_available'))),None)
+        photo=next((o for o in reversed(history) if o['id']==observation_id or (artifact_id and isinstance(o.get('result'),dict) and o['result'].get('artifact_id')==artifact_id and o['result'].get('image_available'))),None)
         checks=[]
         receipt_context={}
         next_view=None
@@ -523,6 +558,15 @@ class Discovery:
                         goal=predicate or row['current_goal'],target=target,observation=reason,
                         source_operation_id=photo['id'] if photo else None,source_operation_ids=list(dict.fromkeys(refs)),
                         artifact_ids=list(dict.fromkeys(artifacts)))
+        if object_id or destination_object_id:
+            if not world or not world.episode:
+                return answer('UNKNOWN','world_identity_unavailable','provenance')
+            for stable,alias in ((object_id,instance_id),(destination_object_id,destination_id)):
+                if stable and (world.resolve_id(stable)!=stable or (alias and world.resolve_id(alias)!=stable)):
+                    return answer('UNKNOWN','unresolved_or_conflicting_identity','provenance')
+            instance_id=object_id or instance_id
+            destination_id=destination_object_id or destination_id
+            if object_id and not target:target=world.objects[object_id]['category']
         if effect=='tip_at':
             import math
             if position_m is None:raise AgenticError('arguments','tip_at requires base-frame position_m')
@@ -545,6 +589,8 @@ class Discovery:
             return answer('UNKNOWN','owned_image_unavailable','provenance')
         if (observation_id and photo['id']!=observation_id) or (artifact_id and artifact_id not in artifacts):
             return answer('UNKNOWN','conflicting_observation_references','provenance')
+        if world and world.frames and not photo['result'].get('terminal') and artifacts[0]!=world.robot['artifact_id']:
+            return answer('UNKNOWN','stale_observation','provenance')
         if any(o['kind']=='command' and o['started_at'] and o['started_at']>=photo['started_at'] for o in history):
             return answer('UNKNOWN','stale_observation','provenance')
         frames = [photo]
@@ -552,8 +598,8 @@ class Discovery:
         context = {}
         if effect in ('supported_by','inside'):
             from agentic.kernel.services.physical_evidence import support_reference
-            source=support_reference(history,instance_id,target,binding_operation_id)
-            destination=support_reference(history,destination_id,None)
+            source=support_reference(history,instance_id,target,binding_operation_id,world=world)
+            destination=support_reference(history,destination_id,None,world=world)
             if source and destination:
                 receipt_context.update(object_id=source['result'].get('object_id'),
                                        destination_object_id=destination['result'].get('object_id'))
@@ -570,6 +616,11 @@ class Discovery:
             # Support is a current scene relation, independent of how the object arrived.
             actual=dict(status='UNKNOWN',reason='missing_current_instance_pair')
             if effect=='supported_by' and instance_id and destination_id and (methods is None or 'geometry' in methods):
+                if world:
+                    current=world.measurement(instance_id)
+                    support_now=world.measurement(destination_id)
+                    if current:instance_id=current['instance_id']
+                    if support_now:destination_id=support_now['instance_id']
                 owner={**parent.owner,'call_id':parent.id,'causal_operation_ids':list(causes)}
                 try:
                     actual=await agent.call(row,owner,'geometry.spatial_relation',
@@ -639,8 +690,11 @@ class Discovery:
                     and o['result'].get('artifact_id')==before_artifact_id),None)
                 if before_artifact_id and not pregrasp:
                     return answer('UNKNOWN','owned_pregrasp_image_unavailable','provenance')
-                binding=retention_binding(history,grip,target,before_artifact_id,binding_operation_id,instance_id)
+                binding=retention_binding(history,grip,target,before_artifact_id,binding_operation_id,instance_id,world=world)
                 if binding:
+                    if not before_artifact_id:
+                        before_artifact_id=binding[1]['artifact_id']
+                        pregrasp=next((o for o in prior if o['id']==binding[1]['source_operation_id']),None)
                     receipt_context['object_id']=binding[1].get('object_id')
                     receipt_context['active_references']['binding_operation_id']=binding[0]['id']
                 named={o['result'].get('object_id') for o in prior if o['capability']=='perception.locate'
@@ -683,8 +737,9 @@ class Discovery:
                                    and op['result'].get('inspection_view')==view
                                    and op['result']['active_references'].get('grip_operation_id')==grip['id']
                                    and op['result']['active_references'].get('pose_operation_id')==measured['id']
-                                   and op['result'].get('method')=='vlm'),None)
-                    if previous and 'vlm' in methods:
+                                   and op['result'].get('method') in methods and (
+                                       op['result']['method']=='vlm' or op['result'].get('status') in ('PASS','FAIL'))),None)
+                    if previous:
                         refs.append(previous['id'])
                         receipt_context['prior_verification_id']=previous['id']
                         cached=previous['result']
@@ -709,7 +764,7 @@ class Discovery:
                 if 'geometry' in methods and 'perception.compare_instance' in self.catalog.capabilities:
                     geometry_binding=binding
                     if ladder and binding and pregrasp and binding[1]['artifact_id']!=before_artifact_id:
-                        geometry_binding=binding_for(prior,target,before_artifact_id,instance_id=binding[1]['object_id'])
+                        geometry_binding=binding_for(prior,target,before_artifact_id,instance_id=binding[1]['object_id'],world=world)
                     if geometry_binding:
                         bind,instance=geometry_binding
                         source=next((o for o in history if o['id']==instance['source_operation_id']),None)
@@ -803,11 +858,27 @@ class Discovery:
                            'with visual evidence. Neither aperture nor a track proves retention alone. '
                            'Clear separation or a drop means no. Unresolved identity or conflict means unknown.')
         if photo and photo['result'].get('terminal') and photo['result'].get('view')=='sequence':
+            if world and world.terminal_event(parent.task_id):
+                terminal_op=photo['result']['source_operation_id']
+                last=next((o for o in history if o['id']==terminal_op),None)
+                if not last:return answer('UNKNOWN','unowned_terminal_command','provenance')
+                refs.append(terminal_op)
+                context['last_public_feedback']={k:world.robot.get(k) for k in
+                    ('step','tcp_position_m','tcp_orientation_xyzw','gripper_opening','operation_id')}
+                context['last_command']={'id':terminal_op,'state':last['state'],'acknowledged':last['state']=='succeeded'}
+                context['prior_effects']=[dict(target=o['result'].get('target'),effect=o['result']['effect'],
+                    status=o['result']['status'],operation_id=o['id']) for o in history
+                    if o['capability']=='evidence.verify' and o['state']=='succeeded' and o['result'].get('effect')]
             context['terminal_evidence']={'frame_steps_left_to_right':photo['result']['observed_steps'],
                 'instruction':'The rightmost panel is terminal. Earlier panels provide motion and identity context only. If the terminal relation is not observable, return unknown.'}
         prompt=[{'role':'system','content':'Evaluate the entire supplied goal only from the attached sensor evidence. Return JSON with verdict yes, no or unknown and a concise observation. Every requested condition must be visible for yes.'},
                 message({'goal':predicate or row['current_goal'],'constraints':row['goal_constraints'],**context},
                         [frame['result']['artifact_id'] for frame in frames])]
+        if 'terminal_evidence' in context:
+            prompt[0]['content']=('Check the complete requested physical goal in the rightmost public image. '
+                'Earlier images and feedback are context only. Prior placement or a motion command cannot prove the final state. '
+                'A held or ambiguous object above a support is not confirmed placed. Return only JSON with verdict '
+                'yes, no or unknown and one short observation. Use unknown if obscured or uncertain.')
         if effect=='inside':
             prompt[0]['content']=('Is the identified target physically inside the specified container in the last '
                 'view? Earlier views establish identity. Overlap alone cannot establish containment. '

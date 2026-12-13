@@ -7,11 +7,33 @@ from agentic.kernel.services.robot_resources import RobotResources
 from agentic.sdk.errors import AgenticError
 
 
+def episode_end(root):
+    """Trust only this adapter's terminal event for the ticketed operation in the active scene."""
+    data=root/'var/data'
+    world=data/'world_state'
+    if not (world/'current.json').is_file():return None
+    episode=json.loads((world/'current.json').read_bytes())['episode_id']
+    if not episode or '/' in episode or episode in ('.','..'):return None
+    marker=world/episode/'ended.json'
+    ticket=data/'terminal-camera.json'
+    if not marker.is_file() or not ticket.is_file():return None
+    end=json.loads(marker.read_bytes())
+    active=json.loads(ticket.read_bytes())
+    if (end.get('event')=='EpisodeOver' and episode==end.get('episode_id')==active.get('episode')
+            and end.get('operation_id') and end['operation_id']==active.get('operation')
+            and end['timestamp']>=active['issued_at']):
+        return dict(**end,acb=active['acb'])
+
+
 class LadderRobot:
     def __init__(self, config):
+        self.root = config.root
         self.path = config.root / 'var/run/ladder-device.sock'
 
     async def invoke(self, method, params):
+        if episode_end(self.root):
+            raise AgenticError('episode_ended','No device calls after terminal event',
+                               {'command_may_have_been_sent':False})
         try:
             reader, writer = await asyncio.open_unix_connection(str(self.path))
         except OSError as exc:
@@ -24,7 +46,11 @@ class LadderRobot:
             await writer.drain()
             raw = await asyncio.wait_for(reader.readline(), timeout=25)
             if not raw:
-                raise AgenticError('device_offline', 'Episode ended before device acknowledged the operation')
+                event=episode_end(self.root)
+                if event:
+                    raise AgenticError('episode_ended','Simulator terminated before acknowledgement',
+                                       {'command_may_have_been_sent':True,'operation_id':event['operation_id']})
+                raise AgenticError('device_offline','Device disconnected before acknowledgement')
             reply = json.loads(raw)
             if 'error' in reply:
                 raise AgenticError('device_error', reply['error'])

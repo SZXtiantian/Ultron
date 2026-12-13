@@ -10,7 +10,7 @@ from agentic.sdk.errors import AgenticError
 from agentic.sdk.contracts import identifier
 
 
-def binding_for(history, target, before=None, binding_id=None, instance_id=None):
+def binding_for(history, target, before=None, binding_id=None, instance_id=None, *, world=None):
     def terms(s):
         return set(re.findall(r'[^\W_]+',s.casefold()))
     key=instance_id or (target if re.fullmatch('[0-9a-f]{32}',target) else None)
@@ -18,6 +18,8 @@ def binding_for(history, target, before=None, binding_id=None, instance_id=None)
                and (not before or (o.get('result') or {}).get('observation_id')==before)
                and (not binding_id or o['id']==binding_id)]
     op=support_reference(available,key,target,binding_id)
+    if not op and world and key and not binding_id:
+        op=world.reference(key,history,before)
     if op:
         info=op['result']
         if key and re.fullmatch('[0-9a-f]{32}',target) and target not in (info.get('object_id'),info.get('instance_id')):
@@ -25,6 +27,7 @@ def binding_for(history, target, before=None, binding_id=None, instance_id=None)
         if key and not re.fullmatch('[0-9a-f]{32}',target):
             aliases={o['result']['name'].casefold() for o in history if o['capability']=='perception.locate'
                      and (o.get('result') or {}).get('status')=='PASS' and o['result'].get('object_id')==info.get('object_id')}
+            aliases.add(info['name'].casefold())
             if target.casefold() not in aliases:return None
         source=next((o for o in history if o['state']=='succeeded' and isinstance(o.get('result'),dict)
                      and o['result'].get('image_available') and o['result'].get('artifact_id')==info['observation_id']),None)
@@ -46,21 +49,21 @@ def binding_for(history, target, before=None, binding_id=None, instance_id=None)
     return None
 
 
-def retention_binding(history, grip, target, before, binding_id, instance_id):
+def retention_binding(history, grip, target, before, binding_id, instance_id, *, world=None):
     prior=[o for o in history if o.get('finished_at') and o['finished_at']<=grip['started_at']]
     key=instance_id or (target if re.fullmatch('[0-9a-f]{32}',target) else None)
     attempt=measured_attempt(history,grip['id'])
-    current=support_reference(history,key,None) if key else None
+    current=support_reference(prior,key,None,world=world) if key else None
     stable=(current['result'].get('object_id') if current else None) or (attempt or {}).get('object_id')
     if key and not current:return None
     if attempt and stable!=attempt['object_id']:return None
-    if not stable:return binding_for(prior,target,before,binding_id,instance_id)
+    if not stable:return binding_for(prior,target,before,binding_id,instance_id,world=world)
     label=current['result']['name'] if current and target==key else target
     # Identity belongs to the measured attempt. A pre-grasp photograph may
     # have been taken after localization, without another segmentation.
-    binding=binding_for(prior,label,(attempt or {}).get('before'),instance_id=stable)
+    binding=binding_for(prior,label,(attempt or {}).get('before'),instance_id=stable,world=world)
     if not binding:
-        binding=binding_for(prior,label,instance_id=stable)
+        binding=binding_for(prior,label,instance_id=stable,world=world)
     if not binding:return None
     if binding_id:
         supplied=next((o for o in history if o['id']==binding_id and o.get('state')=='succeeded'),None)
@@ -142,7 +145,7 @@ def sensor_verdict(feedback, fields, target):
     return 'UNKNOWN','opening_and_command_receipt_do_not_identify_payload'
 
 
-def support_reference(history, key, name, binding_id=None):
+def support_reference(history, key, name, binding_id=None, *, world=None):
     """Resolve an owned detection. A name can identify an anchor only if unique."""
     matches={}
     for op in reversed(history):
@@ -152,10 +155,12 @@ def support_reference(history, key, name, binding_id=None):
             continue
         stable=info.get('object_id') or info.get('instance_id')
         if key:
-            if key in (stable,info.get('instance_id')):return op
+            if key in (stable,info.get('instance_id')) and (not binding_id or op['id']==binding_id):return op
         elif binding_id and op['id']==binding_id:return op
         elif not binding_id and name and info['name'].casefold()==name.casefold():
             matches.setdefault(stable,op)
+    if key and world and not binding_id:
+        return world.reference(key,history)
     return next(iter(matches.values())) if len(matches)==1 else None
 
 

@@ -99,8 +99,14 @@ class Device:
         self.command = action.arm_action.to_homogeneous_matrix()
         try:
             self.arm.step(self.command,action.gripper_action)
-        except BaseException:
+        except BaseException as exc:
             if self.world is not None:
+                # The official ProgramEpisode raises this only on its terminal state.
+                # Socket errors and a missing camera exposure alone are not terminal signals.
+                program=sys.modules.get('ladder.components.inference.api.client.program')
+                if program and isinstance(exc,program.EpisodeOver):
+                    self.publish_index(self.world/'ended.json',dict(episode_id=self.out.name,
+                        operation_id=self.active_operation,event='EpisodeOver',timestamp=time.time()))
                 if self.arm.observation and self.arm.observation['step']>self.published[0]:
                     self.publish_observation(self.arm.observation)
                 else:

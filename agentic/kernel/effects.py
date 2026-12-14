@@ -188,6 +188,13 @@ class EffectState:
                                    {'command_may_have_been_sent':False})
             if self.world and effect['device']=='ladder' and (getattr(op,'owner',None) or {}).get('agent_epoch'):
                 if self._recovery_admission(db,op,params,state,effect):return
+            if self.world and effect['device']=='ladder' and not state.get('owner'):
+                pending=self.world.pending_plate_retreat(op.task_id)
+                if pending and (not pending['open_confirmed'] or effect['role']!='cartesian'
+                                or not all(params.get(k)==pending['retreat'][k] for k in
+                                           ('position_m','orientation_xyzw','speed_scale'))):
+                    raise AgenticError('pose_precondition','Expected the checked plate retreat after opening',
+                                       {'command_may_have_been_sent':False})
             if self.world and effect['device']=='ladder' and state.get('owner'):
                 grip=state['grip_operation']
                 monitor=self.world.retention(op.task_id,grip)

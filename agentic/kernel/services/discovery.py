@@ -216,6 +216,11 @@ class Discovery:
                                         if carry:track['carry']=carry
                                         tracks.append(track)
                         feedback={}
+                        if world and _name=='geometry.spatial_relation':
+                            release=world.plate_receipt(op.task_id,world.resolve_id(params['instance_id']),
+                                                        world.resolve_id(params['destination_id']))
+                            if release:
+                                feedback['_plate_release']=release
                         rejected=[]
                         if _name=='grasp.plan':
                             from agentic.kernel.services.physical_evidence import (
@@ -717,6 +722,19 @@ class Discovery:
                     refs.append(previous['id'])
                     checks.extend(previous['result']['checks'])
                     return answer(previous['result']['status'],previous['result']['reason'],'reused')
+            release=world.plate_receipt(parent.task_id,receipt_context.get('object_id'),
+                                        receipt_context.get('destination_object_id')) if world and effect=='supported_by' else None
+            if release:
+                from agentic.kernel.services.physical_evidence import _matching_contacts
+                refs.append(release['operation'])
+                opened=next((j for j,o in enumerate(history) if o['id']==release['operation']),None)
+                retreat=next((o for o in history[opened+1:] if o['kind']=='command' and o.get('started_at')),
+                             None) if opened is not None else None
+                if (not release['open_confirmed'] or world.latest_device_step<=release['step']
+                        or not retreat or retreat['capability']!='robot.move_tip' or retreat['state']!='succeeded'
+                        or not _matching_contacts([release['retreat']],retreat)):
+                    return answer('UNKNOWN','awaiting_measured_plate_retreat','sensor')
+                refs.append(retreat['id'])
             if source and not instance_id:instance_id=source['result']['instance_id']
             # Support is a current scene relation, independent of how the object arrived.
             actual=dict(status='UNKNOWN',reason='missing_current_instance_pair')
@@ -739,6 +757,8 @@ class Discovery:
             if not support and destination_id and not re.fullmatch('[0-9a-f]{32}',destination_id):
                 support=destination_id
             if target and support:predicate=f'{target} {effect.replace("_"," ")} {support}'
+            if release and actual.get('status')!='FAIL' and actual.get('plate_separated') is not True:
+                return answer('UNKNOWN',actual['reason'],'geometry')
             if actual.get('status') in ('PASS','FAIL'):
                 return answer(actual['status'],actual['reason'],'geometry')
             if methods is not None and 'vlm' not in methods:

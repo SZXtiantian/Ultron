@@ -262,9 +262,10 @@ def rejected_contact(choice,obj,stable,rejected,resolution=.005):
     return False
 
 
-def protected_points(path,xyz):
+def protected_points(path,xyz,*,exclude=None):
     protected=np.zeros(xyz.shape[:2],dtype=bool)
     for file in path.glob('instance-*/mask.png'):
+        if exclude and file.parent.name=='instance-'+exclude:continue
         mask=cv2.imread(str(file),0)
         if mask is None or mask.shape!=protected.shape:raise ValueError('invalid_scene_mask')
         protected|=mask>0
@@ -502,6 +503,21 @@ def check_selected_scene(store,params,load):
                 reason='checked_current_scene' if paths else next(iter(rejected),'path_not_feasible'))
 
 
+def plate_outcome(source,plate,tip,receipt,gap):
+    from transfer_planning import plate_projection
+    check,_,_=plate_projection(plate,source,receipt['threshold'],resting=gap is not None)
+    normal=np.array(check['normal'])
+    rise=float((tip-receipt['origin']['position_m'])@normal)
+    # The open gripper has retreated, while the observed underside remains
+    # on the support, not raised by the same displacement as the gripper.
+    separated=bool(receipt['open_confirmed'] and rise>.005 and gap is not None
+                   and abs(gap)<=.006 and rise-gap>.005)
+    status='FAIL' if not check['area_ok'] else 'PASS' if separated else 'UNKNOWN'
+    return dict(status=status,plate_separated=separated,footprint_overlap=check['overlap'],
+                reason='plate_'+('outside' if not check['area_ok'] else
+                                 'supported_after_retreat' if separated else 'separation_uncertain'))
+
+
 def plan(store, params, load, segment):
     if params['operation']=='selected_scene':
         return check_selected_scene(store,params,load)
@@ -640,6 +656,9 @@ def plan(store, params, load, segment):
                           object_ids=[i.get('object_id',i['instance_id']) for i in (info,dst_info)],
                           source_name=obj.name,destination_name=dst.name,source_region=info['region'],destination_region=dst_info['region'],
                           source_mask=info['mask_ref'],destination_mask=dst_info['mask_ref'],reason='observed_footprint_and_surface_gap')
+            if params.get('_plate_release'):
+                if clearance is None:return dict(status='UNKNOWN',reason='missing_measured_retreat')
+                result.update(plate_outcome(obj.points_m,dst.points_m,tip,params['_plate_release'],gap))
         elif kind=='placement.plan':
             if not model:return dict(status='UNKNOWN',reason='missing_calibrated_joint_feedback')
             if params.get('_held'):
@@ -648,6 +667,9 @@ def plan(store, params, load, segment):
                 if not held.get('payload'):
                     return dict(status='UNKNOWN',reason='no_confirmed_payload_surface')
                 target,scene=payload_scene(store,params['before'],xyz,metadata,held['payload'],held['grip_operation_id'])
+                from transfer_planning import is_plate
+                if is_plate(dst.name):
+                    scene.plate_conflicts=protected_points(store/params['before'],xyz,exclude=dst_info['instance_id'])
                 return remaining_plan(params,info,target,dst,dst_info,scene,model,metadata)
             point,above,orientation=placement_candidate(scene,obj,dst,model,yaw)
             result.update(release_m=point, approach_m=above, retreat_m=above,**orientation)

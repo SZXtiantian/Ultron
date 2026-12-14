@@ -6,7 +6,7 @@ from control_cost import interpolation_fits
 from observed_collision import ObservedCollision
 
 
-def refine_paths(paths,candidates,target,scene,model,stamp,control,start,start_rot,next_obj,destination,*,motion_audit=None,obstacle=None,rejections=None,fixed_from=None):
+def refine_paths(paths,candidates,target,scene,model,stamp,control,start,start_rot,next_obj,destination,*,motion_audit=None,obstacle=None,rejections=None,fixed_from=None,plate_support=None):
     if not paths:return []
     collision=obstacle or ObservedCollision(model.urdf,model,scene,target.points_m)
     from scipy.spatial import cKDTree
@@ -60,6 +60,12 @@ def refine_paths(paths,candidates,target,scene,model,stamp,control,start,start_r
             # Recheck exactly the selected suffix against a new SWS scene. Never shortcut it.
             names=('approach_via','approach','contact','inspection','clearance','transit','release','retreat')
             route={k:plan[k] for k in names[names.index(fixed_from):] if k in plan}
+            if plan.get('plate_action')=='adjust':
+                route={'transit':route['transit']}
+            elif held and plan.get('plate_destination') and not plan.get('plate_action') and fixed_from in ('clearance','transit'):
+                # The legacy descent is never issued for plates. Check the entire
+                # transport to transit; placement.plan checks the measured suffix.
+                route={k:v for k,v in route.items() if k not in ('release','retreat')}
             coords=[(k,point(k),Rotation.from_quat(v['orientation_xyzw'])) for k,v in route.items()]
             if not coords or coords[0][0]!=fixed_from:continue
             routes.append((route,coords))
@@ -132,6 +138,8 @@ def refine_paths(paths,candidates,target,scene,model,stamp,control,start,start_r
                     relative=at*rot.inv()
                     center=pos+relative.apply(offset)
                     support=support_tree if not natural and name=='release' and np.linalg.norm(pos-release)<=.008 else None
+                    if plate_support is not None and name=='release' and np.linalg.norm(pos-release)<=.008:
+                        support=plate_support
                     if not collision.payload_clear(center,relative.as_matrix()@basis,bounds,.003,support):
                         sample.update(reason='payload_collision',collision_free=False)
                         valid=False;break

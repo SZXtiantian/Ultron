@@ -127,6 +127,7 @@ def _natural_paths(result,info,target,dst,dst_info,scene,model,stamp,control,sta
                       drop=dict(center_xy_m=xy.tolist(),edge_distance_m=edge,obstacle_z_m=surface,
                                 bottom_z_m=float(release[2]+bottom-tip[2]),finger_z_m=float(release[2]+finger_low),
                                 bottom_gap_m=float(release[2]+bottom-tip[2]-surface)))
+            if is_plate(dst.name):path['plate_destination']=True
             if held:
                 path.update(resume_from=pose(start),grip_operation_id=held['grip_operation_id'],
                             start_operation_id=held['start_operation_id'])
@@ -142,6 +143,185 @@ def _natural_paths(result,info,target,dst,dst_info,scene,model,stamp,control,sta
                       evaluated=sum(rejected.values())+len(found),rejected=dict(rejected),feasible=len(found))
 
 
+def is_plate(name):
+    return 'plate' in name.lower().split()
+
+
+def area_admitted(inside,total,threshold):
+    if not 0 < threshold <= 1 or not 0 <= inside <= total or not total:
+        raise ValueError('invalid_plate_coverage')
+    # Compare integer areas, without a tolerance band below the configured fraction.
+    from fractions import Fraction
+    return Fraction(int(inside),int(total)) >= Fraction(str(threshold))
+
+
+def plate_projection(plate,body,threshold,*,resting=False):
+    """Project measured surfaces onto the fitted inner floor. Each cell counts once."""
+    from scipy.spatial import cKDTree
+    if min(len(plate),len(body))<24 or not all(np.isfinite(p).all() for p in (plate,body)):
+        raise ValueError('missing_plate_geometry')
+    xy=plate[:,:2]
+    span=np.ptp(xy,axis=0)
+    center=xy.min(axis=0)+span/2
+    # Seed on the inner flat patch, excluding the elevated annulus and side walls.
+    inner=np.linalg.norm(xy-center,axis=1)<min(span)*.2
+    if inner.sum()<24:raise ValueError('missing_inner_surface')
+    pitch=float(np.median(cKDTree(xy).query(xy,k=2)[0][:,1]))
+    if not 0<pitch<MIN_ABOVE_SUPPORT_M:raise ValueError('unresolved_plate_surface')
+    z=plate[:,2]
+    seed=inner & (abs(z-np.median(z[inner]))<=pitch)
+    design=np.column_stack((xy-center,np.ones(len(xy))))
+    fit,_,rank,_=np.linalg.lstsq(design[seed],z[seed],rcond=None)
+    if rank!=3 or seed.sum()<24:raise ValueError('missing_inner_surface')
+    n=np.r_[-fit[:2],1.]
+    n/=np.linalg.norm(n)
+    origin=np.r_[center,fit[2]]
+    u=np.cross([0.,1.,0.],n)
+    u/=np.linalg.norm(u)
+    axes=np.column_stack((u,np.cross(n,u)))
+    # Only measured near-planar points can qualify for the contact exception.
+    flat=abs((plate-origin)@n)<=pitch
+    cell=max(.001,pitch)
+    def pixels(points):
+        return np.rint((points-origin)@axes/cell).astype(int)
+    a=pixels(plate[flat])
+    b=pixels(body)
+    base=np.minimum(a.min(0),b.min(0))-3
+    size=np.maximum(a.max(0),b.max(0))-base+4
+    if max(size)>2048:raise ValueError('invalid_projection_extent')
+    def raster(coords):
+        im=np.zeros(tuple(size),np.uint8)
+        im[tuple((coords-base).T)]=1
+        return cv2.morphologyEx(im,cv2.MORPH_CLOSE,np.ones((3,3),np.uint8))
+    floor=raster(a)
+    # Never fill a rectangle or the convex hull of missing / non-planar regions.
+    _,labels=cv2.connectedComponents(floor)
+    seeds=pixels(plate[seed & flat])
+    if not len(seeds):raise ValueError('missing_inner_surface')
+    label=int(np.bincount(labels[tuple((seeds-base).T)])[1:].argmax()+1)
+    valid=labels==label
+    if valid.sum()<24:raise ValueError('missing_inner_surface')
+    flat[flat]=valid[tuple((a-base).T)]
+    if resting:
+        # A resting object covers its own support. Only infer enclosed holes
+        # after support_surface has fitted the surrounding measured floor.
+        exterior=valid.astype(np.uint8)
+        cv2.floodFill(exterior,None,(0,0),2)
+        valid=exterior!=2
+    obj=np.argwhere(raster(b))+base
+    def count(shift):
+        idx=obj+shift-base
+        idx=idx[np.all((idx>=0)&(idx<size),axis=1)]
+        return int(valid[tuple(idx.T)].sum())
+    k=count(np.zeros(2,int))
+    ok=area_admitted(k,len(obj),threshold)
+    meta=dict(overlap=k/len(obj),threshold=threshold,area_ok=ok,cell_m=cell,
+              object_area_m2=len(obj)*cell**2,overlap_area_m2=k*cell**2,
+              plate_area_m2=int(valid.sum())*cell**2,surface_points=int(flat.sum()),
+              plane_origin_m=origin.tolist(),normal=n.tolist(),surface_band_m=pitch,
+              bottom_gap_m=float(((body-origin)@n).min()))
+    # One displacement towards the measured centre. Sweep cells in memory, no IK search.
+    offset=np.zeros(3)
+    if not ok:
+        goal=np.argwhere(valid).mean(0)+base-obj.mean(0)
+        steps=max(1,math.ceil(np.linalg.norm(goal)))
+        for i in range(1,steps+1):
+            shift=np.rint(goal*i/steps).astype(int)
+            if area_admitted(count(shift),len(obj),threshold):
+                offset=axes@shift*cell
+                break
+    return meta,plate[flat],offset
+
+
+class _PlateContact:
+    """Only identical destination floor returns may touch the underside."""
+    def __init__(self,points):
+        from scipy.spatial import cKDTree
+        self.tree=cKDTree(points)
+
+    def query(self,points):
+        distance,index=self.tree.query(points)
+        return np.where(distance<1.e-7,0.,np.inf),index
+
+
+def _plate_action(check,shift,prior):
+    if check['bottom_gap_m'] < -check['surface_band_m']:
+        return 'below_support'
+    if not check['area_ok']:
+        if 'adjust' in prior or 'descend' in prior or not np.any(shift):
+            return 'outside_release_area'
+        return 'adjust'
+    # Reuse the natural path's 3 mm clearance, 5 mm arrival tolerance and
+    # support separation. The lower of finger and payload determines TCP height.
+    if check['clearance_m']>check['safe_gap_m']+.005:
+        if 'descend' in prior:return 'release_height_unreached'
+        return 'descend'
+    return 'open'
+
+
+def _plate_plan(held,info,target,dst,dst_info,scene,model,stamp,start,rot):
+    from observed_collision import ObservedCollision
+    from transfer_routes import refine_paths
+    from collections import Counter
+    check,floor,shift=plate_projection(dst.points_m,target.points_m,held.get('plate_overlap',.8))
+    normal=np.array(check['normal'])
+    origin=np.array(check['plane_origin_m'])
+    collision=ObservedCollision(model.urdf,model,scene,scene.held_points,protected=scene.protected)
+    # Overlapping masks never grant the exception for another object.
+    foreign=scene.plate_conflicts
+    if len(foreign):
+        from instance_geometry import _point_keys
+        floor=floor[~np.isin(_point_keys(floor),_point_keys(foreign))]
+    finger=[]
+    for opening in (0.,1.):
+        for name,pose in collision.poses(model.current,opening).items():
+            if 'finger' in name and name in collision.meshes:
+                vertices=collision.meshes[name][0]@pose[:3,:3].T+pose[:3,3]
+                finger.append(float(((vertices-origin)@normal).min()))
+    if not finger or not len(floor):raise ValueError('missing_release_geometry')
+    gap=min(check['bottom_gap_m'],min(finger))
+    safe=.003+.005+MIN_ABOVE_SUPPORT_M
+    check.update(clearance_m=gap,safe_gap_m=safe,tcp_height_m=float((start-origin)@normal),
+                 finger_gap_m=min(finger),support_points=len(floor))
+    action=_plate_action(check,shift,held.get('plate_moves',[]))
+    check.update(action=action,payload=scene.payload_stats)
+    def reject(reason):
+        return dict(status='UNKNOWN',reason=reason,plate_check=check)
+    if action not in ('open','adjust','descend'):return reject(action)
+    end=start.copy()
+    if action=='adjust':end+=shift
+    if action=='descend':end-=normal*(gap-safe)
+    limits=stamp['proprioception']
+    def pose(p):
+        if np.any(p<limits['workspace_min_m']) or np.any(p>limits['workspace_max_m']):
+            raise ValueError('outside_workspace')
+        return dict(position_m=p.tolist(),orientation_xyzw=rot.as_quat().tolist(),speed_scale=1.)
+    retreat=end+normal*PLACE_CLEARANCE_M
+    if not all(interpolation_fits(p,q,rot.as_quat(),rot.as_quat(),1.,limits['control_cost'])
+               for p,q in ((start,end),(end,retreat))):
+        return reject('interpolation_limit')
+    path=dict(strategy='natural',plate_destination=True,plate_action=action,plate_check=check,
+              candidate_index=0,candidate_id=held['candidate_id'],object_id=info['object_id'],
+              destination_id=dst_info['object_id'],observation_id=info['observation_id'],
+              grip_operation_id=held['grip_operation_id'],start_operation_id=held['start_operation_id'],
+              resume_from=pose(start),transit=pose(end),release=pose(end),retreat=pose(retreat),open_steps=3)
+    reasons=Counter()
+    # A planar correction authorizes just that motion. Only a new measured
+    # exposure at its endpoint can authorize a descent or a release.
+    stage='transit' if action=='adjust' else 'release'
+    found=refine_paths([path],[{}],target,scene,model,stamp,limits['control_cost'],start,rot,None,dst,
+                       obstacle=collision,rejections=reasons,fixed_from=stage,
+                       plate_support=_PlateContact(floor) if check['area_ok'] else None)
+    if not found:return reject(next(iter(reasons),'path_not_feasible'))
+    plan=found[0]
+    if action=='adjust':
+        plan.pop('opening_samples',None)
+        plan.pop('retreat')
+        plan.pop('release')
+    return dict(status='PASS',reason='plate_'+action,operation_plan=plan,plate_check=check,
+                observation_id=info['observation_id'],object_id=info['object_id'],instance_id=info['instance_id'])
+
+
 def remaining_plan(args,info,target,dst,dst_info,scene,model,stamp):
     """One already verified load, at the actual measured TCP. No pickup prefix."""
     held=args['_held']
@@ -152,6 +332,8 @@ def remaining_plan(args,info,target,dst,dst_info,scene,model,stamp):
     if info['object_id']==dst_info['object_id']:raise ValueError('destination_is_payload')
     # The same measured, grip-bound geometry as the fixed-path check.
     if scene.payload_stats['grip']!=held['grip_operation_id']:raise ValueError('payload_binding_mismatch')
+    if is_plate(dst.name):
+        return _plate_plan(held,info,target,dst,dst_info,scene,model,stamp,start,rot)
     c=dict(candidate_id=held['candidate_id'],position_m=start.tolist(),orientation_xyzw=rot.as_quat().tolist())
     paths,search=_natural_paths(dict(candidates=[c]),info,target,dst,dst_info,scene,model,stamp,
         t['control_cost'],start,rot,None,None,held)

@@ -1049,9 +1049,27 @@ class WorldState:
             if (field=='instance_id')!=(info['canonical_object_id']==rel['subject']):
                 raise ValueError('grasp_identity_conflict')
             params[field]=info['instance_id']
-        return dict(grip_operation_id=grip,candidate_id=attempt['candidate'],start_operation_id=last['id'],
+        active=self._active_route(rel,history)
+        if active and self.canonical(active['destination_id'])!=info['canonical_object_id']:
+            raise ValueError('grasp_destination_mismatch')
+        return dict(plate_overlap=float(self.kernel.config.vision.get('plate_release_overlap',.8)),
+                    plate_moves=rel.get('plate_moves',[]),grip_operation_id=grip,candidate_id=attempt['candidate'],start_operation_id=last['id'],
                     before=source.artifact,instance_id=source.instance,contact=attempt['observed_contact'],
                     payload=self._payload_input(rel))
+
+    def plate_receipt(self,owner,subject,destination):
+        rel=self.relations.get((subject,'held_by','gripper')) or {}
+        ref=rel.get('plate_release')
+        if (ref and rel['status']=='RELEASED' and ref['owner']==owner and ref['episode']==self.episode
+                and ref['destination']==destination):
+            return ref
+
+    def pending_plate_retreat(self,owner):
+        for rel in self.relations.values():
+            ref=rel.get('plate_release')
+            if (ref and ref['owner']==owner and ref['episode']==self.episode
+                    and self.robot.get('operation_id')==ref['operation']):
+                return ref
 
     def _measured_start(self, last):
         """The suffix planner uses the measured frame, never the missed setpoint."""
@@ -1072,7 +1090,7 @@ class WorldState:
         route=next((p for p in [plan.get('operation_plan'),*plan.get('alternatives',[])]
                     if p and p.get('candidate_id')==relation['candidate']),None)
         if (not route or route.get('trajectory_check')!='sampled_urdf_depth'
-                or not route.get('release') or not route.get('transit')):return
+                or (not route.get('release') and route.get('plate_action')!='adjust') or not route.get('transit')):return
         if suffix and (route.get('grip_operation_id')!=relation['grip_operation_id']
                 or route.get('start_operation_id')!=relation.get('placement_start')
                 or route.get('observation_id')!=relation.get('placement_frame')):return
@@ -1088,6 +1106,23 @@ class WorldState:
                    and not (o.get('result') or {}).get('reused')),None)
         if not last or last['state']!='succeeded' or last['capability']!='robot.move_tip':return False
         if not self._measured_start(last):return False
+        if route.get('plate_action'):
+            # A suffix is permission for one action on one measured exposure.
+            if route['start_operation_id']!=last['id'] or route['observation_id']!=self.robot['artifact_id']:
+                return False
+            try:sample=self._payload_input(relation)
+            except ValueError:return False
+            if not sample or not _matching_contacts([route['resume_from']],last):
+                return False
+            action=route['plate_action']
+            if release:
+                check=route['plate_check']
+                return (action=='open' and check['area_ok'] and check['overlap']>=check['threshold']
+                        and bool(_matching_contacts([route['release']],last)))
+            return (action in ('adjust','descend') and action not in relation.get('plate_moves',[])
+                    and all(params.get(k)==route['transit'][k] for k in ('position_m','orientation_xyzw','speed_scale')))
+        if route.get('plate_destination') and (release or params.get('position_m')==route['release']['position_m']):
+            return False
         if release:
             end=route['release']
             return (last['result'].get('target_position_m')==end['position_m']
@@ -1420,6 +1455,9 @@ class WorldState:
         history=self.kernel.acbs.agent.history(op.task_id)
         route=self._active_route(relation,history)
         if not route:return
+        # The single corrected segment has just been checked against the full scene
+        # by placement.plan. permits_segment binds the grip, pose and exact exposure.
+        if route.get('plate_action'):return
         with self.store.connection() as db:
             row=db.execute('SELECT body FROM native_inputs WHERE id=?',(op.id,)).fetchone()
         if not row:return
@@ -1594,11 +1632,19 @@ class WorldState:
                         and path.get('trajectory_check')=='sampled_urdf_depth'):
                     key=(current['subject'],'held_by','gripper')
                     changes.append(('relation',key,dict(current,placement_operation=op.id,
-                        placement_start=path['start_operation_id'],placement_frame=path['observation_id'])))
+                        placement_start=path['start_operation_id'],placement_frame=path['observation_id'],
+                        plate_open=path if path.get('plate_action')=='open' else None)))
             if op.capability=='robot.move_tip' and not value.get('reused') and self._measured_start(
                     {'id':op.id,'result':value}):
-                # The closed attempt becomes eligible after a measured upward probe.
                 gid=self.kernel.effects.grip_operation(op.task_id,'ladder')
+                active=self.retention(op.task_id,gid) if gid else None
+                if active and active.get('placement_operation'):
+                    path=self._active_route(active,self.kernel.acbs.agent.history(op.task_id))
+                    if path and path.get('plate_action') in ('adjust','descend'):
+                        action=path['plate_action']
+                        key=(active['subject'],'held_by','gripper')
+                        changes.append(('relation',key,dict(active,plate_moves=[*active.get('plate_moves',[]),action])))
+                # The closed attempt becomes eligible after a measured upward probe.
                 for key,rel in self.relations.items():
                     if (gid and rel.get('grip_operation_id')==gid and rel.get('owner_acb')==op.task_id
                             and rel['status']=='UNKNOWN' and not rel.get('monitor_status')):
@@ -1630,7 +1676,18 @@ class WorldState:
                     self.anchor=None
                     for subject,predicate,other in self.relations:
                         if predicate in ('interacting_with','held_by') and other=='gripper':
-                            relation(subject,predicate,other,'RELEASED',[op.id])
+                            prior=self.relations[subject,predicate,other]
+                            if prior.get('owner_acb',op.task_id)!=op.task_id or prior.get('status')=='RELEASED':continue
+                            extra={}
+                            path=prior.get('plate_open')
+                            if predicate=='held_by' and path and prior['status']!='FAIL':
+                                extra['plate_release']=dict(owner=op.task_id,episode=self.episode,
+                                    grip=prior['grip_operation_id'],operation=op.id,step=step,
+                                    destination=self.canonical(path['destination_id']),retreat=path['retreat'],
+                                    origin=path['resume_from'],threshold=path['plate_check']['threshold'],
+                                    open_confirmed=bool(value.get('command_completed') and
+                                                        abs(1.-value.get('opening',0.))<.05))
+                            relation(subject,predicate,other,'RELEASED',[op.id],**extra)
             if op.capability=='evidence.verify' and not value.get('service_error') and value.get('effect') in ('payload_held','supported_by','inside'):
                 predicate={'payload_held':'held_by'}.get(value['effect'],value['effect'])
                 other='gripper' if predicate=='held_by' else value.get('destination_object_id')

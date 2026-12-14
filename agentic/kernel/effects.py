@@ -34,6 +34,10 @@ class EffectState:
         key=op.task_id
         grip=self.grip_operation(key,'ladder')
         relation=world.retention(key,grip) if grip else None
+        if not relation and contract['role']=='cartesian':
+            ref=world.pending_plate_retreat(key)
+            if ref and ref.get('source_instance'):
+                await world.check_plate_retreat(op,ref)
         if not relation or relation['monitor_status']=='LOST':return timeout
         episode=world.episode
         target=relation['subject']
@@ -106,6 +110,15 @@ class EffectState:
                     satisfied=ready()
                 if time.monotonic()>=deadline:blocked('perception_timeout')
                 note('resumed')
+            if op.capability=='robot.set_gripper':
+                with self.store.connection() as db:
+                    raw=db.execute('SELECT body FROM native_inputs WHERE id=?',(op.id,)).fetchone()
+                if raw and json.loads(raw[0]).get('opening')==1:
+                    try:
+                        await asyncio.wait_for(world.check_plate_open(op,world.retention(key,grip)),
+                                               max(0.,deadline-time.monotonic()))
+                    except asyncio.TimeoutError:blocked('plate_overlap_timeout')
+                    if not ready():blocked('scene_changed_during_open')
             if op.capability=='robot.move_tip':
                 try:
                     await asyncio.wait_for(world.check_scene_changes(op,world.retention(key,grip),
@@ -190,6 +203,9 @@ class EffectState:
                 if self._recovery_admission(db,op,params,state,effect):return
             if self.world and effect['device']=='ladder' and not state.get('owner'):
                 pending=self.world.pending_plate_retreat(op.task_id)
+                if effect['role']=='aperture' and params.get('opening')==1 and state.get('plate_released'):
+                    raise AgenticError('pose_precondition','This plate release already completed',
+                                       {'command_may_have_been_sent':False})
                 if pending and (not pending['open_confirmed'] or effect['role']!='cartesian'
                                 or not all(params.get(k)==pending['retreat'][k] for k in
                                            ('position_m','orientation_xyzw','speed_scale'))):
@@ -219,10 +235,10 @@ class EffectState:
                                 dict(command_may_have_been_sent=False,grip_operation=grip,
                                      measured_position_m=self.world.robot.get('tcp_position_m'),recheck='placement.plan'))
                         return
-                    if not opening or not self.world.permits_segment(monitor,params,release=True):
+                    if not opening or not self.world.permits_segment(monitor,params,release=True,operation=op.id):
                         raise AgenticError('pose_precondition','Opening requires the checked, reached release pose',
                                            {'command_may_have_been_sent':False})
-                    # Only this explicit release at the planned endpoint is authorized.
+                    # The actual tip must still satisfy the device precondition.
                     if state.get('pose_unreached'):
                         raise AgenticError('pose_precondition','Release pose was not reached',
                                            {'command_may_have_been_sent':False})
@@ -240,7 +256,7 @@ class EffectState:
                     raise AgenticError('precondition_unknown','Keep holding until retention or actual loss is confirmed',
                                        {'command_may_have_been_sent':False,'grip_operation':state['grip_operation']})
                 if params['opening'] < state.get('opening',1):
-                    for field in ('release_attempt','evidence','verified_at','observed_at','observation_waypoint','retention_failed'):
+                    for field in ('plate_released','release_attempt','evidence','verified_at','observed_at','observation_waypoint','retention_failed'):
                         state.pop(field,None)
                     state['retention_pending']=effect['device']=='ladder'
                     state.update(owner=op.task_id,verified=False,transport_needs_check=False,grip_operation=op.id,
@@ -324,7 +340,13 @@ class EffectState:
             elif params['opening']==1 and result.get('target_reached'):
                 if state.get('owner') == op.task_id:
                     result['release_scope'] = 'cleared'
+                    if self.world and effect['device']=='ladder':
+                        held=self.world.retention(op.task_id,state.get('grip_operation')) or {}
+                        approval=held.get('plate_open') or {}
+                        if approval.get('operation')==op.id:
+                            result['plate_retreat']=approval['retreat']
                 state={k:v for k,v in state.items() if k in ('position','commanded_position')}
+                if 'plate_retreat' in result:state['plate_released']=op.id
             elif (state.get('owner') == op.task_id and result.get('command_completed')
                   and (params['opening'] > state.get('opening', 1) or params['opening'] == 1)):
                 state['release_attempt'] = {

@@ -1,0 +1,146 @@
+"""Plate area is checked by the real Kernel on the aperture call, with no arm motion."""
+import asyncio
+from dataclasses import replace
+import json
+from pathlib import Path
+import sys
+import time
+import unittest
+from types import SimpleNamespace as NS
+from unittest.mock import patch
+import numpy as np
+import test_unknown_transport as transport
+import test_plate_release as plates
+from agentic.kernel.catalog import builtin
+from agentic.kernel.permissions import Permissions
+from agentic.sdk.contracts import CONTRACTS
+
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'agentic/adapters'))
+import transfer_planning as tp
+from instance_geometry import plate_outcome
+sys.path.pop(0)
+
+
+class FootprintOnly(unittest.TestCase):
+    def setUp(self):
+        self.floor=plates.grid(range(-50,51),range(-50,51))
+        self.body=plates.grid(range(-49,51),range(-6,6),.11)
+
+    def evaluate(self,body):
+        held=dict(grip_operation_id='g',payload={'step':9})
+        result=tp.immediate_plate(held,NS(points_m=body),NS(points_m=self.floor),
+                                  NS(payload_stats=dict(grip='g')))
+        self.assertNotIn('candidates',result)
+        return result
+
+    def test_79(self):
+        r=self.evaluate(self.body+[.021,0.,0.])
+        self.assertEqual(r['plate_check']['overlap'],.79)
+        self.assertEqual(r['plate_check']['action'],'hold')
+        self.assertNotEqual(r['status'],'PASS')
+
+    def test_80(self):
+        r=self.evaluate(self.body+[.020,0.,0.])
+        self.assertEqual(r['plate_check']['overlap'],.8)
+        self.assertEqual(r['status'],'PASS')
+
+    def test_85(self):
+        r=self.evaluate(self.body+[.015,0.,0.])
+        self.assertEqual(r['plate_check']['overlap'],.85)
+        self.assertEqual(r['status'],'PASS')
+
+    def test_100_no_descent_even_if_arm_path_blocked(self):
+        with patch('observed_collision.ObservedCollision.arm_clear',side_effect=AssertionError), \
+             patch('observed_collision.ObservedCollision.payload_clear',side_effect=AssertionError), \
+             patch.object(tp,'_plate_plan',side_effect=AssertionError),patch.object(tp,'_natural_paths',side_effect=AssertionError):
+            r=self.evaluate(self.body)
+        self.assertEqual(r['plate_check']['overlap'],1.)
+        self.assertEqual(r['plate_check']['action'],'open')
+        self.assertNotIn('operation_plan',r)
+
+    def test_outside(self):
+        r=self.evaluate(self.body+[.150,0.,0.])
+        self.assertEqual(r['plate_check']['overlap'],0.)
+        self.assertNotEqual(r['status'],'PASS')
+
+    def test_entire_surface(self):
+        head=plates.grid(range(51,86),range(-25,26))
+        self.assertEqual(self.evaluate(self.body)['status'],'PASS')
+        self.assertNotEqual(self.evaluate(np.vstack((self.body,head)))['status'],'PASS')
+
+    def test_actual_rotation_changes_projection(self):
+        self.assertEqual(self.evaluate(self.body+[.03,0.,0.])['status'],'UNKNOWN')
+        self.assertEqual(self.evaluate(self.body[:,[1,0,2]]+[.03,0.,0.])['status'],'PASS')
+
+    def test_open_is_not_success(self):
+        result=plate_outcome(self.body+[.16,0.,0.],self.floor,np.array([0.,0.,.15]),
+            dict(threshold=.8,open_confirmed=True,origin=dict(position_m=[0.,0.,.11])),None)
+        self.assertEqual(result['status'],'FAIL')
+
+
+class ApertureAdmission(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        t=self.t=transport.CheckedTransport()
+        t.setUp()
+        self.addCleanup(t.doCleanups)
+        t.move('inspection')
+        t.verify('PASS')
+        t.move('clearance')
+        t.move('transit')
+        t.instance('plate')
+        with t.store.transaction() as db:
+            db.execute("""UPDATE native_operations SET body=json_set(body,
+                '$.result.operation_plan.plate_destination',json('true'),
+                '$.result.operation_plan.retreat',json(?)) WHERE id='plan'""",
+                (json.dumps(transport.waypoint(.25,.09)),))
+        t.store.acquire(t.owner,'runner',120)
+        self.owner=t.k.acbs.agent.owner(t.store.read(t.owner),'dag_node','opening','opening')
+        self.calls=[]
+        self.s=t.k.scheduler
+        self.addAsyncCleanup(self.s.shutdown)
+        self.s.permissions=Permissions(True,False)
+        async def device(**params):
+            self.calls.append(params)
+            return dict(opening=.995,target_opening=1.,target_reached=True,command_completed=True,
+                        simulated=True,backend='ladder',stable=True,acquired_at=time.time(),steps_used=5)
+        cap=builtin('robot.set_gripper',('robot.arm',),device,simulated=True)
+        t.k.catalog.capabilities[cap.name]=replace(cap,metadata=t.gripper.metadata)
+        t.k.config.vision['geometry_python']=sys.executable
+        self.samples={'members':[{'instance_id':'item1'}]}
+
+    async def opening(self,allowed=True):
+        async def measure(python,store,params):
+            self.assertEqual(params['operation'],'plate_overlap')
+            return dict(status='PASS' if allowed else 'UNKNOWN',reason='area',
+                        plate_check=dict(area_ok=allowed,threshold=.8,overlap=.8 if allowed else .79))
+        with patch.object(self.t.w,'_payload_input',return_value=self.samples), \
+             patch('agentic.kernel.services.physical_evidence.cpu_geometry',side_effect=measure):
+            key=self.s.submit(self.t.owner,'robot.set_gripper',dict(opening=1.,settle_steps=3),
+                              owner=self.owner,source_node='opening',timeout=10)
+            await asyncio.wait_for(self.s.events[key].wait(),3)
+            return self.s.operations[key]
+
+    async def test_single_device_open_and_real_effect_path(self):
+        result=await self.opening()
+        self.assertEqual(result.state,'succeeded',result.error)
+        self.assertEqual(len(self.calls),1)
+        self.assertEqual(result.result['release_scope'],'cleared')
+        CONTRACTS['robot.set_gripper'].output(result.result)
+        self.assertAlmostEqual(result.result['plate_retreat']['position_m'][2],.12)
+        self.assertIsNone(self.t.monitor())
+        self.assertEqual(self.t.store.read(self.t.owner)['spent']['model_calls'],0)
+        self.assertEqual([o.capability for o in self.s.operations.values()],['robot.set_gripper'])
+
+    async def test_duplicate_never_dispatches_twice(self):
+        first=await self.opening()
+        second=await self.opening()
+        self.assertEqual(first.state,'succeeded',first.error)
+        self.assertEqual(second.state,'failed')
+        self.assertEqual(len(self.calls),1)
+
+    async def test_below_threshold_keeps_closed(self):
+        result=await self.opening(False)
+        self.assertEqual(result.state,'failed')
+        self.assertEqual(result.error['code'],'pose_precondition',result.error)
+        self.assertEqual(len(self.calls),0)
+        self.assertIsNotNone(self.t.monitor())

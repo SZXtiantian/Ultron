@@ -1090,13 +1090,87 @@ class WorldState:
         route=next((p for p in [plan.get('operation_plan'),*plan.get('alternatives',[])]
                     if p and p.get('candidate_id')==relation['candidate']),None)
         if (not route or route.get('trajectory_check')!='sampled_urdf_depth'
-                or (not route.get('release') and route.get('plate_action')!='adjust') or not route.get('transit')):return
+                or not route.get('release') or not route.get('transit')):return
         if suffix and (route.get('grip_operation_id')!=relation['grip_operation_id']
                 or route.get('start_operation_id')!=relation.get('placement_start')
                 or route.get('observation_id')!=relation.get('placement_frame')):return
         return route
 
-    def permits_segment(self,relation,params,*,release=False):
+    async def check_plate_open(self,op,relation):
+        """Measure only the actual opening request, under the existing device lease."""
+        history=self.kernel.acbs.agent.history(op.task_id)
+        route=self._active_route(relation,history)
+        if not route or not route.get('plate_destination') or route.get('plate_action'):return
+        grip=relation['grip_operation_id']
+        frame=self.robot
+        dest=self.measurement(route['destination_id'])
+        if not dest:raise AgenticError('pose_precondition','Missing current plate measurement')
+        # An end-of-motion SWS exposure need not have a separate robot.snapshot.
+        # Only the scene reader that owns this motion may consume its raw stream.
+        if self._owns_frame(op.task_id,frame['artifact_id']):
+            self.resource(dest['resource_handle'],op.task_id)
+        else:
+            record=self.resources.get(dest['resource_handle'])
+            if (not record or op.task_id not in self._scene_readers
+                    or self._motion_owners.get(frame['operation_id'])!=op.task_id
+                    or record.owner_acb not in (None,op.task_id) or record.episode!=self.episode
+                    or record.session_id!=self.session_id or record.artifact!=frame['artifact_id']
+                    or record.instance!=dest['instance_id']
+                    or self._instance_data(record.artifact,record.instance)[1]!=record.metadata_digest):
+                raise AgenticError('unauthorized','Unbound destination exposure')
+        sample=self._payload_input(relation)
+        if not sample:raise AgenticError('pose_precondition','Missing current payload geometry')
+        from agentic.kernel.services.physical_evidence import cpu_geometry
+        threshold=float(self.kernel.config.vision.get('plate_release_overlap',.8))
+        args=dict(operation='plate_overlap',before=frame['artifact_id'],destination_id=dest['instance_id'],
+                  _held=dict(grip_operation_id=grip,payload=sample,plate_overlap=threshold))
+        result=await cpu_geometry(self.kernel.config.vision['geometry_python'],self.root/'var/data/photos',args)
+        self.refresh()
+        if (self.robot is not frame or self.retention(op.task_id,grip) is not relation
+                or self._payload_input(relation) is not sample):
+            raise AgenticError('pose_precondition','Grip or frame changed before plate opening')
+        check=result.get('plate_check') or {}
+        with self.store.transaction() as db:
+            self.store.event(db,op.task_id,'sws.plate_overlap',dict(operation=op.id,grip=grip,
+                step=frame['step'],frame=frame['artifact_id'],status=result['status'],check=check))
+        if result['status']!='PASS' or not check.get('area_ok') or not check['overlap']>=threshold:
+            raise AgenticError('pose_precondition',result.get('reason','plate_overlap_unavailable'),
+                               dict(command_may_have_been_sent=False,plate_check=check))
+        origin=dict(position_m=frame['tcp_position_m'],orientation_xyzw=frame['tcp_orientation_xyzw'],speed_scale=1.)
+        # The existing retreat displacement is relative to the actual release,
+        # never an absolute target below it. Its check runs only after opening.
+        retreat=dict(origin,position_m=[x+y-z for x,y,z in zip(origin['position_m'],
+            route['retreat']['position_m'],route['release']['position_m'])])
+        permission=dict(operation=op.id,observation_id=frame['artifact_id'],grip_operation_id=grip,
+            destination_id=route['destination_id'],plate_check=check,resume_from=origin,retreat=retreat,
+            destination_instance=dest['instance_id'],source_instance=sample['members'][0]['instance_id'])
+        key=(relation['subject'],'held_by','gripper')
+        self.commit(frame['step'],[('relation',key,dict(relation,plate_open=permission))],op.id)
+
+    async def check_plate_retreat(self,op,ref):
+        from agentic.kernel.services.physical_evidence import cpu_geometry
+        self.refresh()
+        frame=self.robot
+        if not ref.get('observation_id') or ref['operation']!=frame.get('operation_id'):
+            raise AgenticError('pose_precondition','Release exposure changed before retreat')
+        pose=ref['origin']
+        route=dict(strategy='natural',resume_from=pose,transit=pose,release=pose,retreat=ref['retreat'])
+        args=dict(operation='selected_scene',stage='retreat',unloaded_plate_retreat=True,route=route,
+                  episode=self.episode,step=frame['step'],before=frame['artifact_id'],
+                  instance=ref['source_instance'],object_frame=ref['observation_id'],
+                  destination=ref['destination_instance'],destination_frame=ref['observation_id'],
+                  urdf=self.kernel.config.vision['kinematics_urdf'])
+        result=await cpu_geometry(self.kernel.config.vision['geometry_python'],self.root/'var/data/photos',args)
+        self.refresh()
+        with self.store.transaction() as db:
+            self.store.event(db,op.task_id,'sws.plate_retreat',dict(operation=op.id,step=frame['step'],
+                release=ref['operation'],check=result))
+        if self.robot is not frame or result['status']!='PASS':
+            raise AgenticError('pose_precondition','Post-release retreat not clear',
+                               dict(command_may_have_been_sent=False,check=result))
+        op.owner['sws_exposure']=frame['artifact_id']
+
+    def permits_segment(self,relation,params,*,release=False,operation=None):
         """Only a measured pose on the matched plan can authorize its next segment."""
         from agentic.kernel.services.physical_evidence import _matching_contacts
         history=self.kernel.acbs.agent.history(relation['owner_acb'])
@@ -1119,9 +1193,14 @@ class WorldState:
                 check=route['plate_check']
                 return (action=='open' and check['area_ok'] and check['overlap']>=check['threshold']
                         and bool(_matching_contacts([route['release']],last)))
-            return (action in ('adjust','descend') and action not in relation.get('plate_moves',[])
-                    and all(params.get(k)==route['transit'][k] for k in ('position_m','orientation_xyzw','speed_scale')))
-        if route.get('plate_destination') and (release or params.get('position_m')==route['release']['position_m']):
+            return False  # Archived suffixes cannot authorize another adjustment or descent.
+        if route.get('plate_destination') and release:
+            approved=relation.get('plate_open') or {}
+            return bool(operation and approved.get('operation')==operation
+                        and approved['grip_operation_id']==relation['grip_operation_id']
+                        and approved['observation_id']==self.robot['artifact_id']
+                        and self._payload_input(relation))
+        if route.get('plate_destination') and params.get('position_m')==route['release']['position_m']:
             return False
         if release:
             end=route['release']
@@ -1455,8 +1534,7 @@ class WorldState:
         history=self.kernel.acbs.agent.history(op.task_id)
         route=self._active_route(relation,history)
         if not route:return
-        # The single corrected segment has just been checked against the full scene
-        # by placement.plan. permits_segment binds the grip, pose and exact exposure.
+        # A plate opening does not authorize another loaded move.
         if route.get('plate_action'):return
         with self.store.connection() as db:
             row=db.execute('SELECT body FROM native_inputs WHERE id=?',(op.id,)).fetchone()
@@ -1637,13 +1715,6 @@ class WorldState:
             if op.capability=='robot.move_tip' and not value.get('reused') and self._measured_start(
                     {'id':op.id,'result':value}):
                 gid=self.kernel.effects.grip_operation(op.task_id,'ladder')
-                active=self.retention(op.task_id,gid) if gid else None
-                if active and active.get('placement_operation'):
-                    path=self._active_route(active,self.kernel.acbs.agent.history(op.task_id))
-                    if path and path.get('plate_action') in ('adjust','descend'):
-                        action=path['plate_action']
-                        key=(active['subject'],'held_by','gripper')
-                        changes.append(('relation',key,dict(active,plate_moves=[*active.get('plate_moves',[]),action])))
                 # The closed attempt becomes eligible after a measured upward probe.
                 for key,rel in self.relations.items():
                     if (gid and rel.get('grip_operation_id')==gid and rel.get('owner_acb')==op.task_id
@@ -1683,6 +1754,9 @@ class WorldState:
                             if predicate=='held_by' and path and prior['status']!='FAIL':
                                 extra['plate_release']=dict(owner=op.task_id,episode=self.episode,
                                     grip=prior['grip_operation_id'],operation=op.id,step=step,
+                                    observation_id=path.get('observation_id'),
+                                    source_instance=path.get('source_instance'),
+                                    destination_instance=path.get('destination_instance'),
                                     destination=self.canonical(path['destination_id']),retreat=path['retreat'],
                                     origin=path['resume_from'],threshold=path['plate_check']['threshold'],
                                     open_confirmed=bool(value.get('command_completed') and

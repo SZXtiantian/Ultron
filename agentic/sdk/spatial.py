@@ -19,7 +19,7 @@ SPECS = [
      ['position_m','yaw_rad','approach_m','inspection_m','width_m','sections','pitch_rad','orientation_xyzw','control','method','candidates','operation_plan','alternatives']),
     ('motion.plan','Estimate observed transfer clearance for a measured payload and current camera frame. object_frame identifies its original geometry.',
      {**common,'object_frame':key,'start_m':VEC3,'end_m':VEC3},(*common,'start_m','end_m'),['clearance_z_m','waypoints','waypoint_poses']),
-    ('placement.plan','In World State only for a verified held object. Supply current before plus persistent object IDs as instance_id and destination_id. Execute the returned operation_plan from the current pose, without a new pickup.',
+    ('placement.plan','In World State only for a verified held object. Supply current before plus persistent object IDs as instance_id and destination_id. A held plate-bound transfer only returns current plate_check, without motion planning. At plate transit call robot.set_gripper directly. For other destinations execute the returned operation_plan without a new pickup.',
      destination,(*common,'destination_id'),['operation_plan','release_m','approach_m','retreat_m','yaw_rad','pitch_rad']),
     ('geometry.spatial_relation','Estimate observed footprint overlap and vertical separation between two named instances in the same frame.',
      {**common,'destination_id':key},(*common,'destination_id'),['footprint_overlap','vertical_gap_m','relation','source_name','destination_name']),

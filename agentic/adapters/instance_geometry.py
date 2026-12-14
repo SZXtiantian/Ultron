@@ -475,7 +475,16 @@ def check_selected_scene(store,params,load):
     dst,_=detection(store,params['destination_frame'],params['destination'])
     rejected=Counter()
     from observed_collision import ObservedCollision
-    if params.get('payload'):
+    if params.get('unloaded_plate_retreat'):
+        if params['stage']!='retreat':raise ValueError('invalid_unloaded_stage')
+        end=np.asarray(route['retreat']['position_m'])
+        if np.any(end<state['workspace_min_m']) or np.any(end>state['workspace_max_m']):
+            raise ValueError('outside_workspace')
+        scene=Scene(xyz)
+        scene.exact_obstacles=True
+        # No subtraction after open. Even the released item is external.
+        obstacle=ObservedCollision(model.urdf,model,scene,np.empty((0,3)),protected=protected_points(folder,xyz))
+    elif params.get('payload'):
         current,scene=payload_scene(store,folder.name,xyz,stamp,params['payload'],params['grip_operation_id'])
         # Both fixed and replanned suffixes are based at the measured TCP.
         route['resume_from']=dict(position_m=start.tolist(),orientation_xyzw=rot.as_quat().tolist())
@@ -505,7 +514,7 @@ def check_selected_scene(store,params,load):
 
 def plate_outcome(source,plate,tip,receipt,gap):
     from transfer_planning import plate_projection
-    check,_,_=plate_projection(plate,source,receipt['threshold'],resting=gap is not None)
+    check,_,_=plate_projection(plate,source,receipt['threshold'],resting=gap is not None,correction=False)
     normal=np.array(check['normal'])
     rise=float((tip-receipt['origin']['position_m'])@normal)
     # The open gripper has retreated, while the observed underside remains
@@ -519,6 +528,19 @@ def plate_outcome(source,plate,tip,receipt,gap):
 
 
 def plan(store, params, load, segment):
+    if params['operation']=='plate_overlap':
+        from transfer_planning import immediate_plate
+        key=params['before']
+        stamp=json.loads((store/key/'metadata.json').read_bytes())
+        held=params['_held']
+        if not held.get('payload'):
+            return dict(status='UNKNOWN',reason='no_confirmed_payload_surface')
+        _,xyz=load(store/key)
+        target,scene=payload_scene(store,key,xyz,stamp,held['payload'],held['grip_operation_id'])
+        dst,info=detection(store,key,params['destination_id'])
+        if info['observation_id']!=key or info['step']!=stamp['step']:
+            raise ValueError('plate_observation_mismatch')
+        return immediate_plate(held,target,dst,scene)
     if params['operation']=='selected_scene':
         return check_selected_scene(store,params,load)
     if params['operation']=='local_retreat':
@@ -660,6 +682,11 @@ def plan(store, params, load, segment):
                 if clearance is None:return dict(status='UNKNOWN',reason='missing_measured_retreat')
                 result.update(plate_outcome(obj.points_m,dst.points_m,tip,params['_plate_release'],gap))
         elif kind=='placement.plan':
+            if params.get('_held'):
+                from transfer_planning import is_plate
+                if is_plate(dst.name):
+                    query=dict(params,operation='plate_overlap')
+                    return plan(store,query,load,segment)
             if not model:return dict(status='UNKNOWN',reason='missing_calibrated_joint_feedback')
             if params.get('_held'):
                 from transfer_planning import remaining_plan
@@ -667,9 +694,6 @@ def plan(store, params, load, segment):
                 if not held.get('payload'):
                     return dict(status='UNKNOWN',reason='no_confirmed_payload_surface')
                 target,scene=payload_scene(store,params['before'],xyz,metadata,held['payload'],held['grip_operation_id'])
-                from transfer_planning import is_plate
-                if is_plate(dst.name):
-                    scene.plate_conflicts=protected_points(store/params['before'],xyz,exclude=dst_info['instance_id'])
                 return remaining_plan(params,info,target,dst,dst_info,scene,model,metadata)
             point,above,orientation=placement_candidate(scene,obj,dst,model,yaw)
             result.update(release_m=point, approach_m=above, retreat_m=above,**orientation)

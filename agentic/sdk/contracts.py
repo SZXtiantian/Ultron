@@ -197,6 +197,8 @@ ladder_result('robot.arm_pose', {'frame_id':TEXT, 'position_m':VEC3, 'orientatio
 ladder_result('robot.gripper_state', {'opening':num(0,1), 'acquired_at':num()})
 ladder_result('robot.set_gripper', {'opening':num(0,1), 'acquired_at':num(), 'command_completed':BOOL, 'target_reached':BOOL},
               {'release_scope':{'enum':['cleared','outstanding']},'release_requirement':{'type':'object'},
+               'plate_retreat':obj({'position_m':VEC3,'orientation_xyzw':POSE['orientation_xyzw'],
+                                    'speed_scale':num(0,1)},('position_m','orientation_xyzw','speed_scale')),
                'target_opening':num(0,1),'stable':BOOL,'steps_used':{'type':'integer','minimum':0}})
 ladder_result('robot.point_cloud', {k:v for k,v in CONTRACTS['robot.point_cloud'].output_schema['properties'].items()
                                   if k not in ('simulated','physical_pulses')})

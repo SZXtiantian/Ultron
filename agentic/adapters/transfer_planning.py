@@ -155,7 +155,7 @@ def area_admitted(inside,total,threshold):
     return Fraction(int(inside),int(total)) >= Fraction(str(threshold))
 
 
-def plate_projection(plate,body,threshold,*,resting=False):
+def plate_projection(plate,body,threshold,*,resting=False,correction=True):
     """Project measured surfaces onto the fitted inner floor. Each cell counts once."""
     from scipy.spatial import cKDTree
     if min(len(plate),len(body))<24 or not all(np.isfinite(p).all() for p in (plate,body)):
@@ -222,7 +222,7 @@ def plate_projection(plate,body,threshold,*,resting=False):
               bottom_gap_m=float(((body-origin)@n).min()))
     # One displacement towards the measured centre. Sweep cells in memory, no IK search.
     offset=np.zeros(3)
-    if not ok:
+    if correction and not ok:
         goal=np.argwhere(valid).mean(0)+base-obj.mean(0)
         steps=max(1,math.ceil(np.linalg.norm(goal)))
         for i in range(1,steps+1):
@@ -260,6 +260,7 @@ def _plate_action(check,shift,prior):
 
 
 def _plate_plan(held,info,target,dst,dst_info,scene,model,stamp,start,rot):
+    """Historical path diagnostic only. Never used for live plate admission."""
     from observed_collision import ObservedCollision
     from transfer_routes import refine_paths
     from collections import Counter
@@ -322,9 +323,22 @@ def _plate_plan(held,info,target,dst,dst_info,scene,model,stamp,start,rot):
                 observation_id=info['observation_id'],object_id=info['object_id'],instance_id=info['instance_id'])
 
 
+def immediate_plate(held,target,dst,scene):
+    """One measured footprint, no commanded pose or motion feasibility prediction."""
+    sample=held['payload']
+    if not sample or scene.payload_stats['grip']!=held['grip_operation_id']:
+        raise ValueError('payload_binding_mismatch')
+    check,_,_=plate_projection(dst.points_m,target.points_m,held.get('plate_overlap',.8),correction=False)
+    check.update(payload=scene.payload_stats,action='open' if check['area_ok'] else 'hold')
+    if not check['area_ok']:
+        return dict(status='UNKNOWN',reason='outside_release_area',plate_check=check)
+    return dict(status='PASS',reason='plate_open',plate_check=check)
+
+
 def remaining_plan(args,info,target,dst,dst_info,scene,model,stamp):
     """One already verified load, at the actual measured TCP. No pickup prefix."""
     held=args['_held']
+    if is_plate(dst.name):return immediate_plate(held,target,dst,scene)
     t=stamp['proprioception']
     flange=np.asarray(t['flange_pose_base'])
     start=flange[:3,3]+flange[:3,:3]@model.tip_offset
@@ -332,8 +346,6 @@ def remaining_plan(args,info,target,dst,dst_info,scene,model,stamp):
     if info['object_id']==dst_info['object_id']:raise ValueError('destination_is_payload')
     # The same measured, grip-bound geometry as the fixed-path check.
     if scene.payload_stats['grip']!=held['grip_operation_id']:raise ValueError('payload_binding_mismatch')
-    if is_plate(dst.name):
-        return _plate_plan(held,info,target,dst,dst_info,scene,model,stamp,start,rot)
     c=dict(candidate_id=held['candidate_id'],position_m=start.tolist(),orientation_xyzw=rot.as_quat().tolist())
     paths,search=_natural_paths(dict(candidates=[c]),info,target,dst,dst_info,scene,model,stamp,
         t['control_cost'],start,rot,None,None,held)

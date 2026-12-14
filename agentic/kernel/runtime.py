@@ -195,6 +195,9 @@ class Kernel:
                 db.execute('INSERT OR REPLACE INTO native_operations VALUES(?,?,?)',
                            (op.id,op.task_id,json.dumps(op.to_dict(),ensure_ascii=False)))
 
+                if op.finished_at is not None:
+                    from agentic.execution.acb.context import remember_operation
+                    remember_operation(db,self.acbs.store,op,getattr(self.world,'episode',None))
                 value=op.result
                 cap=self.catalog.capabilities.get(op.capability)
                 physical=(cap.metadata or {}).get('physical_contract',{}) if cap else {}

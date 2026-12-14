@@ -88,6 +88,43 @@ class VerificationWaitTests(unittest.IsolatedAsyncioTestCase):
     def submit(self):
         return self.scheduler.submit(self.row['acb_id'],'evidence.verify',self.params,owner=self.owner)
 
+    async def test_mismatched_model_session_cannot_read_or_spend(self):
+        with self.assertRaises(AgenticError) as rejected:
+            self.kernel.models.start([dict(role='user',content='question')],'another',owner=self.owner)
+        self.assertEqual(rejected.exception.code,'unauthorized')
+        self.assertEqual(self.requests,[])
+        self.assertEqual(self.kernel.acbs.store.read(self.row['acb_id'])['spent'],self.row['spent'])
+
+    async def test_shared_history_through_sdk_and_physical_verifier(self):
+        self.release.set()
+        key=self.row['acb_id']
+        original=[{'role':'system','content':'private role'},{'role':'user','content':'Find the blue item.'}]
+        owner=self.agent.owner(self.row,'dag_node','n1','n1')
+        async def ask():
+            op=self.scheduler.submit(key,'llm.chat',dict(messages=original),owner=owner,timeout=10)
+            await self.agent.wait_op(key,op)
+        await ask()
+        parent=self.submit()
+        result=await self.agent.wait_op(key,parent)
+        self.assertEqual(result['status'],'PASS')
+        await ask()
+        self.assertEqual(len(self.requests),3)
+        first,check,last=(req['messages'] for req in self.requests)
+        self.assertEqual(first[0],original[0])
+        self.assertEqual(last[-1],original[-1])
+        history=json.loads(check[1]['content'])['acb_context']['history']
+        self.assertTrue(any(i.get('question')=='Find the blue item.' for i in history))
+        self.assertNotIn('private role',str(history))
+        self.assertEqual([p['type'] for p in check[-1]['content']],['text','image_url'])
+        last_view=json.loads(last[1]['content'])['acb_context']
+        receipt=next(i for i in last_view['history'] if i['operation_id']==parent)
+        self.assertEqual(receipt['capability'],'evidence.verify')
+        self.assertEqual(receipt['status'],'PASS')
+        self.assertIsNone(receipt['effect'])
+        self.assertEqual(sum(i['role']=='assistant' for i in last_view['history']),1)
+        self.assertNotIn('data:image',str(last_view))
+        self.assertEqual(self.kernel.acbs.store.read(key)['spent']['model_calls'],3)
+
     async def test_slow_model_and_queue_preserve_verdict(self):
         first = self.submit()
         await asyncio.wait_for(self.received.wait(),10)

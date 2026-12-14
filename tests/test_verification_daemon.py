@@ -415,6 +415,26 @@ class ShadowTests(unittest.IsolatedAsyncioTestCase):
         await self.answer('FAIL')
         self.assertEqual(self.d.current.phase,'FAILED')
 
+    async def test_shared_context_contains_only_accepted_shadow_assessments(self):
+        from agentic.execution.acb.context import shared_messages
+        await self.first()
+        self.frame(93,opening=.30)
+        self.clock=1
+        await self.flush()
+        await self.answer('PASS')
+        await self.request()
+        self.assertTrue(self.d.current.last_completed_request['discarded'])
+        await self.answer('FAIL')
+        with self.store.connection() as db:
+            row=self.store.read(self.key,db)
+            msgs=shared_messages(db,row,[dict(role='user',content='Continue')],self.w.episode,{},8192)
+        view=json.loads(msgs[0]['content'])['acb_context']
+        entries=[e for e in view['history'] if e['role']=='shadow_assessment']
+        self.assertEqual([e['status'] for e in entries],['FAIL'])
+        self.assertEqual(entries[0]['grip_operation_id'],self.grip)
+        self.assertEqual(entries[0]['observed_step'],93)
+        self.assertEqual(row['verified_progress'],{})
+
     async def test_newer_anomaly_discards_old_pass(self):
         await self.first()
         self.frame(93,opening=.30)

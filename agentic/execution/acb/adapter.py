@@ -35,8 +35,9 @@ class KernelAdapter:
 
     async def plan(self,row,messages,max_tokens):
         models=self.kernel.models
+        owner=self.kernel.acbs.agent.owner(row,call='scene-plan') if row.get('agent_epoch') else None
         key=models.start(messages,row['conversation_id'],False,self.kernel.config.llm.get('json_mode',True),
-                         'planning',max_tokens=max_tokens)['id']
+                         'planning',max_tokens=max_tokens,owner=owner)['id']
         try:
             while True:
                 snapshot=models.get(key)

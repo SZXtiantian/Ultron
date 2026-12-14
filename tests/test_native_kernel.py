@@ -136,6 +136,36 @@ class NativeKernel(unittest.IsolatedAsyncioTestCase):
         await until(lambda:self.kernel.acbs.store.read(first['acb_id'])['status']=='CANCELLED')
         self.assertEqual(self.kernel.acbs.store.children(second['acb_id']),[])
 
+    async def test_acb_planner_and_sdk_share_without_extra_model_calls(self):
+        def reply(messages):
+            if messages[0]['content']=='private-sdk-role':
+                return {'answer':'move the green item second'}
+            if len(self.requests)==1:
+                return {'action':'SYSTEM_CALL','calls':[dict(id='delegate',name='llm.chat',
+                    params={'messages':[{'role':'system','content':'private-sdk-role'},
+                                        {'role':'user','content':'Which item is second?'}]})]}
+            return {'action':'ASK_USER','reason':'test finished'}
+        self.respond=reply
+        key=(await self.client.acb_create('order the items'))['acb_id']
+        await until(lambda:self.kernel.acbs.store.read(key)['status']=='WAITING_HUMAN')
+        self.assertEqual(len(self.requests),3)
+        _,sdk,planner=self.requests
+        self.assertEqual(sdk[0],{'role':'system','content':'private-sdk-role'})
+        self.assertEqual(sdk[-1]['content'],'Which item is second?')
+        received=json.loads(sdk[1]['content'])['acb_context']
+        self.assertEqual(received['goal'],'order the items')
+        self.assertTrue(any(v['role']=='planner' and 'llm.chat' in v['decision'] for v in received['history']))
+        history=json.loads(planner[1]['content'])['acb_context']['history']
+        peer=next(v for v in history if v['role']=='assistant')
+        self.assertIn('green item second',peer['reply'])
+        self.assertEqual(peer['question'],'Which item is second?')
+        self.assertNotIn('private-sdk-role',json.dumps(history))
+        row=self.kernel.acbs.store.read(key)
+        self.assertEqual(row['spent']['model_calls'],3)
+        self.assertNotIn('"acb_context"',json.dumps(row['agent_context']))
+        for req in (sdk,planner):
+            self.assertEqual(sum('"acb_context"' in str(m['content']) for m in req),1)
+
     async def test_model_selects_telemetry(self):
         row=await self.client.acb_create('读取当前夹爪开度。')
         report=await asyncio.wait_for(self.client.follow(row['acb_id']),12)

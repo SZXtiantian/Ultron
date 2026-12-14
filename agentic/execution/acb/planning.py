@@ -105,6 +105,7 @@ class PlanningAgent:
 
     def owner(self,row,origin='agent',node=None,call=None,causes=()):
         return dict(acb_id=row['acb_id'],session_id=row['conversation_id'],source=origin,origin=origin,
+                    episode_id=getattr(getattr(self.kernel,'world',None),'episode',None),
                     goal_generation=row.get('goal_generation',0),agent_epoch=row['agent_epoch'],attempt_id=row['attempt_id'],agent_turn_id=row['agent_turn'],
                     policy_revision=row['policy_revision'] or None,graph_revision=row['graph_revision'] or None,
                     node_id=node,call_id=call,causal_operation_ids=list(causes))

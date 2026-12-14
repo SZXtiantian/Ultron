@@ -32,8 +32,6 @@ class Models:
         key=uuid.uuid4().hex;row={'id':key,'conversation_id':conversation_id,'state':'queued','chunks':[],'characters':0,'result':None,'queue':'model','purpose':purpose,'created_at':time.time(),'waiting_reason':'queue','kind':capability.kind,
             'owner':{'session_id':conversation_id,'acb_id':None,'source':'client_model'},
             'resource_claims':[c.describe() for c in usage.resources]}
-        row['prompt_sha256']=hashlib.sha256(json.dumps(messages,ensure_ascii=False,sort_keys=True).encode()).hexdigest()
-        row['message_count']=len(messages)
         owner = dict(owner or row['owner'])
         row['owner'] = owner
         store=self.kernel.acbs.store if owner.get('agent_epoch') else None
@@ -56,7 +54,14 @@ class Models:
                 if (auxiliary and not acb['graph_revision'] and 'perception.compare_instance' in self.kernel.catalog.capabilities
                         and acb['budget']['model_calls'] is not None and acb['budget']['model_calls']-acb['spent']['model_calls']<=2):
                     raise AgenticError('budget_reserved','Remaining calls are reserved for policy and verification; use geometry for this binding')
-                from agentic.execution.acb.context import measure
+                if acb['conversation_id']!=conversation_id or owner.get('session_id')!=conversation_id:
+                    raise AgenticError('unauthorized','Different ACB model session')
+                from agentic.execution.acb.context import measure, shared_messages
+                shared=shared_messages(db,acb,messages,getattr(self.kernel.world,'episode',None),
+                                       self.kernel.config.client,max_tokens or 8192,
+                                       owner=owner)
+                row['shared_context']=shared is not messages
+                messages=shared
                 size=measure(messages,acb.get('model_reservations',{}).values())
                 prompt_bound=size['reservation_input']
                 if size['estimated_input']+min(max_tokens or 8192,self.kernel.config.client.get('output_tokens',8192))>self.kernel.config.client.get('context_tokens',64000):
@@ -66,6 +71,8 @@ class Models:
                 reserve(acb,reservation,prompt_bound,max_tokens).update(size)
                 store.event(db,owner['acb_id'],'model.input',dict(owner=owner,messages=messages,reservation=reservation))
 
+        row['prompt_sha256']=hashlib.sha256(json.dumps(messages,ensure_ascii=False,sort_keys=True).encode()).hexdigest()
+        row['message_count']=len(messages)
         verification = verifying_evidence()
         async def transport(messages):
             process = None

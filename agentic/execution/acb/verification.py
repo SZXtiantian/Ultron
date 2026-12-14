@@ -627,7 +627,8 @@ class VerificationDaemon:
     async def _infer(self,c,req,messages):
         row=self.store.read(self.key)
         owner=self.kernel.acbs.agent.owner(row,'verification_shadow',call=req['request_id'],causes=[c.grip_operation_id])
-        owner.update(episode_id=c.episode_id,grip_operation_id=c.grip_operation_id,context_id=c.context_id)
+        owner.update(episode_id=c.episode_id,grip_operation_id=c.grip_operation_id,context_id=c.context_id,
+                     context_until=req['request_created_at'])
         timeout=self.config.request_timeout_s
         token=identity.set(dict(verifying_evidence=True))
         try:

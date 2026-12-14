@@ -1,4 +1,4 @@
-"""Shadow-only retention observations owned by a running ACB lease."""
+"""ACB retention observations. Confirmed failures are published to the existing SWS grip fence."""
 import asyncio
 import json
 import math
@@ -117,6 +117,8 @@ class EvidenceWindow:
     cloud_anchor: tuple | None = None
     depth: dict = field(default_factory=dict)
     relative: dict = field(default_factory=dict)
+    grasp_geometry: tuple | None = None
+    empty_window: list = field(default_factory=list)
 
     def images(self):
         third = self.previous_request
@@ -193,7 +195,7 @@ class VerificationEvent:
     observed_step: int
     evidence_version: int
     evidence_refs: tuple
-    request_id: str
+    request_id: str | None
     model_operation_id: str | None
     status: str
     reason: str
@@ -213,6 +215,16 @@ def depth_measurement(root, before, current, contact, fingers):
                 scope='Original region only. Cannot establish current transport retention.')
 
 
+def pixel_resolution(world,frame,points):
+    import numpy as np
+    with np.load(world.root/'var/data/photos'/frame['artifact_id']/'rgbd.npz',allow_pickle=False) as rgbd:
+        cam=rgbd['base_from_camera']
+        pixel=np.median((points-cam[:3,3])@cam[:3,2])/min(np.diag(rgbd['intrinsics'])[:2])
+    if not np.isfinite(pixel) or pixel<=0:
+        raise ValueError('invalid_depth')
+    return float(pixel)
+
+
 def relative_measurement(world, anchor, current, resolution):
     import numpy as np
     from scipy.spatial import cKDTree
@@ -221,17 +233,88 @@ def relative_measurement(world, anchor, current, resolution):
         return world.gripper_frame(points,frame),points
     ref,_=local(*anchor)
     now,points=local(*current)
-    frame=current[0]
-    with np.load(world.root/'var/data/photos'/frame['artifact_id']/'rgbd.npz',allow_pickle=False) as rgbd:
-        cam=rgbd['base_from_camera']
-        pixel=np.median((points-cam[:3,3])@cam[:3,2])/min(np.diag(rgbd['intrinsics'])[:2])
-    if not np.isfinite(pixel) or pixel<=0:
-        raise ValueError('invalid_depth')
+    pixel=pixel_resolution(world,current[0],points)
     d=cKDTree(ref).query(now,k=1)[0]
-    return dict(available=True,measurement_steps=[anchor[0]['step'],frame['step']],
+    return dict(available=True,measurement_steps=[anchor[0]['step'],current[0]['step']],
         point_cloud_refs=[anchor[1],current[1]],match_ratio=float(np.mean(d<=max(2*resolution,4*pixel))),
         relative_displacement_m=(np.median(now,axis=0)-np.median(ref,axis=0)).tolist(),
         points=len(points),identity='linked_stream_track')
+
+
+def _grasp_geometry(world, c):
+    """Recover the fixed TCP-to-jaw transform from the bound candidate, once per attempt."""
+    import numpy as np
+    from scipy.spatial.transform import Rotation
+    source,info=world.resource(c.source_resource_handle,c.acb_id)
+    with world.store.connection() as db:
+        row=db.execute('SELECT body FROM native_operations WHERE id=? AND acb=?',
+                       (c.plan_operation_id,c.acb_id)).fetchone()
+    plan=json.loads(row[0])['result']
+    if (plan['observation_id'],plan['instance_id'],plan['point_cloud_ref'])!=(
+            source.artifact,source.instance,source.cloud):
+        raise ValueError('foreign_plan_geometry')
+    candidate,=[p for p in plan['candidates'] if p['candidate_id']==c.grasp_candidate_id]
+    folder=(world.root/'var/data/photos'/source.artifact).resolve()
+    audit=world.root/'var/data/photos'/plan['audit_ref']
+    if audit.resolve()!=audit or audit.parent.parent!=folder or audit.name!='plan.json':
+        raise ValueError('foreign_hand_descriptor')
+    descriptor=json.loads(audit.read_bytes())['descriptor']
+    model=np.asarray(candidate['model_pose'])
+    inverse=Rotation.from_quat(candidate['orientation_xyzw']).inv()
+    axes=inverse.as_matrix() @ model[:3,:3]
+    center=inverse.apply(model[:3,3]-candidate['position_m'])+axes @ descriptor['offset_open']
+    # Full finger sweep encloses every opening, including a thin payload at zero readback.
+    half=np.asarray(descriptor['extents_open'])/2
+    if (half.shape!=(3,) or not np.all(half>0) or not np.allclose(axes.T@axes,np.eye(3),atol=1e-5)
+            or not np.isfinite(center).all()):
+        raise ValueError('invalid_hand_geometry')
+    return source,info,world._array(source.artifact,source.cloud),center,axes,half
+
+
+def empty_measurement(world, geometry, frame, record, resolution):
+    """Require positive support and separation evidence. Neither a lost track nor a poor
+    relative cloud match is evidence of an empty grasp.
+    """
+    import numpy as np
+    from scipy.spatial import cKDTree
+    from scipy.spatial.transform import Rotation
+    source,original,reference,center,axes,half=geometry
+    info,digest=world._instance_data(record.artifact,record.instance)
+    if (digest!=record.metadata_digest or info['object_id']!=record.producer_object
+            or info['point_cloud_ref']!=record.cloud or info['name']!=original['name']
+            or record.step!=frame['step'] or record.artifact!=frame['artifact_id']
+            or world.frames[source.step]['camera_id']!=frame['camera_id']):
+        raise ValueError('unlinked_target_geometry')
+    points=world._array(record.artifact,record.cloud)
+    for cloud,meta in ((reference,original),(points,info)):
+        if len(cloud)<24 or len(cloud)!=meta['quality']['points']:
+            raise ValueError('incomplete_cloud')
+    pixel=pixel_resolution(world,frame,points)
+    tolerance=max(2*resolution,4*pixel)
+    if not math.isfinite(tolerance) or resolution<=0:raise ValueError('invalid_resolution')
+    support,now=original['support_z_m'],info['support_z_m']
+    on_support=(abs(support-now)<=tolerance and
+        all(np.min(np.abs(cloud[:,2]-z))<=tolerance and np.median(cloud[:,2])>z+tolerance
+            for cloud,z in ((reference,support),(points,now))))
+    # Compare both visible surfaces in base coordinates. A small exposed fragment
+    # cannot stand in for the full object, even if it fits the original surface.
+    residual=max(float(np.median(cKDTree(a).query(b,k=1)[0]))
+                 for a,b in ((reference,points),(points,reference)))
+    extent_error=float(np.max(np.abs(np.subtract(info['extent_m'],original['extent_m']))))
+    at_source=residual<=tolerance and extent_error<=tolerance
+    # A positive gap on any base axis separates the two entire enclosing boxes.
+    # Include every measured point, even outliers, and the original object envelope.
+    rotation=Rotation.from_quat(frame['tcp_orientation_xyzw'])
+    jaw_center=frame['tcp_position_m']+rotation.apply(center)
+    radius=np.abs(rotation.as_matrix() @ axes) @ half
+    lo=np.minimum(points.min(0),reference.min(0))
+    hi=np.maximum(points.max(0),reference.max(0))
+    gap=float(np.max(np.maximum(lo-jaw_center,jaw_center-hi)-radius))
+    return dict(available=True,source_step=source.step,artifact_id=frame['artifact_id'],
+        resource_handle=record.handle,points=len(points),opening=frame['gripper_opening'],
+        support_before_m=support,support_now_m=now,on_support=bool(on_support),
+        surface_distance_m=residual,extent_error_m=extent_error,at_source=at_source,
+        separation_m=gap,tolerance_m=tolerance,separated=gap>tolerance)
 
 
 class VerificationDaemon:
@@ -375,6 +458,7 @@ class VerificationDaemon:
                     return
 
     def _close(self,e):
+        if self.current and self.current.grip_operation_id==e.operation_id:return
         b=e.changes['binding']
         if not b or b!=self.world.bindings.get(e.operation_id) or b.get('owner_acb')!=self.key:
             self._finish('unbound_closure')
@@ -505,6 +589,12 @@ class VerificationDaemon:
                 if (rec and rec.step==step and rec.session_id==self.world.session_id and
                         rec.artifact==frame['artifact_id'] and self._own(frame)
                         and self.world.canonical(rec.producer_object)==self.world.canonical(c.target_object_id)):
+                    track=(d['session_id'],d['track_id'])
+                    motion=[a-b for a,b in zip(frame['tcp_position_m'],w.close['tcp_position_m'])]
+                    if (step>w.close['step'] and d['status']=='observed' and d['track_valid']
+                            and e.resource_refs[0]==rec.artifact and self._linked(c,rec,track)
+                            and max(motion[2],math.hypot(*motion[:2]))+1e-12>=self.config.initial_lift_m):
+                        self._enqueue(c,'empty',step,(frame,rec,track))
                     sample=(frame,rec.cloud)
                     if not w.cloud_anchor:w.cloud_anchor=sample
                     else:self._enqueue(c,'relative',step,sample)
@@ -519,9 +609,44 @@ class VerificationDaemon:
             c.evidence_version+=1
             self._trigger(c,{'suspected_loss'},step)
 
+    def _linked(self,c,record,track):
+        world=self.world
+        source=world.resources.get(c.source_resource_handle)
+        return (source and source.episode==c.episode_id and source.step<=c.window.before['step']
+            and not world.error and world.bindings.get(c.grip_operation_id,{}).get('handle')==source.handle
+            and record.episode==c.episode_id and record.source=='stream'
+            and record.session_id==world.session_id==track[0] and track[0] is not None
+            and world.registry.get((c.episode_id,*track))==record.producer_object
+            and world.canonical(record.producer_object)==world.canonical(source.producer_object)
+            and (not source.session_id or (source.session_id==record.session_id
+                 and source.producer_object==record.producer_object)))
+
+    def _check_empty(self,c,sample,value):
+        frame,record,track=sample
+        step=frame['step']
+        window=c.window.empty_window
+        if window and (window[-1]['step']!=step-1 or window[-1]['track']!=track):
+            window.clear()
+        if (not self._valid(c) or not self._linked(c,record,track)
+                or not all(value.get(k) for k in ('on_support','at_source','separated'))):
+            window.clear()
+            return
+        window.append(dict(step=step,track=track,artifact=record.artifact,handle=record.handle))
+        value['consecutive']=len(window)
+        if len(window)<3:return
+        c.status='FAIL'
+        c.phase='FAILED'
+        c.pending_trigger_reasons.clear()
+        refs=[c.source_resource_handle,c.window.close['artifact_id']]
+        for m in window:refs.extend((m['artifact'],m['handle']))
+        self._publish(c,VerificationEvent('verification.failed',self.key,c.episode_id,
+            c.grasp_generation,c.grip_operation_id,step,value['evidence_version'],tuple(refs),
+            None,None,'FAIL','target_remains_at_source_while_gripper_separated','grasp_failed'),
+            'physical_rule',[m['step'] for m in window])
+
     def _enqueue(self,c,kind,step,sample=None):
         future=asyncio.get_running_loop().create_future()
-        getattr(c.window,kind)[step]=future
+        if kind!='empty':getattr(c.window,kind)[step]=future
         self.measurements.put_nowait((c,kind,step,c.evidence_version,sample,future))
 
     async def _measure(self):
@@ -529,7 +654,9 @@ class VerificationDaemon:
         while True:
             c,kind,step,version,sample,future=await self.measurements.get()
             try:
-                if c.closed:continue
+                if c.closed or (kind=='empty' and not self._valid(c)):
+                    future.cancel()
+                    continue
                 w=c.window
                 if kind=='depth':
                     f=self.world.frames[step]
@@ -539,7 +666,12 @@ class VerificationDaemon:
                         w.before,f,c.contact,fingers)
                 else:
                     res=self.kernel.catalog.get('robot.move_tip').metadata['physical_contract']['position_resolution_m']
-                    value=await asyncio.to_thread(relative_measurement,self.world,w.cloud_anchor,sample,res)
+                    if kind=='empty':
+                        if w.grasp_geometry is None:
+                            w.grasp_geometry=await asyncio.to_thread(_grasp_geometry,self.world,c)
+                        value=await asyncio.to_thread(empty_measurement,self.world,w.grasp_geometry,*sample[:2],res)
+                    else:
+                        value=await asyncio.to_thread(relative_measurement,self.world,w.cloud_anchor,sample,res)
             except Exception as exc:
                 value=dict(available=False,valid=False,missing_reason=str(exc))
             finally:
@@ -547,6 +679,7 @@ class VerificationDaemon:
                 if c.closed:future.cancel()
             if not future.done():
                 value.update(evidence_version=version,observed_step=step)
+                if kind=='empty':self._check_empty(c,sample,value)
                 future.set_result(value)
                 self.log('measurement',c,measurement=kind,**value)
 
@@ -714,9 +847,22 @@ class VerificationDaemon:
         event=VerificationEvent(kind,self.key,c.episode_id,c.grasp_generation,c.grip_operation_id,
             req['current_request_step'],req['evidence_version'],tuple(req['frame_refs']),req['request_id'],
             req['model_operation_id'],req['model_status'],req['model_reason'],req.get('failure_type'))
-        data=asdict(event)
+        self._publish(c,event,'vlm',req.get('evidence_steps',[]))
+
+    def _publish(self,c,event,source,steps):
+        kind=event.event_type
+        if kind=='verification.failed' and c.failure_event:return
+        data=dict(asdict(event),source=source,event=event.failure_type,evidence_steps=steps)
         if not self.journal(kind,dict(c.binding(),**data)):return
-        if kind=='verification.failed':c.failure_event=data
-        self.log(kind,c,**data)
-        self.world.emit(kind,owner=self.key,operation=req['model_operation_id'],step=event.observed_step,
+        if kind=='verification.failed':
+            c.failure_event=data
+            prior=self.world.retention(self.key,c.grip_operation_id)
+        data.update(published_at=time.time(),device_step_at_publication=self.world.latest_device_step)
+        self.world.emit(kind,owner=self.key,operation=event.model_operation_id,step=event.observed_step,
                         refs=event.evidence_refs,verification=data)
+        if kind=='verification.failed':
+            held=self.world.retention(self.key,c.grip_operation_id)
+            data['kernel_accepted']=bool(held and held is not prior and held['monitor_status']=='LOST'
+                and held['status']=='FAIL' and held['observed_step']==event.observed_step
+                and held['evidence_refs']==list(event.evidence_refs))
+        self.log(kind,c,**data)

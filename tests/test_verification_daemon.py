@@ -535,3 +535,208 @@ class ShadowTests(unittest.IsolatedAsyncioTestCase):
                       dict(content='{"status":"FAIL","event":"other","reason":"x","evidence_steps":[90]}'),
                       dict(content='{"status":"PASS","event":null,"reason":"x","evidence_steps":[99]}')]:
             with self.assertRaises(ValueError):parse_result(reply,{90})
+
+    def stream_cloud(self,f,points,*,support=0.,track=1,missing=False):
+        import numpy as np
+        from PIL import Image
+        step=f['step']
+        frame=f['artifact_id']
+        path=self.w.root/'var/data/photos'/frame
+        folder=path/'instance-test'
+        folder.mkdir()
+        mask=np.ones((len(points),1),dtype=np.uint8)
+        Image.fromarray(mask).save(folder/'mask.png')
+        np.save(folder/'points.npy',points)
+        camera=np.diag([1.,-1.,-1.,1.])
+        camera[2,3]=.5
+        np.savez(path/'rgbd.npz',intrinsics=np.diag([500,500,1]),
+                 base_from_camera=camera,
+                 depth_m=np.full((len(points),1),.5))
+        info=dict(status='PASS',frame_id='base',observation_id=frame,step=step,instance_id='test',
+            name='object',object_id='target',mask_ref=frame+'/instance-test/mask.png',
+            point_cloud_ref=frame+'/instance-test/points.npy',support_z_m=support,
+            extent_m=np.ptp(points,axis=0).tolist(),quality=dict(points=len(points)))
+        (folder/'instance.json').write_text(json.dumps(info))
+        changes=[]
+        handle=self.w._publish(info,SimpleNamespace(id='stream'+str(step)),'stream',changes,'stream')
+        state=dict(visible=True,last_seen_step=step,track_id=track,session_id='stream',
+                   status='observed',resource_handle=handle,object_id='target')
+        if missing:(folder/'points.npy').unlink()
+        self.w.commit(step,changes+[('object','target',state)])
+        return handle
+
+    async def physical_close(self,active=True):
+        import numpy as np
+        from agentic.adapters.robot_ladder import LadderRobot
+        from agentic.kernel.catalog import Catalog
+        self.k.catalog=Catalog()
+        LadderRobot(self.k.config).register(self.k.catalog)
+        self.k.effects.world=self.w
+        f=self.frame(74,z=.08,motion='approach')
+        self.points=np.array([[x,y,z] for x in np.linspace(-.04,.04,21)
+                              for y in (-.006,.006) for z in (0.,.015,.025)])
+        handle=self.stream_cloud(f,self.points)
+        with self.store.transaction() as db:
+            db.execute('INSERT INTO native_artifacts VALUES(?,?,?,?)',(f['artifact_id'],uuid4().hex,self.key,'{}'))
+        folder=self.w.root/'var/data/photos'/f['artifact_id']/'grasp-test'
+        folder.mkdir()
+        (folder/'plan.json').write_text(json.dumps(dict(
+            descriptor=dict(offset_open=[0,0,0],extents_open=[.05,.03,.04]))))
+        self.w.commit(74,[('binding',self.plan,dict(owner_acb=self.key,handle=handle,plan_operation=self.plan))])
+        self.notice('grasp.plan',self.plan,dict(observation_id=f['artifact_id'],instance_id='test',
+            point_cloud_ref=self.w.resources[handle].cloud,audit_ref=f['artifact_id']+'/grasp-test/plan.json',
+            candidates=[dict(candidate_id='selected',position_m=[0,0,.02],orientation_xyzw=[0,0,0,1],
+                             model_pose=[[1,0,0,0],[0,1,0,0],[0,0,1,.02],[0,0,0,1]])]))
+        self.frame(75,motion='contact')
+        self.notice('robot.move_tip','contact',dict(command_completed=True,target_reached=True,position_m=[0,0,.02]))
+        self.notice('robot.set_gripper',self.grip,opening=0.)
+        self.frame(76,motion=self.grip)
+        binding=dict(owner_acb=self.key,handle=handle,grip_operation=self.grip,contact_operation='contact',
+                     candidate='selected',plan_operation=self.plan)
+        changes=[('binding',self.grip,binding)]
+        if active:
+            self.k.effects.before(SimpleNamespace(task_id=self.key,id=self.grip),
+                self.k.catalog.get('robot.set_gripper'),dict(opening=0.))
+            rel=dict(subject='target',predicate='held_by',object='gripper',status='UNKNOWN',
+                     **self.w._grip_scope(binding,76))
+            changes.append(('relation',('target','held_by','gripper'),rel))
+        self.w.commit(76,changes)
+        self.notice('robot.set_gripper',self.grip,dict(command_completed=True,target_opening=0.,
+                    stable=True,opening=.44,target_reached=False))
+        await self.flush()
+        self.assertEqual(self.d.current.phase,'MONITORING')
+
+    async def observed(self,step,points=None,*,x=0.,z=.08,angle=0.,opening=.44,**kwargs):
+        f=self.frame(step,x=x,z=z,angle=angle,opening=opening)
+        self.stream_cloud(f,self.points if points is None else points,**kwargs)
+        await self.flush()
+        await self.d.measurements.join()
+
+    async def test_empty_while_model_busy_late_pass_cannot_override(self):
+        await self.physical_close()
+        await self.observed(77)
+        await self.request()
+        await self.observed(78)
+        c=self.d.current
+        self.assertIsNone(c.failure_event)
+        await self.observed(79)
+        self.assertTrue(c.failure_event['kernel_accepted'])
+        self.assertEqual(c.failure_event['evidence_steps'],[77,78,79])
+        self.assertEqual(c.failure_event['source'],'physical_rule')
+        self.assertIsNone(c.failure_event['model_operation_id'])
+        self.assertEqual(self.w.retention(self.key,self.grip)['monitor_status'],'LOST')
+        with self.assertRaises(AgenticError) as exc:
+            self.k.effects.before(SimpleNamespace(task_id=self.key,id='next'),
+                self.k.catalog.get('robot.move_tip'),dict(position_m=[.1,0,.08]))
+        self.assertEqual(exc.exception.code,'precondition_failed')
+        await self.answer('PASS')
+        self.w.emit('gripper.closed',owner=self.key,operation=self.grip,step=76,
+                    binding=self.w.bindings[self.grip],receipt=c.closure)
+        await self.observed(80)
+        self.assertIs(self.d.current,c)
+        self.assertEqual(c.status,'FAIL')
+        self.assertTrue(c.last_completed_request['discarded'])
+        self.assertEqual(self.sub.queue.qsize(),1)
+
+    async def test_physical_failure_overrides_previous_pass(self):
+        await self.physical_close()
+        await self.observed(77)
+        await self.request()
+        await self.answer('PASS')
+        for step in (78,79):await self.observed(step)
+        self.assertEqual(self.d.current.failure_event['event'],'grasp_failed')
+        self.assertEqual(len(self.fake.calls),1)
+
+    async def test_shadow_event_without_active_kernel_grip(self):
+        await self.physical_close(active=False)
+        await self.observed(77)
+        await self.request()
+        await self.answer('UNKNOWN')
+        for step in (78,79):await self.observed(step)
+        self.assertFalse(self.d.current.failure_event['kernel_accepted'])
+        self.assertFalse(self.w.relations)
+
+    async def test_empty_window_breaks_on_occlusion_conflict_gap_or_missing_cloud(self):
+        await self.physical_close()
+        step=77
+        for mode in ('conflict','hidden','gap','missing','track'):
+            await self.observed(step)
+            await self.observed(step+1)
+            if mode=='missing':await self.observed(step+2,missing=True)
+            elif mode=='track':await self.observed(step+2,track=2)
+            elif mode!='gap':
+                self.frame(step+2,z=.08)
+                self.visible(step+2,False,conflict=mode=='conflict')
+            step+=3
+        await self.observed(step)
+        self.assertIsNone(self.d.current.failure_event)
+        self.assertEqual(len(self.d.current.window.empty_window),1)
+
+    async def test_zero_opening_insufficient_lift_or_partial_jaw_overlap(self):
+        await self.physical_close()
+        for i in range(3):
+            await self.observed(77+i,z=.039,opening=0.)
+        self.assertFalse(self.d.current.window.empty_window)
+        for i in range(3):
+            # One point remains in the possible swept volume. No trimming.
+            points=self.points.copy()
+            points[-1]=[0.,0.,.05]
+            await self.observed(80+i,points,z=.06,opening=0.)
+        self.assertIsNone(self.d.current.failure_event)
+        self.assertFalse(self.d.current.window.empty_window)
+
+    async def test_positive_gap_inside_uncertainty_is_not_complete_separation(self):
+        await self.physical_close()
+        for step in (77,78,79):
+            await self.observed(step,z=.05,opening=0.)
+        values=[json.loads(line) for line in (self.d.directory/'verification-events.jsonl').read_text().splitlines()]
+        gaps=[v for v in values if v.get('measurement')=='empty']
+        self.assertEqual(len(gaps),3)
+        for v in gaps:
+            self.assertTrue(v['at_source'] and v['on_support'])
+            self.assertLess(0,v['separation_m'])
+            self.assertLess(v['separation_m'],v['tolerance_m'])
+        self.assertIsNone(self.d.current.failure_event)
+
+    async def test_release_fence_invalidates_queued_third_sample(self):
+        import threading
+        from agentic.execution.acb import verification
+        await self.physical_close()
+        await self.observed(77)
+        await self.observed(78)
+        ready,proceed=threading.Event(),threading.Event()
+        measure=verification.empty_measurement
+        def delayed(*args):
+            result=measure(*args)
+            ready.set()
+            proceed.wait(2)
+            return result
+        with patch.object(verification,'empty_measurement',delayed):
+            self.stream_cloud(self.frame(79,z=.08),self.points)
+            try:
+                self.assertTrue(await asyncio.to_thread(ready.wait,2))
+                self.notice('robot.set_gripper','release',opening=1.)
+            finally:
+                proceed.set()
+            await self.d.measurements.join()
+        self.assertIsNone(self.d.current.failure_event)
+        self.assertNotEqual(self.d.current.status,'FAIL')
+
+    async def test_partial_target_changed_support_and_displaced_object(self):
+        await self.physical_close()
+        for i in range(3):await self.observed(77+i,self.points[:42])
+        for i in range(3):await self.observed(80+i,support=-.02)
+        for i in range(3):await self.observed(83+i,self.points+[.15,0,0])
+        self.assertFalse(self.d.current.window.empty_window)
+        self.assertIsNone(self.d.current.failure_event)
+
+    async def test_held_target_rotates_slides_and_translates(self):
+        from scipy.spatial.transform import Rotation
+        await self.physical_close()
+        for i in range(5):
+            q=Rotation.from_euler('z',30*i,degrees=True)
+            points=q.apply(self.points+[.002*i,0,-.02])+[.04*i,0,.08]
+            await self.observed(77+i,points,x=.04*i,angle=30*i,opening=.44-.02*i)
+        self.assertFalse(self.d.current.window.empty_window)
+        self.assertIsNone(self.d.current.failure_event)
+        self.assertTrue(self.d.current.window.relative[81].result()['available'])

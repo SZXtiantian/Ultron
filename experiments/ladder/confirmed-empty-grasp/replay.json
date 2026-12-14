@@ -1,0 +1,1458 @@
+[
+  {
+    "case": "umb14-B05",
+    "start": 104,
+    "end": 111,
+    "episode": "20261213T173148Z-all10_plate-fdd97a",
+    "grip": "1aa0711f5bcc477eb425baa7547abdab",
+    "source": "sws:7a4251c1682f4e0fa1f4df4b8f9402350d610477fc0c270d88a73603decd5148",
+    "source_step": 73,
+    "track": 0,
+    "object_id": "9f737688c1f056ff93a2f79b69eb0a77",
+    "session": "9b86fbf8afbc475898d487a2a100006c",
+    "projection_check": [
+      {
+        "step": 73,
+        "handle": "sws:7a4251c1682f4e0fa1f4df4b8f9402350d610477fc0c270d88a73603decd5148",
+        "points": 4504,
+        "mask_pixels": 4507,
+        "support_z_m": 0.0007862848157954849,
+        "cloud_exact": true
+      },
+      {
+        "step": 104,
+        "handle": "sws:5004c4b3b7f9c2ccb50ae1ea024b6bbf7687d1c15ba5204c9f91e4b639ad138f",
+        "points": 4174,
+        "mask_pixels": 4588,
+        "support_z_m": 0.0007890188187843483,
+        "cloud_exact": true
+      },
+      {
+        "step": 105,
+        "handle": "sws:4d7507a388f5aa14e752c89fb0c566a6c5750b587e7d64a254d7f1f9cdf428ac",
+        "points": 4541,
+        "mask_pixels": 4881,
+        "support_z_m": 0.0006955537866169537,
+        "cloud_exact": true
+      },
+      {
+        "step": 106,
+        "handle": "sws:124f3ba153b627f91e47d177db5340f860125a7addf95e6d910f697b5277cff5",
+        "points": 4528,
+        "mask_pixels": 4940,
+        "support_z_m": 0.0008013502120943761,
+        "cloud_exact": true
+      },
+      {
+        "step": 107,
+        "handle": "sws:483fd3d01446f2c4c607827731cf1158ab4e0e597ccf16679d61600871d23587",
+        "points": 4497,
+        "mask_pixels": 4850,
+        "support_z_m": 0.0007890184980813286,
+        "cloud_exact": true
+      },
+      {
+        "step": 108,
+        "handle": "sws:9e89c67608481f38ee76c0aa7dfef67b1eb904ae419ae6e4063a1b77792c40a6",
+        "points": 4500,
+        "mask_pixels": 4690,
+        "support_z_m": 0.0007890186584328385,
+        "cloud_exact": true
+      },
+      {
+        "step": 109,
+        "handle": "sws:3f9cb5bbd6bbc8f80560314900b871cda3f7b2b42de9bd6855dcddc51ff7c3ad",
+        "points": 4510,
+        "mask_pixels": 4723,
+        "support_z_m": 0.0007890188333617432,
+        "cloud_exact": true
+      },
+      {
+        "step": 110,
+        "handle": "sws:53c77b39573346af937d6fc26beb9e20def9fdb71f065f0912f3f3f1dfbf395a",
+        "points": 4598,
+        "mask_pixels": 4756,
+        "support_z_m": 0.0007890204514542642,
+        "cloud_exact": true
+      },
+      {
+        "step": 111,
+        "handle": "sws:c5484f4d6d63b6ec9f1d353c7da9b937e1761bb9b932a3042b34bbffccc37a52",
+        "points": 4655,
+        "mask_pixels": 4791,
+        "support_z_m": 0.0007979979708730434,
+        "cloud_exact": true
+      }
+    ],
+    "measurement_timing": [
+      {
+        "step": 104,
+        "device_step": 111,
+        "exposure": 1797183468.3356173,
+        "commit": 1797183484.5610106
+      },
+      {
+        "step": 105,
+        "device_step": 111,
+        "exposure": 1797183469.0523708,
+        "commit": 1797183485.6622226
+      },
+      {
+        "step": 106,
+        "device_step": 111,
+        "exposure": 1797183469.7540843,
+        "commit": 1797183486.5005274
+      },
+      {
+        "step": 107,
+        "device_step": 111,
+        "exposure": 1797183470.2399678,
+        "commit": 1797183487.5522134
+      },
+      {
+        "step": 108,
+        "device_step": 111,
+        "exposure": 1797183470.6580036,
+        "commit": 1797183488.6307566
+      },
+      {
+        "step": 109,
+        "device_step": 111,
+        "exposure": 1797183471.324143,
+        "commit": 1797183489.7253718
+      },
+      {
+        "step": 110,
+        "device_step": 111,
+        "exposure": 1797183471.7238119,
+        "commit": 1797183490.9155164
+      },
+      {
+        "step": 111,
+        "device_step": 111,
+        "exposure": 1797183472.2418923,
+        "commit": 1797183492.2317584
+      }
+    ],
+    "relative_match": [
+      [
+        105,
+        0.36071349922924467
+      ],
+      [
+        106,
+        0.0803886925795053
+      ],
+      [
+        107,
+        0.01089615299088281
+      ],
+      [
+        108,
+        0.0
+      ],
+      [
+        109,
+        0.0
+      ]
+    ],
+    "measurements": [
+      {
+        "step": 105,
+        "lift_m": 0.023505345010852732,
+        "artifact_id": "f61c327e144b4f57a03f802cea06fc2b",
+        "resource_handle": "sws:4d7507a388f5aa14e752c89fb0c566a6c5750b587e7d64a254d7f1f9cdf428ac",
+        "points": 4541,
+        "opening": 0.016974836587905884,
+        "support_before_m": 0.0007862848157954849,
+        "support_now_m": 0.0006955537866169537,
+        "on_support": true,
+        "surface_distance_m": 0.005449476024248376,
+        "extent_error_m": 0.00025446687803820645,
+        "at_source": true,
+        "separation_m": -0.0027651265102131076,
+        "tolerance_m": 0.01,
+        "separated": false,
+        "consecutive": null
+      },
+      {
+        "step": 106,
+        "lift_m": 0.03267379538162073,
+        "artifact_id": "3bc6cb4ece2e465793a78e7dc49ac1be",
+        "resource_handle": "sws:124f3ba153b627f91e47d177db5340f860125a7addf95e6d910f697b5277cff5",
+        "points": 4528,
+        "opening": 0.0,
+        "support_before_m": 0.0007862848157954849,
+        "support_now_m": 0.0008013502120943761,
+        "on_support": true,
+        "surface_distance_m": 0.0054316929526932005,
+        "extent_error_m": 0.0002395694287898667,
+        "at_source": true,
+        "separation_m": 0.006034632656504592,
+        "tolerance_m": 0.01,
+        "separated": false,
+        "consecutive": null
+      },
+      {
+        "step": 107,
+        "lift_m": 0.03618499414461245,
+        "artifact_id": "739ebd23b07d43e79d07921836b9bb1d",
+        "resource_handle": "sws:483fd3d01446f2c4c607827731cf1158ab4e0e597ccf16679d61600871d23587",
+        "points": 4497,
+        "opening": 0.0,
+        "support_before_m": 0.0007862848157954849,
+        "support_now_m": 0.0007890184980813286,
+        "on_support": true,
+        "surface_distance_m": 0.005282933608476545,
+        "extent_error_m": 0.00018033832082707535,
+        "at_source": true,
+        "separation_m": 0.01020624384494171,
+        "tolerance_m": 0.01,
+        "separated": true,
+        "consecutive": 1
+      },
+      {
+        "step": 108,
+        "lift_m": 0.03754857830188862,
+        "artifact_id": "d27e30602ae64d5bbe60bb650de43363",
+        "resource_handle": "sws:9e89c67608481f38ee76c0aa7dfef67b1eb904ae419ae6e4063a1b77792c40a6",
+        "points": 4500,
+        "opening": 0.0,
+        "support_before_m": 0.0007862848157954849,
+        "support_now_m": 0.0007890186584328385,
+        "on_support": true,
+        "surface_distance_m": 0.005288371466942306,
+        "extent_error_m": 0.00018033846296422462,
+        "at_source": true,
+        "separation_m": 0.011651896400639863,
+        "tolerance_m": 0.01,
+        "separated": true,
+        "consecutive": 2
+      },
+      {
+        "step": 109,
+        "lift_m": 0.038089427940715744,
+        "artifact_id": "94c964825940402689146cf27b7f9fb1",
+        "resource_handle": "sws:3f9cb5bbd6bbc8f80560314900b871cda3f7b2b42de9bd6855dcddc51ff7c3ad",
+        "points": 4510,
+        "opening": 0.0,
+        "support_before_m": 0.0007862848157954849,
+        "support_now_m": 0.0007890188333617432,
+        "on_support": true,
+        "surface_distance_m": 0.0048041037319758164,
+        "extent_error_m": 0.0006024963258277234,
+        "at_source": true,
+        "separation_m": 0.012233092056812327,
+        "tolerance_m": 0.01,
+        "separated": true,
+        "consecutive": 3
+      }
+    ],
+    "daemon_status": "FAIL",
+    "model_calls": 0,
+    "failure": {
+      "event_type": "verification.failed",
+      "owner_acb_id": "c5ee42ee72ff46d9a22e1051559342e5",
+      "episode_id": "20261213T173148Z-all10_plate-fdd97a",
+      "grasp_generation": 1,
+      "grip_operation_id": "1aa0711f5bcc477eb425baa7547abdab",
+      "observed_step": 109,
+      "evidence_version": 7,
+      "evidence_refs": [
+        "sws:7a4251c1682f4e0fa1f4df4b8f9402350d610477fc0c270d88a73603decd5148",
+        "6d6316662e034f65bceda03d2152e308",
+        "739ebd23b07d43e79d07921836b9bb1d",
+        "sws:483fd3d01446f2c4c607827731cf1158ab4e0e597ccf16679d61600871d23587",
+        "d27e30602ae64d5bbe60bb650de43363",
+        "sws:9e89c67608481f38ee76c0aa7dfef67b1eb904ae419ae6e4063a1b77792c40a6",
+        "94c964825940402689146cf27b7f9fb1",
+        "sws:3f9cb5bbd6bbc8f80560314900b871cda3f7b2b42de9bd6855dcddc51ff7c3ad"
+      ],
+      "request_id": null,
+      "model_operation_id": null,
+      "status": "FAIL",
+      "reason": "target_remains_at_source_while_gripper_separated",
+      "failure_type": "grasp_failed",
+      "source": "physical_rule",
+      "event": "grasp_failed",
+      "evidence_steps": [
+        107,
+        108,
+        109
+      ],
+      "published_at": 1797258066.3446167,
+      "device_step_at_publication": 111,
+      "kernel_accepted": true
+    },
+    "published_utc": "2026-12-14T14:21:06.344617+00:00",
+    "admission_probe": {
+      "code": "precondition_failed",
+      "details": {
+        "command_may_have_been_sent": false,
+        "grip_operation": "1aa0711f5bcc477eb425baa7547abdab",
+        "reason": "grasp_failed",
+        "reobserve_before_replanning": true
+      }
+    }
+  },
+  {
+    "case": "umb14-B05",
+    "start": 168,
+    "end": 176,
+    "episode": "20261213T173148Z-all10_plate-fdd97a",
+    "grip": "9e3a5dce33864ad797e9cd9e56ec9fe6",
+    "source": "sws:e279e999d6fcea62dfccd0338d016edac37a74c3aefc07e1e2aec58d86c2db7b",
+    "source_step": 133,
+    "track": 1,
+    "object_id": "288496ff213450b08aa7a4a76f084590",
+    "session": "9b86fbf8afbc475898d487a2a100006c",
+    "projection_check": [
+      {
+        "step": 133,
+        "handle": "sws:e279e999d6fcea62dfccd0338d016edac37a74c3aefc07e1e2aec58d86c2db7b",
+        "points": 4959,
+        "mask_pixels": 4999,
+        "support_z_m": 0.0007862838677020478,
+        "cloud_exact": true
+      },
+      {
+        "step": 168,
+        "handle": "sws:d25a285d7eaa4ee1c46311bfad48e41bd2a303f327f18381158c1303b5b43b25",
+        "points": 1591,
+        "mask_pixels": 1626,
+        "support_z_m": 0.0007750127906765436,
+        "cloud_exact": true
+      },
+      {
+        "step": 169,
+        "handle": "sws:4020fed383260eabceee8297189a965c51d176c423f37662823d2f566d2e03e1",
+        "points": 1833,
+        "mask_pixels": 1864,
+        "support_z_m": 0.00076995501705035,
+        "cloud_exact": true
+      },
+      {
+        "step": 170,
+        "handle": "sws:8ec74cbbcb462f45e5a542b7ea0e645d4ae714078654cac7fc33c8caa416d6c9",
+        "points": 3067,
+        "mask_pixels": 3072,
+        "support_z_m": 0.0009714655586469667,
+        "cloud_exact": true
+      },
+      {
+        "step": 171,
+        "handle": "sws:818a7e486a3db70d8fbcad64b96ab0ef9ef44f852e30b14c23962f7f5fdf2902",
+        "points": 3656,
+        "mask_pixels": 3656,
+        "support_z_m": 0.0008025167873534356,
+        "cloud_exact": true
+      },
+      {
+        "step": 172,
+        "handle": "sws:5c1f4a292e70455bb974ba66f2a2856951cb2c7a35a2fc9644e89a6838989151",
+        "points": 3826,
+        "mask_pixels": 3826,
+        "support_z_m": 0.0007979994377211863,
+        "cloud_exact": true
+      },
+      {
+        "step": 173,
+        "handle": "sws:573602304fadac21074b58dc6c5ae773bbb6bb31f80ba89558214d314c3e20e9",
+        "points": 3888,
+        "mask_pixels": 3888,
+        "support_z_m": 0.0007979994518255151,
+        "cloud_exact": true
+      },
+      {
+        "step": 174,
+        "handle": "sws:b181813cec96b2f6dfbff46c8d71dbbdca4e3c418edd78e0de05a155740d68be",
+        "points": 3860,
+        "mask_pixels": 3861,
+        "support_z_m": 0.0008025166159136288,
+        "cloud_exact": true
+      },
+      {
+        "step": 175,
+        "handle": "sws:16b69fbfdc994004c557bf8431637acdcae407b0fe5fca05e7e7c858a0f51a3a",
+        "points": 3857,
+        "mask_pixels": 3864,
+        "support_z_m": 0.0007979993107824213,
+        "cloud_exact": true
+      },
+      {
+        "step": 176,
+        "handle": "sws:3dc581469113d60a928b90af23b7ef3b16826f8c4bea7620e77b6310fd7c65ee",
+        "points": 3778,
+        "mask_pixels": 3778,
+        "support_z_m": 0.0007979992543651615,
+        "cloud_exact": true
+      }
+    ],
+    "measurement_timing": [
+      {
+        "step": 168,
+        "device_step": 176,
+        "exposure": 1797183789.9717875,
+        "commit": 1797183806.6813958
+      },
+      {
+        "step": 169,
+        "device_step": 176,
+        "exposure": 1797183790.481178,
+        "commit": 1797183808.1053839
+      },
+      {
+        "step": 170,
+        "device_step": 176,
+        "exposure": 1797183791.2408552,
+        "commit": 1797183808.8322759
+      },
+      {
+        "step": 171,
+        "device_step": 176,
+        "exposure": 1797183791.5648875,
+        "commit": 1797183809.6006918
+      },
+      {
+        "step": 172,
+        "device_step": 176,
+        "exposure": 1797183792.203667,
+        "commit": 1797183810.346125
+      },
+      {
+        "step": 173,
+        "device_step": 176,
+        "exposure": 1797183792.5331976,
+        "commit": 1797183811.1229389
+      },
+      {
+        "step": 174,
+        "device_step": 176,
+        "exposure": 1797183793.1449523,
+        "commit": 1797183812.3295715
+      },
+      {
+        "step": 175,
+        "device_step": 176,
+        "exposure": 1797183793.483438,
+        "commit": 1797183813.4728694
+      },
+      {
+        "step": 176,
+        "device_step": 176,
+        "exposure": 1797183794.0148988,
+        "commit": 1797183814.6975434
+      }
+    ],
+    "relative_match": [
+      [
+        169,
+        0.9039825422804146
+      ],
+      [
+        170,
+        0.00097815454841865
+      ],
+      [
+        171,
+        0.0010940919037199124
+      ],
+      [
+        172,
+        0.0010454783063251437
+      ],
+      [
+        173,
+        0.00102880658436214
+      ],
+      [
+        174,
+        0.00025906735751295336
+      ],
+      [
+        175,
+        0.0005185377236193933
+      ],
+      [
+        176,
+        0.0
+      ]
+    ],
+    "measurements": [
+      {
+        "step": 169,
+        "lift_m": 0.02195198953307559,
+        "artifact_id": "af64a0c4760b4025a2e422f5b58f4dbb",
+        "resource_handle": "sws:4020fed383260eabceee8297189a965c51d176c423f37662823d2f566d2e03e1",
+        "points": 1833,
+        "opening": 0.0,
+        "support_before_m": 0.0007862838677020478,
+        "support_now_m": 0.00076995501705035,
+        "on_support": true,
+        "surface_distance_m": 0.00987382596272253,
+        "extent_error_m": 0.05886256178444231,
+        "at_source": false,
+        "separation_m": -0.0511385331460009,
+        "tolerance_m": 0.01,
+        "separated": false,
+        "consecutive": null
+      },
+      {
+        "step": 170,
+        "lift_m": 0.05379029553983514,
+        "artifact_id": "09fafac98a424ad2a2ea3f7912714af9",
+        "resource_handle": "sws:8ec74cbbcb462f45e5a542b7ea0e645d4ae714078654cac7fc33c8caa416d6c9",
+        "points": 3067,
+        "opening": 0.0,
+        "support_before_m": 0.0007862838677020478,
+        "support_now_m": 0.0009714655586469667,
+        "on_support": true,
+        "surface_distance_m": 0.009438567936258021,
+        "extent_error_m": 0.03529703973077303,
+        "at_source": false,
+        "separation_m": -0.012556722966936364,
+        "tolerance_m": 0.01,
+        "separated": false,
+        "consecutive": null
+      },
+      {
+        "step": 171,
+        "lift_m": 0.06719306217235478,
+        "artifact_id": "2babf4f6269b47b287848e2ad86a378e",
+        "resource_handle": "sws:818a7e486a3db70d8fbcad64b96ab0ef9ef44f852e30b14c23962f7f5fdf2902",
+        "points": 3656,
+        "opening": 0.0,
+        "support_before_m": 0.0007862838677020478,
+        "support_now_m": 0.0008025167873534356,
+        "on_support": true,
+        "surface_distance_m": 0.009263912186444678,
+        "extent_error_m": 0.015274764564979393,
+        "at_source": false,
+        "separation_m": -0.058137590497077105,
+        "tolerance_m": 0.01,
+        "separated": false,
+        "consecutive": null
+      },
+      {
+        "step": 172,
+        "lift_m": 0.07211049120906758,
+        "artifact_id": "ff54d4052da541cdbec9abd961bf6654",
+        "resource_handle": "sws:5c1f4a292e70455bb974ba66f2a2856951cb2c7a35a2fc9644e89a6838989151",
+        "points": 3826,
+        "opening": 0.0,
+        "support_before_m": 0.0007862838677020478,
+        "support_now_m": 0.0007979994377211863,
+        "on_support": true,
+        "surface_distance_m": 0.009377018765381518,
+        "extent_error_m": 0.007360916924011113,
+        "at_source": true,
+        "separation_m": -0.056406006031905806,
+        "tolerance_m": 0.01,
+        "separated": false,
+        "consecutive": null
+      },
+      {
+        "step": 173,
+        "lift_m": 0.07390649686923437,
+        "artifact_id": "9313bfef70d04c7bb5881219ba9547e8",
+        "resource_handle": "sws:573602304fadac21074b58dc6c5ae773bbb6bb31f80ba89558214d314c3e20e9",
+        "points": 3888,
+        "opening": 0.0,
+        "support_before_m": 0.0007862838677020478,
+        "support_now_m": 0.0007979994518255151,
+        "on_support": true,
+        "surface_distance_m": 0.009184786650766844,
+        "extent_error_m": 0.005027008693114066,
+        "at_source": true,
+        "separation_m": -0.057474076043809066,
+        "tolerance_m": 0.01,
+        "separated": false,
+        "consecutive": null
+      },
+      {
+        "step": 174,
+        "lift_m": 0.0745694062268514,
+        "artifact_id": "693354ae13094af8ab706138d64fe3ad",
+        "resource_handle": "sws:b181813cec96b2f6dfbff46c8d71dbbdca4e3c418edd78e0de05a155740d68be",
+        "points": 3860,
+        "opening": 0.0,
+        "support_before_m": 0.0007862838677020478,
+        "support_now_m": 0.0008025166159136288,
+        "on_support": true,
+        "surface_distance_m": 0.009013709386756151,
+        "extent_error_m": 0.005601868450619996,
+        "at_source": true,
+        "separation_m": -0.01205063504589863,
+        "tolerance_m": 0.01,
+        "separated": false,
+        "consecutive": null
+      },
+      {
+        "step": 175,
+        "lift_m": 0.07481768193138978,
+        "artifact_id": "606216a88d224fd8a403c9421d69e25d",
+        "resource_handle": "sws:16b69fbfdc994004c557bf8431637acdcae407b0fe5fca05e7e7c858a0f51a3a",
+        "points": 3857,
+        "opening": 0.0,
+        "support_before_m": 0.0007862838677020478,
+        "support_now_m": 0.0007979993107824213,
+        "on_support": true,
+        "surface_distance_m": 0.008850333010250537,
+        "extent_error_m": 0.004389150643798662,
+        "at_source": true,
+        "separation_m": -0.011656304701697512,
+        "tolerance_m": 0.01,
+        "separated": false,
+        "consecutive": null
+      },
+      {
+        "step": 176,
+        "lift_m": 0.07491155234593325,
+        "artifact_id": "e7ae209a814f421e9ad8770779fe0e2c",
+        "resource_handle": "sws:3dc581469113d60a928b90af23b7ef3b16826f8c4bea7620e77b6310fd7c65ee",
+        "points": 3778,
+        "opening": 0.0,
+        "support_before_m": 0.0007862838677020478,
+        "support_now_m": 0.0007979992543651615,
+        "on_support": true,
+        "surface_distance_m": 0.008660508408301383,
+        "extent_error_m": 0.007064050172406272,
+        "at_source": true,
+        "separation_m": -0.011557635830341709,
+        "tolerance_m": 0.01,
+        "separated": false,
+        "consecutive": null
+      }
+    ],
+    "daemon_status": "UNKNOWN",
+    "model_calls": 0,
+    "failure": null,
+    "published_utc": null,
+    "admission_probe": null
+  },
+  {
+    "case": "umb14-B02",
+    "start": 145,
+    "end": 152,
+    "episode": "20261213T164248Z-split6-cd7f8b",
+    "grip": "c023434ac2724607aeac71e23df3217b",
+    "source": "sws:58be709eed5092072cf83ff833229fb4b745b45bae4b03ce5ec3f37a7bfefbca",
+    "source_step": 118,
+    "track": 2,
+    "object_id": "2b210231826e5f48aa814e5a552263c8",
+    "session": "aab74a95dce14f8db3a14ed8b7365a00",
+    "projection_check": [
+      {
+        "step": 118,
+        "handle": "sws:58be709eed5092072cf83ff833229fb4b745b45bae4b03ce5ec3f37a7bfefbca",
+        "points": 4946,
+        "mask_pixels": 4948,
+        "support_z_m": 0.0007979973925963391,
+        "cloud_exact": true
+      },
+      {
+        "step": 145,
+        "handle": "sws:6b2b0d576c20b72178b7eba42bf4644594cffcc589c8d2de35278ffe541237b6",
+        "points": 1684,
+        "mask_pixels": 3484,
+        "support_z_m": 0.00080275664318738,
+        "cloud_exact": true
+      },
+      {
+        "step": 146,
+        "handle": "sws:d2ea50334b7bb8339030b3dd282958443541d5ada48f2bd0ad67e0ae3f3f8ba0",
+        "points": 1787,
+        "mask_pixels": 3462,
+        "support_z_m": 0.0007890179587171642,
+        "cloud_exact": true
+      },
+      {
+        "step": 147,
+        "handle": "sws:b4bccd2b36503124816d41c2e88f6797dfd735331bbf87961f015e0d1ff68270",
+        "points": 1816,
+        "mask_pixels": 3516,
+        "support_z_m": 0.0008748598138124675,
+        "cloud_exact": true
+      },
+      {
+        "step": 148,
+        "handle": "sws:cdff6f9db2bb4bfa778f76e2d3cbf130e1266f9abdabd23f91bab22f4dde8160",
+        "points": 1831,
+        "mask_pixels": 3537,
+        "support_z_m": 0.0007716867522330473,
+        "cloud_exact": true
+      },
+      {
+        "step": 149,
+        "handle": "sws:93f3e6d28654529fc6c3a143ed48e1a7d2bc477ad7313c4bbfeafe9f216d5e55",
+        "points": 1835,
+        "mask_pixels": 3527,
+        "support_z_m": 0.0007862841639812435,
+        "cloud_exact": true
+      },
+      {
+        "step": 150,
+        "handle": "sws:0a36cd763a23f7c6acd1fd98692a589584925d6988037be000f0d872fd02bc39",
+        "points": 1829,
+        "mask_pixels": 3536,
+        "support_z_m": 0.0007862842084231381,
+        "cloud_exact": true
+      },
+      {
+        "step": 151,
+        "handle": "sws:7a367631e03cbdef6a357fc07e4e8b76cd1ebb2811eae6be7993ae8fed163db8",
+        "points": 1831,
+        "mask_pixels": 3530,
+        "support_z_m": 0.0008642605602230957,
+        "cloud_exact": true
+      },
+      {
+        "step": 152,
+        "handle": "sws:179c2bb1c31163e1dd43a0738b07ccb311578581768735588ef92cfb9544279d",
+        "points": 1837,
+        "mask_pixels": 3531,
+        "support_z_m": 0.0009399582970016085,
+        "cloud_exact": true
+      }
+    ],
+    "measurement_timing": [
+      {
+        "step": 145,
+        "device_step": 152,
+        "exposure": 1797180727.7025905,
+        "commit": 1797180738.2948587
+      },
+      {
+        "step": 146,
+        "device_step": 152,
+        "exposure": 1797180728.62821,
+        "commit": 1797180738.9455574
+      },
+      {
+        "step": 147,
+        "device_step": 152,
+        "exposure": 1797180729.1789923,
+        "commit": 1797180739.7291057
+      },
+      {
+        "step": 148,
+        "device_step": 152,
+        "exposure": 1797180729.582877,
+        "commit": 1797180740.719684
+      },
+      {
+        "step": 149,
+        "device_step": 152,
+        "exposure": 1797180730.2021809,
+        "commit": 1797180741.6452138
+      },
+      {
+        "step": 150,
+        "device_step": 152,
+        "exposure": 1797180730.883908,
+        "commit": 1797180742.5808883
+      },
+      {
+        "step": 151,
+        "device_step": 152,
+        "exposure": 1797180731.35041,
+        "commit": 1797180743.5574038
+      },
+      {
+        "step": 152,
+        "device_step": 152,
+        "exposure": 1797180731.887571,
+        "commit": 1797180744.490609
+      }
+    ],
+    "relative_match": [
+      [
+        146,
+        0.0
+      ],
+      [
+        147,
+        0.0
+      ],
+      [
+        148,
+        0.0
+      ],
+      [
+        149,
+        0.0
+      ],
+      [
+        150,
+        0.0
+      ],
+      [
+        151,
+        0.0
+      ],
+      [
+        152,
+        0.0
+      ]
+    ],
+    "measurements": [
+      {
+        "step": 147,
+        "lift_m": 0.02657855483843567,
+        "artifact_id": "52ba42d3941a408c882b15fcd1f4d1bd",
+        "resource_handle": "sws:b4bccd2b36503124816d41c2e88f6797dfd735331bbf87961f015e0d1ff68270",
+        "points": 1816,
+        "opening": 0.3081878125667572,
+        "support_before_m": 0.0007979973925963391,
+        "support_now_m": 0.0008748598138124675,
+        "on_support": true,
+        "surface_distance_m": 0.025374453109198968,
+        "extent_error_m": 0.09410173522891847,
+        "at_source": false,
+        "separation_m": -0.019112699100790047,
+        "tolerance_m": 0.01,
+        "separated": false,
+        "consecutive": null
+      },
+      {
+        "step": 148,
+        "lift_m": 0.029756056300706258,
+        "artifact_id": "cd8ea9c2c95a4e80b220d3f6199b53ac",
+        "resource_handle": "sws:cdff6f9db2bb4bfa778f76e2d3cbf130e1266f9abdabd23f91bab22f4dde8160",
+        "points": 1831,
+        "opening": 0.3073405623435974,
+        "support_before_m": 0.0007979973925963391,
+        "support_now_m": 0.0007716867522330473,
+        "on_support": true,
+        "surface_distance_m": 0.02818431673257613,
+        "extent_error_m": 0.09428644881954286,
+        "at_source": false,
+        "separation_m": -0.018712520258666314,
+        "tolerance_m": 0.01,
+        "separated": false,
+        "consecutive": null
+      },
+      {
+        "step": 149,
+        "lift_m": 0.031044955818204042,
+        "artifact_id": "c472bad51ac94fb8a5195ccc8884da37",
+        "resource_handle": "sws:93f3e6d28654529fc6c3a143ed48e1a7d2bc477ad7313c4bbfeafe9f216d5e55",
+        "points": 1835,
+        "opening": 0.30700942873954773,
+        "support_before_m": 0.0007979973925963391,
+        "support_now_m": 0.0007862841639812435,
+        "on_support": true,
+        "surface_distance_m": 0.029287971544876668,
+        "extent_error_m": 0.0942432474969395,
+        "at_source": false,
+        "separation_m": -0.018528535673988607,
+        "tolerance_m": 0.01,
+        "separated": false,
+        "consecutive": null
+      },
+      {
+        "step": 150,
+        "lift_m": 0.03157296084093253,
+        "artifact_id": "0516d9a611ab412398f711419180000b",
+        "resource_handle": "sws:0a36cd763a23f7c6acd1fd98692a589584925d6988037be000f0d872fd02bc39",
+        "points": 1829,
+        "opening": 0.3068749010562897,
+        "support_before_m": 0.0007979973925963391,
+        "support_now_m": 0.0007862842084231381,
+        "on_support": true,
+        "surface_distance_m": 0.029757819431085294,
+        "extent_error_m": 0.0938332384569291,
+        "at_source": false,
+        "separation_m": -0.018416375931223625,
+        "tolerance_m": 0.01,
+        "separated": false,
+        "consecutive": null
+      },
+      {
+        "step": 151,
+        "lift_m": 0.03179158678660127,
+        "artifact_id": "70a6b47be8bb454c8d58af64b8e8be38",
+        "resource_handle": "sws:7a367631e03cbdef6a357fc07e4e8b76cd1ebb2811eae6be7993ae8fed163db8",
+        "points": 1831,
+        "opening": 0.30681970715522766,
+        "support_before_m": 0.0007979973925963391,
+        "support_now_m": 0.0008642605602230957,
+        "on_support": true,
+        "surface_distance_m": 0.029936310593103508,
+        "extent_error_m": 0.09460267725155348,
+        "at_source": false,
+        "separation_m": -0.018491788418711914,
+        "tolerance_m": 0.01,
+        "separated": false,
+        "consecutive": null
+      },
+      {
+        "step": 152,
+        "lift_m": 0.031883188888331665,
+        "artifact_id": "567c6575e18d4adaaae04d0eb183040b",
+        "resource_handle": "sws:179c2bb1c31163e1dd43a0738b07ccb311578581768735588ef92cfb9544279d",
+        "points": 1837,
+        "opening": 0.30679741501808167,
+        "support_before_m": 0.0007979973925963391,
+        "support_now_m": 0.0009399582970016085,
+        "on_support": true,
+        "surface_distance_m": 0.030013820942993794,
+        "extent_error_m": 0.09383470580440509,
+        "at_source": false,
+        "separation_m": -0.0302222900140706,
+        "tolerance_m": 0.01,
+        "separated": false,
+        "consecutive": null
+      }
+    ],
+    "daemon_status": "UNKNOWN",
+    "model_calls": 0,
+    "failure": null,
+    "published_utc": null,
+    "admission_probe": null
+  },
+  {
+    "case": "udgv14-B02",
+    "start": 89,
+    "end": 96,
+    "episode": "20261214T045618Z-split6-8a594b",
+    "grip": "f186e93c71b04e21b282c6935447d933",
+    "source": "sws:6aa18865213dd3b0aee9a9c01650cb6b50ffae9816ac4f92b8523dcf686e8bf7",
+    "source_step": 62,
+    "track": 0,
+    "object_id": "91de080acbd95f2faef08fb8591e4a0e",
+    "session": "7e677840e6c045f1a53fea7df9552952",
+    "projection_check": [
+      {
+        "step": 62,
+        "handle": "sws:6aa18865213dd3b0aee9a9c01650cb6b50ffae9816ac4f92b8523dcf686e8bf7",
+        "points": 4787,
+        "mask_pixels": 4791,
+        "support_z_m": 0.0008601748592498015,
+        "cloud_exact": true
+      },
+      {
+        "step": 89,
+        "handle": "sws:931f8c0e859e6bcde051a0610a8ae43686253b26160f7d60bd8faf877e292cc0",
+        "points": 3207,
+        "mask_pixels": 3277,
+        "support_z_m": 0.000771683431067427,
+        "cloud_exact": true
+      },
+      {
+        "step": 90,
+        "handle": "sws:ac8ab791f7dcae07b8680fb231e66eb06bbe57f833e5f62d0e0fb332e6991861",
+        "points": 3002,
+        "mask_pixels": 3049,
+        "support_z_m": 0.0007484496306423005,
+        "cloud_exact": true
+      },
+      {
+        "step": 91,
+        "handle": "sws:fba7635cf4ad0ee60fa3c40edf0ee6c85b4d51044e16e556b93ff67816f9efdc",
+        "points": 1915,
+        "mask_pixels": 3120,
+        "support_z_m": 0.0007643844434766511,
+        "cloud_exact": true
+      },
+      {
+        "step": 92,
+        "handle": "sws:f8c43155338e410ae85433095f9b1884d847503db307275c190774d45e8e73dc",
+        "points": 1934,
+        "mask_pixels": 3134,
+        "support_z_m": 0.0008027625638039326,
+        "cloud_exact": true
+      },
+      {
+        "step": 93,
+        "handle": "sws:7ac14fe28a2fa9fe7e323b1398f8c71ada8102765a4bc9db1282b9cf2bc1d89a",
+        "points": 1927,
+        "mask_pixels": 3162,
+        "support_z_m": 0.0008097852972628883,
+        "cloud_exact": true
+      },
+      {
+        "step": 94,
+        "handle": "sws:e68fb0bdce679522b2d24915f101b0626e3181032032cd96fd4d6369882554d9",
+        "points": 1937,
+        "mask_pixels": 3174,
+        "support_z_m": 0.0008109854515473969,
+        "cloud_exact": true
+      },
+      {
+        "step": 95,
+        "handle": "sws:e1e9242669da554882f9d97bd27fdbf7a48420cc63be0c3b07b1e2f1897a39b7",
+        "points": 1945,
+        "mask_pixels": 3174,
+        "support_z_m": 0.0008109855335120542,
+        "cloud_exact": true
+      },
+      {
+        "step": 96,
+        "handle": "sws:42c2fa942add3842a9db40973cfb1c3ac2dbc464721e88b755b3dc6eda628cd3",
+        "points": 3099,
+        "mask_pixels": 3116,
+        "support_z_m": 0.0008109856427983009,
+        "cloud_exact": true
+      }
+    ],
+    "measurement_timing": [
+      {
+        "step": 89,
+        "device_step": 96,
+        "exposure": 1797224461.8619423,
+        "commit": 1797224469.9228432
+      },
+      {
+        "step": 90,
+        "device_step": 96,
+        "exposure": 1797224462.7256656,
+        "commit": 1797224470.5300786
+      },
+      {
+        "step": 91,
+        "device_step": 96,
+        "exposure": 1797224463.4352229,
+        "commit": 1797224471.1311626
+      },
+      {
+        "step": 92,
+        "device_step": 96,
+        "exposure": 1797224464.1268167,
+        "commit": 1797224471.7216952
+      },
+      {
+        "step": 93,
+        "device_step": 96,
+        "exposure": 1797224464.7859123,
+        "commit": 1797224472.3110836
+      },
+      {
+        "step": 94,
+        "device_step": 96,
+        "exposure": 1797224465.280976,
+        "commit": 1797224473.0236723
+      },
+      {
+        "step": 95,
+        "device_step": 96,
+        "exposure": 1797224465.820813,
+        "commit": 1797224473.622245
+      },
+      {
+        "step": 96,
+        "device_step": 96,
+        "exposure": 1797224466.4754338,
+        "commit": 1797224474.215224
+      }
+    ],
+    "relative_match": [
+      [
+        90,
+        0.9893404397068621
+      ],
+      [
+        91,
+        0.9874673629242819
+      ],
+      [
+        92,
+        0.9881075491209927
+      ],
+      [
+        93,
+        1.0
+      ],
+      [
+        94,
+        1.0
+      ],
+      [
+        95,
+        1.0
+      ],
+      [
+        96,
+        0.9996773152629881
+      ]
+    ],
+    "measurements": [
+      {
+        "step": 90,
+        "lift_m": 0.02215910095827712,
+        "artifact_id": "9e446089bde5427c9af205068d464ef5",
+        "resource_handle": "sws:ac8ab791f7dcae07b8680fb231e66eb06bbe57f833e5f62d0e0fb332e6991861",
+        "points": 3002,
+        "opening": 0.38307493925094604,
+        "support_before_m": 0.0008601748592498015,
+        "support_now_m": 0.0007484496306423005,
+        "on_support": true,
+        "surface_distance_m": 0.01801504000415165,
+        "extent_error_m": 0.018615500253834336,
+        "at_source": false,
+        "separation_m": -0.0526570529569193,
+        "tolerance_m": 0.01,
+        "separated": false,
+        "consecutive": null
+      },
+      {
+        "step": 91,
+        "lift_m": 0.03249306796491412,
+        "artifact_id": "96a2dbc0767a438e9018db53c5985346",
+        "resource_handle": "sws:fba7635cf4ad0ee60fa3c40edf0ee6c85b4d51044e16e556b93ff67816f9efdc",
+        "points": 1915,
+        "opening": 0.3800516128540039,
+        "support_before_m": 0.0008601748592498015,
+        "support_now_m": 0.0007643844434766511,
+        "on_support": true,
+        "surface_distance_m": 0.025245280442343542,
+        "extent_error_m": 0.05166576710113298,
+        "at_source": false,
+        "separation_m": -0.05468422628003608,
+        "tolerance_m": 0.01,
+        "separated": false,
+        "consecutive": null
+      },
+      {
+        "step": 92,
+        "lift_m": 0.0368198836173977,
+        "artifact_id": "6133e7cd7d124804b23a106e5708ff5b",
+        "resource_handle": "sws:f8c43155338e410ae85433095f9b1884d847503db307275c190774d45e8e73dc",
+        "points": 1934,
+        "opening": 0.3789255619049072,
+        "support_before_m": 0.0008601748592498015,
+        "support_now_m": 0.0008027625638039326,
+        "on_support": true,
+        "surface_distance_m": 0.029804803218113782,
+        "extent_error_m": 0.05175028258620996,
+        "at_source": false,
+        "separation_m": -0.05466124507493655,
+        "tolerance_m": 0.01,
+        "separated": false,
+        "consecutive": null
+      },
+      {
+        "step": 93,
+        "lift_m": 0.038586295939686106,
+        "artifact_id": "b443e8ebdbc04bb9adb4ab251c54b733",
+        "resource_handle": "sws:7ac14fe28a2fa9fe7e323b1398f8c71ada8102765a4bc9db1282b9cf2bc1d89a",
+        "points": 1927,
+        "opening": 0.37846463918685913,
+        "support_before_m": 0.0008601748592498015,
+        "support_now_m": 0.0008097852972628883,
+        "on_support": false,
+        "surface_distance_m": 0.03163636179703253,
+        "extent_error_m": 0.05227506904921963,
+        "at_source": false,
+        "separation_m": -0.05478890380232676,
+        "tolerance_m": 0.01,
+        "separated": false,
+        "consecutive": null
+      },
+      {
+        "step": 94,
+        "lift_m": 0.03930581239301002,
+        "artifact_id": "183315e147dd4478888e224efb95b585",
+        "resource_handle": "sws:e68fb0bdce679522b2d24915f101b0626e3181032032cd96fd4d6369882554d9",
+        "points": 1937,
+        "opening": 0.37826797366142273,
+        "support_before_m": 0.0008601748592498015,
+        "support_now_m": 0.0008109854515473969,
+        "on_support": false,
+        "surface_distance_m": 0.03247200661901986,
+        "extent_error_m": 0.0523751798846901,
+        "at_source": false,
+        "separation_m": -0.05483314241212174,
+        "tolerance_m": 0.01,
+        "separated": false,
+        "consecutive": null
+      },
+      {
+        "step": 95,
+        "lift_m": 0.0396001896084283,
+        "artifact_id": "0f45a9d4cb51426da3bd00c432da4cb2",
+        "resource_handle": "sws:e1e9242669da554882f9d97bd27fdbf7a48420cc63be0c3b07b1e2f1897a39b7",
+        "points": 1945,
+        "opening": 0.3781821131706238,
+        "support_before_m": 0.0008601748592498015,
+        "support_now_m": 0.0008109855335120542,
+        "on_support": false,
+        "surface_distance_m": 0.032818645512564214,
+        "extent_error_m": 0.05227661613430416,
+        "at_source": false,
+        "separation_m": -0.05457106887034542,
+        "tolerance_m": 0.01,
+        "separated": false,
+        "consecutive": null
+      },
+      {
+        "step": 96,
+        "lift_m": 0.039722501853238744,
+        "artifact_id": "4507c1172149426e8e63d2ffd6e3c3c9",
+        "resource_handle": "sws:42c2fa942add3842a9db40973cfb1c3ac2dbc464721e88b755b3dc6eda628cd3",
+        "points": 3099,
+        "opening": 0.37814638018608093,
+        "support_before_m": 0.0008601748592498015,
+        "support_now_m": 0.0008109856427983009,
+        "on_support": false,
+        "surface_distance_m": 0.03477476869683788,
+        "extent_error_m": 0.036839811142917636,
+        "at_source": false,
+        "separation_m": -0.05489666322944121,
+        "tolerance_m": 0.01,
+        "separated": false,
+        "consecutive": null
+      }
+    ],
+    "daemon_status": "UNKNOWN",
+    "model_calls": 0,
+    "failure": null,
+    "published_utc": null,
+    "admission_probe": null
+  },
+  {
+    "case": "umb14-B04",
+    "start": 26,
+    "end": 32,
+    "episode": "20261213T171222Z-all8_plate-35771b",
+    "grip": "7f07ff86683c43ddbf43d82f7f0476bc",
+    "source": "sws:bc1687252e04908ea18c15e01fc430dbf8dde3bbc28056084e9c89efd5ed0f2c",
+    "source_step": 0,
+    "track": 0,
+    "object_id": "02af8ae2833e55608f9480971eff183b",
+    "session": "b2941454e4504c29b953889014f62f66",
+    "projection_check": [
+      {
+        "step": 0,
+        "handle": "sws:bc1687252e04908ea18c15e01fc430dbf8dde3bbc28056084e9c89efd5ed0f2c",
+        "points": 3712,
+        "mask_pixels": 3712,
+        "support_z_m": 0.0007319434054660623,
+        "cloud_exact": true
+      },
+      {
+        "step": 26,
+        "handle": "sws:63860db25ae0ddb8643c5b3ce32169a23b86a2ca3688c443ab3ab34479a84f13",
+        "points": 735,
+        "mask_pixels": 861,
+        "support_z_m": 0.0007437419114728339,
+        "cloud_exact": true
+      },
+      {
+        "step": 27,
+        "handle": "sws:fcf8a5f83bef2444c8e7cd709d4bac9d66d77a9162d063576f0cac2e98425e65",
+        "points": 737,
+        "mask_pixels": 737,
+        "support_z_m": 0.0007251348477867459,
+        "cloud_exact": true
+      },
+      {
+        "step": 28,
+        "handle": "sws:d70a9c4591ea5ba8c6190eb1cb0b64595dcad67956a5af7a52abed64f2488e92",
+        "points": 526,
+        "mask_pixels": 528,
+        "support_z_m": 0.0007252433781095857,
+        "cloud_exact": true
+      },
+      {
+        "step": 29,
+        "handle": "sws:109e7d9f3e4015c8633f6b1f257c0338898c9d4193803cde0101413414494cad",
+        "points": 625,
+        "mask_pixels": 625,
+        "support_z_m": 0.0007209153323618489,
+        "cloud_exact": true
+      },
+      {
+        "step": 30,
+        "handle": "sws:dc97ae7dfac619973ef88d73af58097a429870331b260af57adf74aea4be8331",
+        "points": 745,
+        "mask_pixels": 746,
+        "support_z_m": 0.0007235024213192442,
+        "cloud_exact": true
+      },
+      {
+        "step": 31,
+        "handle": "sws:e89a1fe8512f3765043d978a922b58eff871bf0ec02b29fea287c3836b35b9b2",
+        "points": 818,
+        "mask_pixels": 820,
+        "support_z_m": 0.0007724619411619005,
+        "cloud_exact": true
+      },
+      {
+        "step": 32,
+        "handle": "sws:ce71e10f4a8609b4677ee98ee875a2a1beacf86ce1ec7e11d60e6b840120c55f",
+        "points": 846,
+        "mask_pixels": 848,
+        "support_z_m": 0.0007716758803831825,
+        "cloud_exact": true
+      }
+    ],
+    "measurement_timing": [
+      {
+        "step": 26,
+        "device_step": 32,
+        "exposure": 1797182044.8636343,
+        "commit": 1797182054.1286452
+      },
+      {
+        "step": 27,
+        "device_step": 32,
+        "exposure": 1797182045.7187726,
+        "commit": 1797182054.9145012
+      },
+      {
+        "step": 28,
+        "device_step": 32,
+        "exposure": 1797182046.197421,
+        "commit": 1797182055.672857
+      },
+      {
+        "step": 29,
+        "device_step": 32,
+        "exposure": 1797182046.7603257,
+        "commit": 1797182056.437764
+      },
+      {
+        "step": 30,
+        "device_step": 32,
+        "exposure": 1797182047.2751474,
+        "commit": 1797182057.2037697
+      },
+      {
+        "step": 31,
+        "device_step": 32,
+        "exposure": 1797182047.7230299,
+        "commit": 1797182057.9685698
+      },
+      {
+        "step": 32,
+        "device_step": 32,
+        "exposure": 1797182048.353308,
+        "commit": 1797182058.789834
+      }
+    ],
+    "relative_match": [
+      [
+        27,
+        0.6797829036635007
+      ],
+      [
+        28,
+        0.2661596958174905
+      ],
+      [
+        29,
+        0.4176
+      ],
+      [
+        30,
+        0.3422818791946309
+      ],
+      [
+        31,
+        0.26772616136919314
+      ],
+      [
+        32,
+        0.2364066193853428
+      ]
+    ],
+    "measurements": [
+      {
+        "step": 28,
+        "lift_m": 0.026724219863562385,
+        "artifact_id": "97f2112a451a427687b918892abe65c1",
+        "resource_handle": "sws:d70a9c4591ea5ba8c6190eb1cb0b64595dcad67956a5af7a52abed64f2488e92",
+        "points": 526,
+        "opening": 0.3284247815608978,
+        "support_before_m": 0.0007319434054660623,
+        "support_now_m": 0.0007252433781095857,
+        "on_support": false,
+        "surface_distance_m": 0.04099313860479603,
+        "extent_error_m": 0.07081509498667345,
+        "at_source": false,
+        "separation_m": -0.048236416076933145,
+        "tolerance_m": 0.01,
+        "separated": false,
+        "consecutive": null
+      },
+      {
+        "step": 29,
+        "lift_m": 0.03448560104492798,
+        "artifact_id": "7fb9c033efa94fdaba9a57f11d023bcc",
+        "resource_handle": "sws:109e7d9f3e4015c8633f6b1f257c0338898c9d4193803cde0101413414494cad",
+        "points": 625,
+        "opening": 0.32777461409568787,
+        "support_before_m": 0.0007319434054660623,
+        "support_now_m": 0.0007209153323618489,
+        "on_support": true,
+        "surface_distance_m": 0.04394003205130909,
+        "extent_error_m": 0.07146995336011046,
+        "at_source": false,
+        "separation_m": -0.04803414907232578,
+        "tolerance_m": 0.01,
+        "separated": false,
+        "consecutive": null
+      },
+      {
+        "step": 30,
+        "lift_m": 0.039022581645152585,
+        "artifact_id": "fa68c8a08fa44ff499107e529c62cb07",
+        "resource_handle": "sws:dc97ae7dfac619973ef88d73af58097a429870331b260af57adf74aea4be8331",
+        "points": 745,
+        "opening": 0.19991308450698853,
+        "support_before_m": 0.0007319434054660623,
+        "support_now_m": 0.0007235024213192442,
+        "on_support": false,
+        "surface_distance_m": 0.05116833458266119,
+        "extent_error_m": 0.06843210280461152,
+        "at_source": false,
+        "separation_m": -0.04991458680566058,
+        "tolerance_m": 0.01,
+        "separated": false,
+        "consecutive": null
+      },
+      {
+        "step": 31,
+        "lift_m": 0.04182184937178836,
+        "artifact_id": "7800ba0cf6314020af86cf85c893810c",
+        "resource_handle": "sws:e89a1fe8512f3765043d978a922b58eff871bf0ec02b29fea287c3836b35b9b2",
+        "points": 818,
+        "opening": 0.04477642476558685,
+        "support_before_m": 0.0007319434054660623,
+        "support_now_m": 0.0007724619411619005,
+        "on_support": false,
+        "surface_distance_m": 0.05647274209528379,
+        "extent_error_m": 0.0688671348454079,
+        "at_source": false,
+        "separation_m": -0.05231166951795464,
+        "tolerance_m": 0.01,
+        "separated": false,
+        "consecutive": null
+      },
+      {
+        "step": 32,
+        "lift_m": 0.042849595290731346,
+        "artifact_id": "a3794942bdad4888b189ef4a677e8dd4",
+        "resource_handle": "sws:ce71e10f4a8609b4677ee98ee875a2a1beacf86ce1ec7e11d60e6b840120c55f",
+        "points": 846,
+        "opening": 0.0,
+        "support_before_m": 0.0007319434054660623,
+        "support_now_m": 0.0007716758803831825,
+        "on_support": false,
+        "surface_distance_m": 0.0582960821765378,
+        "extent_error_m": 0.06852227280050123,
+        "at_source": false,
+        "separation_m": -0.05246611762604108,
+        "tolerance_m": 0.01,
+        "separated": false,
+        "consecutive": null
+      }
+    ],
+    "daemon_status": "UNKNOWN",
+    "model_calls": 0,
+    "failure": null,
+    "published_utc": null,
+    "admission_probe": null
+  }
+]

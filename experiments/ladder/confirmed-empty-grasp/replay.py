@@ -157,10 +157,46 @@ async def replay(folder,start,end,root):
         assert not ctx.model_call_count
         failure=ctx.failure_event
         blocked=None
+        recovery=None
         if failure:
             result=plan['result']
             route=next(p for p in [result['operation_plan'],*result.get('alternatives',[])]
                        if p['candidate_id']==binding['candidate'])
+            from agentic.kernel.services.physical_evidence import accepted_feedback,unsuccessful_grasps
+            import os
+            accepted=accepted_feedback(store.read(owner),episode)
+            failures=unsuccessful_grasps(kernel.acbs.agent.history(owner),accepted)
+            assert len(accepted)==1 and accepted[0]['ref']==failure['recovery_from'],failure
+            assert any(r['operation_id']==failure['recovery_from'] for r in failures)
+            recovery=dict(accepted=accepted[0],binding=binding)
+            if os.getenv('ULTRON_TEST_WIDOWX_URDF'):
+                from agentic.adapters.instance_geometry import local_retreat
+                from agentic.adapters.rgbd_evidence import load_frame
+                f=accepted[0]
+                params=dict(frame=world.robot,urdf=os.environ['ULTRON_TEST_WIDOWX_URDF'],
+                            source=world.resource(binding['handle'],owner)[1],current=world.measurement(f['target']),
+                            approach=route['approach'],contact=f['contact']['position_m'],
+                            direction=f['contact']['approach_direction'],visibility=.8,
+                            distances_m=[.02,.04,.06],visited=[],fallback=False)
+                recovery['reset_check']=local_retreat(world.root/'var/data/photos',params,load_frame)
+                from agentic.kernel.services.physical_evidence import register_failure
+                assert not register_failure(world,owner,gid,event=failure)
+                assert len(accepted_feedback(store.read(owner),episode))==1
+                # Stop at the dispatch boundary. No post-archive image or device acknowledgement.
+                kernel.config.vision.update(kinematics_urdf=params['urdf'],geometry_python=sys.executable)
+                class AdmissionOnly(Exception):pass
+                async def probe(row,who,name,args):
+                    assert name=='robot.set_gripper' and args['opening']==1.
+                    effect.before(NS(task_id=owner,owner=who,id='offline-only'),hand,args)
+                    recovery['first_admitted_command']=dict(name=name,args=args,origin=who['source'])
+                    raise AdmissionOnly
+                agent=kernel.acbs.agent
+                if recovery['reset_check']['ready']:
+                    with patch.object(agent,'call',probe):
+                        try:await agent._recover(store.read(owner),lease)
+                        except AdmissionOnly:pass
+                    assert recovery.get('first_admitted_command'),store.read(owner).get('error')
+                    assert store.read(owner)['grasp_recovery']['failures'][gid]['claimed']
             try:
                 effect.before(NS(task_id=owner,id='admission-only'),arm,dict(route.get('clearance') or route['transit']))
             except AgenticError as exc:
@@ -193,7 +229,7 @@ async def replay(folder,start,end,root):
         projection_check=audit,measurement_timing=timing,relative_match=relative,measurements=measurements,
         daemon_status=ctx.status,model_calls=ctx.model_call_count,failure=failure,
         published_utc=datetime.fromtimestamp(failure['published_at'],timezone.utc).isoformat() if failure else None,
-        admission_probe=blocked)
+        admission_probe=blocked,recovery=recovery)
 
 
 async def main():

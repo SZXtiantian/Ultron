@@ -42,6 +42,57 @@ class EffectState:
             await asyncio.sleep(.01)
         return max(0.,deadline-time.monotonic()) if deadline else None
 
+    def _recovery_admission(self,db,op,params,state,effect):
+        """Under the existing exclusive arm claim and the same durable transaction as the closure."""
+        from agentic.kernel.services.physical_evidence import (measured_contact,recovery_book,
+            reserve_grasp,recovery_remaining)
+        world=self.world
+        row=self.store.read(op.task_id,db)
+        book=recovery_book(row,world.episode)
+        active=book['active']
+        reset=op.owner.get('reset_ref')
+        if reset:
+            grip=state.get('grip_operation')
+            held=world.retention(op.task_id,grip)
+            if (not active or active['stage']!='resetting' or reset!=active['ref'] or grip!=active['grip']
+                    or op.owner.get('source')!='local_retreat' or not held or held['monitor_status']!='LOST'
+                    or world._grip_fence.get(op.task_id)!=grip or world.error
+                    or world.latest_perception_step!=world.latest_device_step
+                    or op.owner.get('checked_frame')!=world.robot.get('artifact_id')
+                    or op.owner.get('checked_params')!=params or recovery_remaining(book)<=0
+                    or state.get('release_attempt') or world.robot.get('gripper_opening')!=0.
+                    or book['failures'][grip]['release_blocked']):
+                raise AgenticError('unsafe_reset','Recovery check expired or possible payload')
+            if effect['role']=='cartesian':return True
+            if effect['role']!='aperture' or params.get('opening')!=1.:
+                raise AgenticError('unsafe_reset','Only checked reopen is permitted')
+            state.update(verified=False,retention_pending=False)
+            return False
+        if active:
+            if recovery_remaining(book)<=0:raise AgenticError('recovery_time_exhausted','Recovery deadline')
+            if active['stage']!='retry':
+                raise AgenticError('precondition_failed','Failed grip requires checked local reset',
+                    dict(grip_operation=active['grip'],reason=book['failures'][active['grip']]['reason'],
+                         command_may_have_been_sent=False))
+        if effect['role']!='aperture' or params.get('opening')!=0.:return
+        if state.get('owner'):
+            raise AgenticError('duplicate_grip','Reconcile the prior closure first')
+        history=[json.loads(r[0]) for r in db.execute(
+            "SELECT body FROM native_operations WHERE acb=? AND json_extract(body,'$.capability') IN ('grasp.plan','robot.move_tip') ORDER BY rowid",
+            (op.task_id,))]
+        contact=measured_contact(history,time.time())
+        if not contact:
+            raise AgenticError('unbound_grip','Need measured contact on a current plan')
+        plan,move,candidate=contact
+        target=world.canonical(plan['result']['object_id'])
+        if plan['id'] not in world.bindings or world.bindings[plan['id']]['owner_acb']!=op.task_id:
+            raise AgenticError('unbound_grip','No owned source binding')
+        reserve_grasp(book,target,op.id,candidate,plan['id'])
+        row['revision']+=1
+        db.execute('UPDATE parents SET revision=?,body=? WHERE id=?',(row['revision'],json.dumps(row),op.task_id))
+        self.store.event(db,op.task_id,'grasp.reserved',dict(grip=op.id,target=target,
+            candidate=candidate['candidate_id'],plan=plan['id'],attempt=len(book['attempts'][target])))
+
     def before(self,op,cap,params):
         effect=(cap.metadata or {}).get('physical_contract')
         if not effect:return
@@ -51,6 +102,8 @@ class EffectState:
             if state.get('owner') and state['owner']!=op.task_id:
                 raise AgenticError('payload_scope','Another ACB owns the outstanding physical effect',
                                    {'command_may_have_been_sent':False})
+            if self.world and effect['device']=='ladder' and (getattr(op,'owner',None) or {}).get('agent_epoch'):
+                if self._recovery_admission(db,op,params,state,effect):return
             if self.world and effect['device']=='ladder' and state.get('owner'):
                 grip=state['grip_operation']
                 monitor=self.world.retention(op.task_id,grip)

@@ -853,6 +853,9 @@ class VerificationDaemon:
         kind=event.event_type
         if kind=='verification.failed' and c.failure_event:return
         data=dict(asdict(event),source=source,event=event.failure_type,evidence_steps=steps)
+        if kind=='verification.failed':
+            from uuid import uuid4
+            data['event_id']=uuid4().hex
         if not self.journal(kind,dict(c.binding(),**data)):return
         if kind=='verification.failed':
             c.failure_event=data
@@ -865,4 +868,7 @@ class VerificationDaemon:
             data['kernel_accepted']=bool(held and held is not prior and held['monitor_status']=='LOST'
                 and held['status']=='FAIL' and held['observed_step']==event.observed_step
                 and held['evidence_refs']==list(event.evidence_refs))
+        if data.get('kernel_accepted'):
+            from agentic.kernel.services.physical_evidence import register_failure
+            data['recovery_from']=register_failure(self.world,self.key,c.grip_operation_id,event=data)
         self.log(kind,c,**data)

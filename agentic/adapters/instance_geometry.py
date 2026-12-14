@@ -262,7 +262,126 @@ def rejected_contact(choice,obj,stable,rejected,resolution=.005):
     return False
 
 
+def protected_points(path,xyz):
+    protected=np.zeros(xyz.shape[:2],dtype=bool)
+    for file in path.glob('instance-*/mask.png'):
+        mask=cv2.imread(str(file),0)
+        if mask is None or mask.shape!=protected.shape:raise ValueError('invalid_scene_mask')
+        protected|=mask>0
+    return xyz[protected & np.isfinite(xyz).all(2)]
+
+
+def local_retreat(store, params, load):
+    """Read-only, empty-hand recovery check. Never remove the failed target from collision data."""
+    from scipy.spatial.transform import Rotation
+    from control_cost import interpolation_steps
+    from ladder_kinematics import WidowXModel
+    from observed_collision import ObservedCollision
+    from contact_quality import _sample_record
+    f=params['frame']
+    path=store/f['artifact_id']
+    meta=json.loads((path/'metadata.json').read_text())
+    state=meta['proprioception']
+    if (meta['episode_id']!=f['episode_id'] or meta['step']!=f['step']
+            or not np.allclose(state['joint_positions_rad'],f['joint_positions_rad'])):
+        raise ValueError('stale_recovery_pose')
+    _,xyz=load(path)
+    if xyz is None:raise ValueError('missing_depth')
+    ik=WidowXModel(params['urdf'],state)
+    opening=ik.opening_fraction
+    if opening is None:raise ValueError('unknown_jaw_geometry')
+    arm=ObservedCollision(ik.urdf,ik,Scene(xyz),np.empty((0,3)),protected=protected_points(path,xyz))
+    start=np.array(f['tcp_position_m'])
+    quat=f['tcp_orientation_xyzw']
+    orientation=Rotation.from_quat(quat)
+    approach=params['approach']
+    source=params['source']
+    info=params['current']
+    cloud=np.load(store/(info or source)['point_cloud_ref'],allow_pickle=False)
+    with np.load(path/'rgbd.npz',allow_pickle=False) as d:
+        tf,k=d['base_from_camera'],d['intrinsics']
+        dh,dw=d['depth_m'].shape
+    height,width=xyz.shape[:2]
+    def project(points):
+        camera=(points-tf[:3,3])@tf[:3,:3]
+        rays=camera@k.T
+        if np.any(rays[:,2]<=0):raise ValueError('invalid_projection')
+        return np.rint(rays[:,:2]/rays[:,2:]*[width/dw,height/dh]).astype('int32'),camera[:,2]
+    uv,z=project(cloud)
+    def visibility(q):
+        hidden=np.zeros((height,width),np.uint8)
+        for link,pose in arm.poses(q,opening).items():
+            if link not in arm.meshes:continue
+            vertices=arm.meshes[link][0]@pose[:3,:3].T+pose[:3,3]
+            if np.min((vertices-tf[:3,3])@tf[:3,2])>=z.max():continue
+            pixels,_=project(vertices)
+            cv2.fillConvexPoly(hidden,cv2.convexHull(pixels),1)
+        return float(1-hidden[uv[:,1],uv[:,0]].mean())
+    visible=0.
+    depth=False
+    if info:
+        mask=cv2.imread(str(store/info['mask_ref']),cv2.IMREAD_GRAYSCALE)>0
+        visible=min(1.,float(mask.sum()/source['quality']['mask_pixels']))
+        near=np.linalg.norm(cloud[:,:2]-params['contact'][:2],axis=1)<.03
+        depth=bool(near.sum()>=24 and np.isfinite(xyz[uv[near,1],uv[near,0]]).all())
+    def can_open(q):
+        return all(arm.arm_clear(q,float(o)) for o in np.linspace(opening,1.,17))
+    detached=can_open(ik.current)
+    decision=dict(status='PASS',visible=visible,depth_valid=depth,detached=detached,
+                  step=f['step'],pose=start.tolist(),opening=f['gripper_opening'],candidates=[],selected=None)
+    if detached and depth and visible>=params['visibility']:
+        return dict(decision,ready=True)
+    decision['ready']=False
+    maximum=state['control_cost']['max_step_m']
+    backward=-np.asarray(params['direction'])
+    directions=[('reverse',backward),('up',np.array([0.,0.,1.])),('left',-tf[:3,0]),('right',tf[:3,0])]
+    choices=[(name,start+n*vec) for name,vec in directions for n in params['distances_m']]
+    if params['fallback']:choices=[('checked_approach',np.asarray(approach['position_m']))]
+    for name,end in choices:
+        move=dict(position_m=end.tolist(),orientation_xyzw=quat,speed_scale=1.)
+        item=dict(direction=name,pose=move,reason=None)
+        decision['candidates'].append(item)
+        if not detached and (name not in ('up','reverse') or end[2]<=start[2]):
+            item['reason']='contact_risk'
+        elif any(np.linalg.norm(end-p)<.005 for p in [start,*params['visited']]):
+            item['reason']='already_visited'
+        elif np.any(end<state['workspace_min_m']) or np.any(end>state['workspace_max_m']):
+            item['reason']='workspace'
+        if item['reason']:continue
+        distance=np.linalg.norm(end-start)
+        samples=max(1,int(np.ceil(distance/.025)))
+        q=ik.current.copy()
+        for index,pos in enumerate(np.linspace(start,end,samples+1)):
+            solution=ik.solve_rotation(pos,orientation.as_matrix(),seed=q)
+            free=solution['status']=='FEASIBLE' and bool(arm.arm_clear(solution['joints_rad'],opening))
+            check=_sample_record('local_retreat',index,pos,orientation,q,solution,ik.bounds,free)
+            if check['reason']:
+                item.update(reason=check['reason'],failed_sample=index)
+                break
+            q=np.asarray(solution['joints_rad'])
+        if item['reason']:continue
+        if not can_open(q):
+            item['reason']='opening_collision'
+            continue
+        item['predicted_visibility']=visibility(q)
+        if item['predicted_visibility']<params['visibility']:
+            item['reason']='occluded'
+            continue
+        angle=(orientation.inv()*Rotation.from_quat(approach['orientation_xyzw'])).magnitude()
+        item.update(retreat_samples=interpolation_steps(distance,0.,1.,maximum),
+                    return_samples=interpolation_steps(np.linalg.norm(end-approach['position_m']),angle,
+                                                       approach['speed_scale'],maximum))
+        item['cost']=item['retreat_samples']+item['return_samples']
+        item['distance_m']=float(distance)
+        if item['retreat_samples']>40:item['reason']='interpolation_limit'
+    valid=[v for v in decision['candidates'] if not v['reason']]
+    if valid:decision['selected']=min(valid,key=lambda v:(v['cost'],v['distance_m']))
+    return decision
+
+
 def plan(store, params, load, segment):
+    if params['operation']=='local_retreat':
+        return local_retreat(store,params,load)
     kind = params['operation']
     image, xyz = load(store/params['before'])
     if xyz is None:
@@ -402,12 +521,7 @@ def plan(store, params, load, segment):
                 from transfer_planning import remaining_plan
                 held=params['_held']
                 original,_=detection(store,held['before'],held['instance_id'])
-                protected=np.zeros(xyz.shape[:2],dtype=bool)
-                for file in (store/params['before']).glob('instance-*/mask.png'):
-                    mask=cv2.imread(str(file),0)
-                    if mask is None or mask.shape!=protected.shape:raise ValueError('invalid_scene_mask')
-                    protected|=mask>0
-                scene.protected=xyz[protected & np.isfinite(xyz).all(2)]
+                scene.protected=protected_points(store/params['before'],xyz)
                 scene.held_points=obj.points_m
                 return remaining_plan(params,info,obj,dst,dst_info,scene,model,metadata,original)
             point,above,orientation=placement_candidate(scene,obj,dst,model,yaw)

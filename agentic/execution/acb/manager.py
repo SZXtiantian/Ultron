@@ -32,6 +32,12 @@ class ACBManager:
             conversation=conversation or 'cli'
             if 'conversation_epoch' in p and self.kernel.tasks.epoch_for(conversation)!=p['conversation_epoch']:
                 raise AgenticError('cancelled','Superseded conversation')
+            # A deployment may cap a replay below the current parent default, never raise it.
+            cap=getattr(self.kernel.config,'kernel',{}).get('episode_token_cap')
+            if cap:
+                from .contracts import LIMITS
+                budget=p.setdefault('budget',{})
+                budget['tokens']=min(cap,budget.get('tokens',LIMITS['tokens']),LIMITS['tokens'])
             row=self.store.create(conversation,p.get('request_id') or uid(),p['goal'],p.get('acceptance_criteria',[]),p.get('budget',{}),p.get('replace'),p.get('sdk_checks'))
             self.wake(row)
             return row
@@ -210,7 +216,9 @@ class ACBManager:
                 if daemon.config.enabled:
                     self.verifiers[key]=daemon
                     await daemon.start()
-            if row.get('agent_phase')=='EXECUTING' and row['desired']=='RUNNING' and key in self.kernel.graphs:
+            recovery=row.get('grasp_recovery',{}).get('active')
+            if (row.get('agent_phase')=='EXECUTING' and row['desired']=='RUNNING' and key in self.kernel.graphs
+                    and (not recovery or recovery['stage']=='retry')):
                 task=asyncio.create_task(self.agent.drive(key,lease,self.kernel.graphs[key]))
                 while not task.done():
                     await asyncio.wait([task],timeout=self.ttl/4)
@@ -243,7 +251,8 @@ class ACBManager:
             if error['code']=='stale_attempt':return
             with self.store.edit(key,lease=lease) as (db,row):
                 row['error']=error
-                row['status']=row['desired'] if row['desired']!='RUNNING' else ('FAILED' if error['code']=='budget' else 'WAITING_HUMAN')
+                row['status']=row['desired'] if row['desired']!='RUNNING' else (
+                    'FAILED' if error['code']=='budget' or row.get('grasp_recovery',{}).get('failures') else 'WAITING_HUMAN')
                 self.store.event(db,key,'agent.stopped',error)
         finally:
             if daemon:

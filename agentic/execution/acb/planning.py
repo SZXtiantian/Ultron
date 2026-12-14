@@ -97,6 +97,39 @@ def decision_action(decision):
     return action
 
 
+def retry_policy(plan,target):
+    """Compile only the checked replacement pickup. Continue the remaining goal by revision."""
+    lines=['async def main(sdk, apps):']
+    def move(key):
+        fields=plan[key]
+        args=', '.join(f'{k}={fields[k]!r}' for k in ('position_m','orientation_xyzw','speed_scale'))
+        lines.append(f'    {key} = await sdk.robot.move_tip({args})')
+        if key!='inspection':
+            lines.extend([f'    if not {key}["target_reached"]:',f'        return {key}'])
+    if plan.get('approach_via'):move('approach_via')
+    move('approach')
+    move('contact')
+    lines.extend(['    before = await sdk.robot.snapshot()',
+                  f'    closed = await sdk.robot.set_gripper(opening=0.0, settle_steps={plan["close_steps"]!r})',
+                  '    if not closed["command_completed"]:', '        return closed',
+                  '    after = await sdk.robot.snapshot()'])
+    move('inspection')
+    verify=f'return await sdk.evidence.verify(effect="payload_held", object_id={target!r})'
+    lines.extend(['    if not inspection["target_reached"]:', '        '+verify, '    '+verify])
+    return '\n'.join(lines)+'\n'
+
+
+def recovery_outcome(row,milestone):
+    """Only receipt-backed transitions count, never the text of a new decision."""
+    book=row['grasp_recovery']
+    recent=row.setdefault('decision_outcomes',[])
+    fresh=milestone and milestone not in book['seen']
+    if fresh:book['seen'].append(milestone)
+    book['stalls']=0 if fresh else book['stalls']+1
+    recent.append('recovery:'+(milestone or 'stalled'))
+    del recent[:-12]
+
+
 class PlanningAgent:
     def __init__(self,manager):
         self.manager=manager
@@ -191,6 +224,10 @@ class PlanningAgent:
     async def drive(self,key,lease,graph):
         row=self.store.read(key)
         async def dispatch(node,n,params):
+            active=self.store.read(key).get('grasp_recovery',{}).get('active')
+            if active and active['stage']!='retry':
+                raise AgenticError('precondition_failed','Lift failed. Invalidate dependent operations.',
+                                   dict(command_may_have_been_sent=False,grip_operation=active['grip']))
             causes=[graph.operations[d] for d in n['dependencies'] if d in graph.operations]
             owner=self.owner(row,'dag_node',node,node,causes)
             timeout=graph.cache.get(n.get('timeout_binding'))
@@ -199,7 +236,10 @@ class PlanningAgent:
         result=await graph.run(dispatch,checkpoint)
         if getattr(self.kernel,'world',None) and self.kernel.world.terminal_event(key):
             return message(dict(event='episode_ended',graph_revision=graph.revision))
-        if graph.evidence_wait and self.kernel.config.vision.get('evidence_recovery',True):
+        active=self.store.read(key).get('grasp_recovery',{}).get('active')
+        if active and active['stage']!='retry':
+            return message(dict(event='grasp_failed',recovery_from=active['ref']))
+        if graph.evidence_wait and not active and self.kernel.config.vision.get('evidence_recovery',True):
             for node,pending in list(graph.evidence_wait.items()):
                 verifier=graph.nodes[node]
                 params=dict(zip(verifier['names'],pending['inputs']))
@@ -375,10 +415,205 @@ class PlanningAgent:
                     code='terminal_goal_failed' if verdict=='FAIL' else 'terminal_goal_uncertain',
                     message=reason,operation_id=last['id']))
 
+    async def _local_reset(self,row,lease,active,failure):
+        from agentic.kernel.services.physical_evidence import RECOVERY_LIMITS as limits,cpu_geometry,recovery_remaining
+        from agentic.sdk.contracts import CONTRACTS
+        key=row['acb_id']
+        world=self.kernel.world
+        gid=active['grip']
+        ref=active['ref']
+        history=self.history(key)
+        for op in history:
+            if op['kind']!='command':continue
+            if not op.get('finished_at'):
+                await self.wait_op(key,op['id'])
+            elif (op.get('started_at') and op['state']!='succeeded'
+                    and ((op.get('error') or {}).get('details') or {}).get('command_may_have_been_sent',True)):
+                raise AgenticError('unsafe_reset','Uncertain command outcome')
+        plan=next(o['result'] for o in history if o['id']==failure['plan'])
+        route=next(p for p in [plan.get('operation_plan'),*plan.get('alternatives',[])]
+                   if p and p['candidate_id']==failure['candidate'])
+        _,source=world.resource(world.bindings[gid]['handle'],key)
+        def time_left():
+            remaining=min(row['deadline']-time.time(),recovery_remaining(row['grasp_recovery']))
+            if remaining<=0:raise AgenticError('recovery_time_exhausted','Local recovery deadline')
+            return remaining
+        async def observe():
+            world.refresh()
+            while world.latest_perception_step<world.latest_device_step and not world.error and not world.closing:
+                await asyncio.sleep(min(.05,time_left()))
+                world.refresh()
+            if world.error or world.closing or world.terminal_event(key):
+                raise AgenticError('unsafe_reset','No live measured scene')
+        for index in range(limits['retreats']+2):
+            await observe()
+            f=world.robot
+            time_left()
+            if (world._grip_fence.get(key)!=gid or failure['release_blocked']
+                    or f.get('gripper_opening')!=0. or world.episode!=failure['episode']):
+                raise AgenticError('unsafe_reset','Cannot rule out another payload or superseded grip')
+            params=dict(operation='local_retreat',frame=f,source=source,current=world.measurement(active['target']),
+                urdf=self.kernel.config.vision['kinematics_urdf'],approach=route['approach'],
+                contact=failure['contact']['position_m'],direction=failure['contact']['approach_direction'],
+                visibility=limits['visibility'],distances_m=limits['distances_m'],visited=active['visited'],
+                fallback=index==limits['retreats'])
+            check=await asyncio.wait_for(cpu_geometry(self.kernel.config.vision['geometry_python'],
+                world.root/'var/data/photos',params),time_left())
+            with self.store.edit(key,lease=lease) as (db,current):
+                self.store.event(db,key,'recovery.local_check',dict(grip=gid,index=index,frame=f,decision=check))
+            move=check.get('selected')
+            ready=check.get('ready')
+            if not ready and (not move or index>limits['retreats']):
+                raise AgenticError('unsafe_reset',check.get('reason','No safe local retreat or view'))
+            if ready:
+                name='robot.set_gripper'
+                args=dict(opening=1.,settle_steps=route['open_steps'])
+            else:
+                name='robot.move_tip'
+                args=move['pose']
+                active['visited'].append(f['tcp_position_m'])
+            time_left()
+            checked=CONTRACTS[name].inputs(args)
+            owner=dict(self.owner(row,'local_retreat',call=f'reset-{index}',causes=[gid]),
+                reset_ref=ref,checked_frame=f['artifact_id'],checked_params=checked)
+            receipt=await self.call(row,owner,name,checked)
+            if not receipt.get('target_reached') or not receipt.get('command_completed'):
+                raise AgenticError('unsafe_reset','Unconfirmed local reset command')
+            if ready:break
+        await observe()
+        photo=await self.call(row,self.owner(row,'local_retreat',call='remeasure'),'robot.snapshot',{})
+        if not photo.get('image_available') or photo['artifact_id']!=world.robot.get('artifact_id'):
+            raise AgenticError('unsafe_reset','Missing post-reset observation')
+        return photo['artifact_id']
+
+    def _end_recovery(self,key,lease,ref,reason,**details):
+        from agentic.kernel.services.physical_evidence import recovery_remaining
+        world=self.kernel.world
+        with self.store.edit(key,lease=lease) as (db,row):
+            book=row['grasp_recovery']
+            a=book['active']
+            if not a or a['ref']!=ref:return  # A different grip already failed.
+            target=a['target']
+            if recovery_remaining(book)<=0:reason='recovery_time_exhausted'
+            book['elapsed']+=max(0.,time.time()-a['since'])
+            book['active']=None
+            f=book['failures'][a['grip']]
+            f['outcome']=reason or 'retry_verified'
+            event=dict(failure=ref,target=target,reason=reason,retry_grip=a.get('retry_grip'),
+                plan=a.get('plan'),calls=book['calls'],elapsed=book['elapsed'],**details)
+            self.store.event(db,key,'recovery.ended',event)
+            if reason:
+                book['blocked'][target]=reason
+                # Only resume known independent transfers after a confirmed empty reset.
+                alternatives=[]
+                if a.get('frame') and not a.get('retry_grip') and reason in (
+                        'grasp_attempts_exhausted','target_recovery_models_exhausted',
+                        'no_legal_candidate','recovery_no_progress') and not self.kernel.effects.grip_operation(key,'ladder'):
+                    alternatives=[oid for oid in book.get('destinations',{}) if oid not in book['blocked']
+                        and oid not in book['completed'] and book['destinations'][oid]==f['destination']
+                        and world.measurement(oid)]
+                if not alternatives:
+                    row.update(status='FAILED',agent_phase='ARCHIVED',error={'code':reason,'details':event})
+                    return
+                book['resume_check']=dict(attempts=sum(map(len,book['attempts'].values())),
+                    completed=list(book['completed']))
+                book['stalls']=0
+                event.update(remaining_independent_targets=alternatives,
+                             instruction='Skip the exhausted target. Continue only independent unfinished goals.')
+            else:
+                event['instruction']=('Pickup retried and checked. Resume this grip from the measured pose. '
+                    'Read the replacement plan by operation.read. Do not repeat pickup. Preserve completed placements.')
+            row.update(status='RUNNING',agent_phase='PLANNING',error=None)
+            row['agent_context'].append(message(dict(recovery=event,completed=book['completed'])))
+
+    async def _recover(self,row,lease):
+        from agentic.kernel.services.physical_evidence import recovery_limit,same_contact
+        key=row['acb_id']
+        book=row['grasp_recovery']
+        a=book['active']
+        ref,target=a['ref'],a['target']
+        f=book['failures'][a['grip']]
+        def stop(reason,**detail):
+            self._end_recovery(key,lease,ref,reason,**detail)
+        try:
+            if a['stage']=='reset':
+                with self.store.edit(key,lease=lease) as (db,current):
+                    live=current['grasp_recovery']
+                    if live['active']['ref']!=ref or live['active']['stage']!='reset':return
+                    live['active']['stage']='resetting'
+                    live['failures'][a['grip']]['claimed']=True
+                    current.update(agent_phase='RECOVERING',status='RUNNING')
+                    charge(current,recoveries=1)
+                    self.store.event(db,key,'recovery.claimed',dict(grip=a['grip'],ref=ref))
+                frame=await self._local_reset(row,lease,a,f)
+                with self.store.edit(key,lease=lease) as (db,current):
+                    live=current['grasp_recovery']
+                    live['active'].update(stage='plan',frame=frame,visited=a['visited'])
+                    recovery_outcome(current,'reset:'+a['grip'])
+                    self.store.event(db,key,'recovery.reset',dict(ref=ref,frame=frame))
+                return
+            if a['stage']=='plan':
+                limit=recovery_limit(book,target)
+                if limit:return stop(limit)
+                if not f['destination']:return stop('no_legal_candidate',detail='unresolved_destination')
+                owner=self.owner(row,'local_retreat',call='replacement-'+ref,causes=[a['grip']])
+                result=await self.call(row,owner,'grasp.plan',dict(before=a['frame'],object_id=target,
+                    destination_object_id=f['destination'],recovery_from=ref))
+                op=next(o for o in reversed(self.history(key)) if o['owner']==owner)
+                path=result.get('operation_plan') or {}
+                if result.get('reason') in ('perception_pending','measurement_changed','tracking_not_ready'):
+                    with self.store.edit(key,lease=lease) as (db,current):
+                        recovery_outcome(current,None)
+                        self.store.event(db,key,'recovery.stalled',dict(ref=ref,reason=result['reason']))
+                    return
+                if (result.get('status')!='PASS' or path.get('trajectory_check')!='sampled_urdf_depth'
+                        or result.get('recovery_operation')!=ref or op['id'] not in self.kernel.world.bindings):
+                    return stop('no_legal_candidate',detail=result.get('reason','unbound_or_unchecked_route'))
+                choice=next(c for c in result['candidates'] if c['candidate_id']==path['candidate_id'])
+                if any(same_contact(old['contact'],choice) for old in book['failures'].values()
+                       if old['target']==target):
+                    return stop('no_legal_candidate',detail='previously_failed_contact')
+                with self.store.edit(key,lease=lease) as (db,current):
+                    live=current['grasp_recovery']
+                    live['active'].update(stage='retry',plan=op['id'])
+                    recovery_outcome(current,'replacement:'+a['grip'])
+                    self.store.event(db,key,'recovery.replacement',dict(ref=ref,plan=op['id'],old=f['contact'],
+                        new={k:choice.get(k) for k in f['contact']},candidate=path['candidate_id']))
+                return
+            if a['stage']!='retry':return stop('unsafe_reset',detail='interrupted_reset_requires_reconciliation')
+            if not a.get('retry_grip'):
+                limit=recovery_limit(book,target)
+                if limit:return stop(limit)
+                plan=next(o['result'] for o in self.history(key) if o['id']==a['plan'])
+                graph=self.kernel.graphs.get(key)
+                invalid=[n for n,node in graph.nodes.items() if node['kind']=='call'] if graph else []
+                await self.execute(row,lease,dict(source=retry_policy(plan['operation_plan'],target),invalidate=invalid))
+            current=self.store.read(key)
+            live=current['grasp_recovery']
+            if live['active']['ref']!=ref:return
+            grip=live['active'].get('retry_grip')
+            if grip:
+                for op in reversed(self.history(key)):
+                    value=op.get('result')
+                    if (op['capability']=='evidence.verify' and op['state']=='succeeded' and value
+                            and value.get('effect')=='payload_held' and not value.get('service_error')
+                            and (value.get('active_references') or {}).get('grip_operation_id')==grip
+                            and 'grip_context' in value and value['status'] in ('PASS','UNKNOWN')):
+                        return stop(None,verification=op['id'],status=value['status'])
+                return stop('retry_evidence_unavailable')
+            return stop('retry_motion_failed')
+        except (AgenticError,ValueError,KeyError,TypeError,StopIteration,asyncio.TimeoutError) as exc:
+            reason=exc.code if isinstance(exc,AgenticError) else 'recovery_timeout' if isinstance(exc,asyncio.TimeoutError) else 'unsafe_reset'
+            stop(reason,detail=str(exc) or type(exc).__name__)
+
     async def turn(self,key,lease):
         world=getattr(self.kernel,'world',None)
         event=world.terminal_event(key) if world else None
         if event:return await self.finish_episode(key,lease,event)
+        row=self.store.read(key)
+        book=row.get('grasp_recovery',{})
+        if world and book.get('active') and book['episode']==world.episode:
+            return await self._recover(row,lease)
         with self.store.edit(key,lease=lease) as (db,row):
             row.update(status='RUNNING',agent_phase='PLANNING',agent_turn=row['agent_turn']+1)
             if not row['agent_context']:
@@ -452,6 +687,10 @@ Never issue more physical commands after episode_ended. The kernel will assess t
                 feedback=message(await self.call(row,self.owner(row,call='wait'),'system.sleep',{'seconds':decision['seconds']}))
             elif action in ('ASK_USER','WAIT','ABORT'):
                 with self.store.edit(key,lease=lease) as (db,current):
+                    if current.get('grasp_recovery',{}).get('failures'):
+                        current.update(status='FAILED',agent_phase='ARCHIVED',
+                            error={'code':'recovery_stopped','reason':decision.get('reason')})
+                        return
                     current.update(status={'ABORT':'FAILED','WAIT':'WAITING_EVENT','ASK_USER':'WAITING_HUMAN'}[action],agent_phase=action,
                                    error={'code':action.lower(),'message':str(decision.get('reason',''))})
                 return
@@ -461,6 +700,7 @@ Never issue more physical commands after episode_ended. The kernel will assess t
             feedback=message({'error':e.to_dict() if isinstance(e,AgenticError) else str(e)})
         event=world.terminal_event(key) if world else None
         if event:return await self.finish_episode(key,lease,event)
+        if self.store.read(key).get('grasp_recovery',{}).get('active'):return
         verified=self.terminal_evidence(row)
         with self.store.edit(key,lease=lease) as (db,current):
             current['agent_context'].append(feedback)
@@ -496,11 +736,23 @@ Never issue more physical commands after episode_ended. The kernel will assess t
                 evidence={'result':content.get('result'),'errors':snap.get('errors'),
                           'pending_evidence':snap.get('evidence_wait'),'progress':snap.get('verified_progress')}
             signature=hashlib.sha256(json.dumps(normalize([request,evidence]),sort_keys=True).encode()).hexdigest()
+            book=current.get('grasp_recovery',{})
+            resume=book.get('resume_check')
+            if resume:
+                if (sum(map(len,book['attempts'].values()))>resume['attempts']
+                        or set(book['completed'])-set(resume['completed'])):
+                    book.pop('resume_check')
+                else:
+                    recovery_outcome(current,None)
+                    from agentic.kernel.services.physical_evidence import RECOVERY_LIMITS
+                    if book['stalls']>=RECOVERY_LIMITS['stalls']:
+                        current.update(status='FAILED',agent_phase='ARCHIVED',error=dict(code='recovery_no_progress'))
+                        return
             recent=current.setdefault('decision_outcomes',[])
             recent.append(signature)
             del recent[:-12]
             if recent.count(signature)>=3 and not verified:
-                current.update(status='WAITING_EVENT',agent_phase='NO_PROGRESS',
+                current.update(status='FAILED' if current.get('grasp_recovery',{}).get('failures') else 'WAITING_EVENT',agent_phase='NO_PROGRESS',
                                error={'code':'no_progress','reason':'Repeated equivalent decision and evidence'})
                 self.store.event(db,key,'agent.no_progress',{'signature':signature})
             self.store.event(db,key,'agent.feedback',feedback)

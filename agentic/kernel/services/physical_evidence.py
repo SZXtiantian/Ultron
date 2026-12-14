@@ -4,6 +4,7 @@ import json
 import math
 from pathlib import Path
 import re
+import time
 from agentic.kernel.identity import verifying_evidence
 
 from agentic.sdk.errors import AgenticError
@@ -281,8 +282,20 @@ def measured_attempt(history,grip_id):
     import math
     grip=next((o for o in history if o['id']==grip_id and o['capability']=='robot.set_gripper'),None)
     if not grip or (grip.get('result') or {}).get('target_opening')!=0.:return None
+    contact=measured_contact(history,grip['started_at'])
+    if not contact:return
+    op,move,c=contact
+    plan=op['result']
+    return dict(candidate=c['candidate_id'],plan_operation=op['id'],close_operation=grip_id,
+                motion_operation=move['id'],observed_contact=move['result'],gripper_receipt=grip['result'],
+                before=plan['observation_id'],object_id=plan['object_id'],instance_id=plan.get('instance_id'),
+                point_cloud_ref=plan['point_cloud_ref'],proposals_ref=plan['proposals_ref'],
+                features=c['features'],sample_index=c['sample_index'])
+
+
+def measured_contact(history,before):
     moves=[o for o in history if o['capability']=='robot.move_tip' and o.get('finished_at')
-           and not (o.get('result') or {}).get('reused') and o['finished_at']<=grip['started_at']]
+           and not (o.get('result') or {}).get('reused') and o['finished_at']<=before]
     if not moves:return None
     move=max(moves,key=lambda r:r['finished_at'])
     pose=move.get('result') or {}
@@ -293,19 +306,164 @@ def measured_attempt(history,grip_id):
         matches=_matching_contacts([c for c in plan.get('candidates',[]) if c.get('candidate_id') and c.get('orientation_xyzw')],move)
         if len(matches)>1:return None
         if len(matches)==1:
-            c=matches[0]
-            return dict(candidate=c['candidate_id'],plan_operation=op['id'],close_operation=grip_id,
-                        motion_operation=move['id'],observed_contact=pose,gripper_receipt=grip['result'],
-                        before=plan['observation_id'],object_id=plan['object_id'],instance_id=plan.get('instance_id'),
-                        point_cloud_ref=plan['point_cloud_ref'],
-                        proposals_ref=plan['proposals_ref'],features=c['features'],sample_index=c['sample_index'])
+            return op,move,matches[0]
     return None
 
 
-def unsuccessful_grasps(history):
+# Parent ACB owns these counters across policy/lease revisions. Timestamps include
+# observation, planning, command completion and scheduler waits.
+RECOVERY_LIMITS=dict(grasps=3,stalls=2,object_calls=4,episode_calls=6,call_seconds=60,
+                     seconds=180,retreats=2,distances_m=[.02,.04,.06],visibility=.80)
+
+
+def recovery_book(row,episode):
+    book=row.get('grasp_recovery')
+    if not book or book['episode']!=episode:
+        book=row['grasp_recovery']=dict(episode=episode,attempts={},failures={},calls=0,
+            by_target={},elapsed=0.,active=None,blocked={},completed={},seen=[],stalls=0)
+    return book
+
+
+def recovery_remaining(book):
+    active=book['active']
+    used=book['elapsed']+(max(0.,time.time()-active['since']) if active else 0.)
+    return RECOVERY_LIMITS['seconds']-used
+
+
+def recovery_limit(book,target):
+    if recovery_remaining(book)<=0:return 'recovery_time_exhausted'
+    if book['calls']>=RECOVERY_LIMITS['episode_calls']:return 'episode_recovery_models_exhausted'
+    if book['by_target'].get(target,0)>=RECOVERY_LIMITS['object_calls']:return 'target_recovery_models_exhausted'
+    if len(book['attempts'].get(target,[]))>=RECOVERY_LIMITS['grasps']:return 'grasp_attempts_exhausted'
+    if book['stalls']>=RECOVERY_LIMITS['stalls']:return 'recovery_no_progress'
+
+
+def reserve_recovery_model(store,db,row,episode,request,purpose):
+    book=row.get('grasp_recovery')
+    if not book or not book['active'] or book['episode']!=episode:return
+    active=book['active']
+    target=active['target']
+    if active['stage'] in ('reset','resetting'):
+        raise AgenticError('precondition_failed','Resolve the confirmed failure without additional inference')
+    limit=recovery_limit(book,target)
+    # A third close may still need its own verification, but never a fourth strategy.
+    if limit and not (limit=='grasp_attempts_exhausted' and active.get('retry_grip')
+                      and purpose in ('verification_shadow','verification')):
+        raise AgenticError(limit,'Recovery allowance exhausted')
+    book['calls']+=1
+    book['by_target'][target]=book['by_target'].get(target,0)+1
+    timeout=min(RECOVERY_LIMITS['call_seconds'],recovery_remaining(book),row['deadline']-time.time())
+    if timeout<=0:raise AgenticError('recovery_time_exhausted','Recovery deadline')
+    store.event(db,row['acb_id'],'recovery.model_reserved',dict(request=request,purpose=purpose,
+        target=target,grip=active['grip'],total=book['calls'],timeout=timeout))
+    return timeout
+
+
+def same_contact(a,b):
+    """Use the existing failed-contact ball and symmetry-aware tool axes."""
+    if math.dist(a['position_m'],b['position_m'])>=.008:return False
+    if not a.get('model_pose') or not b.get('model_pose'):return True
+    for axis in (0,2):
+        dot=sum(a['model_pose'][i][axis]*b['model_pose'][i][axis] for i in range(3))
+        if (abs(dot) if axis==0 else dot)<math.cos(.25):return False
+    return True
+
+
+def reserve_grasp(book,target,grip,candidate,plan):
+    attempts=book['attempts'].setdefault(target,[])
+    if grip in attempts:raise AgenticError('duplicate_grip','Closure already reserved')
+    if len(attempts)>=RECOVERY_LIMITS['grasps']:
+        raise AgenticError('grasp_attempts_exhausted','No fourth grasp')
+    if target in book['blocked']:raise AgenticError(book['blocked'][target],'Recovery ended')
+    if target in book['completed']:raise AgenticError('completed_subgoal','Placement already verified')
+    active=book['active']
+    if active:
+        reason=recovery_limit(book,target)
+        if reason:raise AgenticError(reason,'Recovery limit')
+        if target!=active['target'] or active.get('plan')!=plan or active.get('retry_grip'):
+            raise AgenticError('recovery_scope','Expected checked replacement plan')
+    for failure in book['failures'].values():
+        if failure['target']==target and same_contact(failure['contact'],candidate):
+            raise AgenticError('previously_failed_contact','Change the actual grasp')
+    attempts.append(grip)
+    if active:active['retry_grip']=grip
+
+
+def register_failure(world,owner,grip,*,event=None,verify=None):
+    """Accept only the live, committed LOST relation and its actual measured grip."""
+    rel=world.retention(owner,grip)
+    if (not rel or rel['monitor_status']!='LOST' or rel['status']!='FAIL'
+            or world.kernel.effects.grip_operation(owner,'ladder')!=grip
+            or world._grip_fence.get(owner)!=grip or world._ended):return
+    binding=world.bindings.get(grip)
+    if not binding or binding['owner_acb']!=owner:return
+    if event and (not event.get('kernel_accepted') or event['episode_id']!=world.episode
+            or event['grip_operation_id']!=grip or event['owner_acb_id']!=owner
+            or list(event['evidence_refs'])!=rel['evidence_refs']):return
+    if verify and (verify.task_id!=owner or verify.id not in rel['evidence_refs']
+                   or verify.result.get('service_error') or verify.result.get('status')!='FAIL'):return
+    if not (event or verify):return
+    history=world.kernel.acbs.agent.history(owner)
+    attempt=measured_attempt(history,grip)
+    if not attempt or (attempt['plan_operation'],attempt['candidate'])!=(
+            binding['plan_operation'],binding['candidate']):return
+    plan=next(o['result'] for o in history if o['id']==attempt['plan_operation'])
+    candidate=next(p for p in plan['candidates'] if p['candidate_id']==attempt['candidate'])
+    _,source=world.resource(binding['handle'],owner)
+    target=world.canonical(attempt['object_id'])
+    if target!=world.canonical(rel['subject']):return
+    route=next((p for p in [plan.get('operation_plan'),*plan.get('alternatives',[])]
+                if p and p['candidate_id']==attempt['candidate']),{})
+    destination=world.resolve_id(route.get('destination_id')) if route.get('destination_id') else None
+    with world.store.edit(owner) as (db,row):
+        book=recovery_book(row,world.episode)
+        if grip in book['failures']:return
+        now=time.time()
+        ref=verify.id if verify else event['event_id']
+        attempts=book['attempts'].setdefault(target,[])
+        if grip not in attempts:attempts.append(grip)
+        failure=dict(ref=ref,owner=owner,episode=world.episode,grip=grip,target=target,
+            source='evidence.verify' if verify else event['source'],accepted_at=now,
+            reason=rel['reason'],observed_step=rel['observed_step'],evidence_refs=rel['evidence_refs'],
+            plan=attempt['plan_operation'],candidate=attempt['candidate'],destination=destination,
+            observed_center_m=source.get('center_m'),axis_yaw_rad=source.get('yaw_rad'),source_ref=binding['handle'],
+            contact={k:candidate.get(k) for k in ('position_m','orientation_xyzw','model_pose','approach_direction')},
+            release_blocked=bool(verify and verify.result.get('release_blocked')) or rel['reason']=='wrong_object_grasped')
+        book['failures'][grip]=failure
+        old=book['active']
+        if old:
+            book['failures'][old['grip']]['outcome']='retry_failed'
+            world.store.event(db,owner,'recovery.retry_failed',dict(previous=old['ref'],grip=grip,ref=ref))
+        book.update(active=dict(grip=grip,target=target,ref=ref,since=old['since'] if old else now,
+                                visited=[],stage='reset'),stalls=0)
+        world.store.event(db,owner,'grasp.failure_accepted',failure)
+        return ref
+
+
+def accepted_feedback(row,episode):
+    book=row.get('grasp_recovery',{})
+    if book.get('episode')!=episode:return []
+    return [v for v in book['failures'].values() if v['owner']==row['acb_id'] and v['episode']==episode]
+
+
+def unsuccessful_grasps(history,accepted=()):
     """Match a confirmed empty grasp to a measured descent and a previously offered candidate."""
     by_id={op['id']:op for op in history}
     rejected=[]
+    recorded=set()
+    for failure in accepted:
+        grip=failure['grip']
+        if grip in recorded or by_id.get(grip,{}).get('task_id')!=failure['owner']:continue
+        actual=measured_attempt(history,grip)
+        if not actual or (actual['candidate'],actual['plan_operation'])!=(failure['candidate'],failure['plan']):continue
+        plan=by_id[failure['plan']]['result']
+        c=next(c for c in plan['candidates'] if c['candidate_id']==failure['candidate'])
+        recorded.add(grip)
+        rejected.append(dict(object_id=failure['target'],model_pose=c.get('model_pose'),features=c.get('features'),
+            position_m=c['position_m'],width_m=c.get('width_m'),axis_fraction=c.get('axis_fraction'),
+            candidate_id=c['candidate_id'],point_cloud_ref=plan.get('point_cloud_ref'),grip_operation_id=grip,
+            observed_center_m=failure['observed_center_m'],axis_yaw_rad=failure['axis_yaw_rad'],
+            operation_id=failure['ref'],reason='confirmed_empty_or_lost'))
     for verify in history:
         value=verify.get('result') or {}
         if verify['capability']=='robot.move_tip' and value.get('command_completed') and value.get('target_reached') is False:
@@ -330,7 +488,8 @@ def unsuccessful_grasps(history):
         if not grips:continue
         active=(value.get('active_references') or {}).get('grip_operation_id')
         grip=next((g for g in grips if g['id']==active),None) if active else grips[-1]
-        if not grip:continue
+        if not grip or grip['id'] in recorded:continue
+        recorded.add(grip['id'])
         moves=[o for o in history if o['capability']=='robot.move_tip' and o['state']=='succeeded' and o['finished_at']<=grip['started_at']]
         if not moves:continue
         pose=moves[-1]['result']
@@ -355,8 +514,28 @@ def unsuccessful_grasps(history):
     return rejected
 
 
-def recovery_feedback(history, event_id, instance_id, frame_time, foreign_command_at=None, observation_id=None):
+def recovery_feedback(history, event_id, instance_id, frame_time, foreign_command_at=None, observation_id=None,
+                      *,accepted=(),target=None):
     """Resolve physical feedback exclusively from this ACB's completed operation journal."""
+    failure=next((f for f in accepted if f['ref']==event_id),None)
+    if failure:
+        since=failure['accepted_at']
+        if since>frame_time or (foreign_command_at is not None and foreign_command_at>=since):
+            return dict(status='UNKNOWN',reason='feedback_requires_fresh_owned_observation')
+        reset=[o for o in history if o.get('kind')=='command' and since<(o.get('started_at') or 0)<=frame_time]
+        if not reset or any(o.get('task_id')!=failure['owner'] or o['state']!='succeeded'
+                or not o.get('finished_at') or o['finished_at']>frame_time
+                or not (o.get('result') or {}).get('command_completed')
+                or not o['result'].get('target_reached') or o.get('owner',{}).get('reset_ref')!=event_id
+                for o in reset) or reset[-1]['result'].get('target_opening')!=1:
+            return dict(status='UNKNOWN',reason='unconfirmed_recovery_reset')
+        matched=[r for r in unsuccessful_grasps(history,accepted)
+                 if r['object_id']==target and r['reason']=='confirmed_empty_or_lost']
+        if failure['target']!=target or not any(r['operation_id']==event_id for r in matched):
+            return dict(status='UNKNOWN',reason='remeasure_and_bind_failed_target')
+        return dict(status='PASS',reason='confirmed_failed_contact',rejected=matched,
+                    failure_class=failure['reason'],feedback_operation=event_id,prior_trajectory_valid=False,
+                    gripper_state='observed_open')
     event=next((op for op in history if op['id']==event_id),None)
     if not event or not event.get('finished_at') or event['finished_at']>frame_time:
         return dict(status='UNKNOWN',reason='feedback_requires_fresh_owned_observation')
@@ -514,6 +693,10 @@ async def compare(kernel, python, params):
             worker=getattr(kernel.discovery,'sam3',None)
             if worker is None:return dict(status='UNKNOWN',reason='sam3_not_configured')
             return await worker.request(store,params)
+    return await cpu_geometry(python,store,params)
+
+
+async def cpu_geometry(python,store,params):
     worker=Path(__file__).resolve().parents[2]/'adapters/rgbd_evidence.py'
     child=await asyncio.create_subprocess_exec(python,str(worker.with_name('offline_worker.py')),worker.name,str(store),env=offline_environment(),
                 stdin=asyncio.subprocess.PIPE,stdout=asyncio.subprocess.PIPE,stderr=asyncio.subprocess.PIPE)

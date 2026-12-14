@@ -1,7 +1,7 @@
 """Read installed extensions through scheduled capabilities from the live catalog."""
 from functools import partial
 from pathlib import Path
-import re
+import re,asyncio
 from agentic.execution.apps import Apps, direct_directories
 from agentic.execution.app_config import ID
 from agentic.kernel.catalog import Capability, arguments
@@ -218,11 +218,28 @@ class Discovery:
                         feedback={}
                         rejected=[]
                         if _name=='grasp.plan':
-                            from agentic.kernel.services.physical_evidence import unsuccessful_grasps,recovery_feedback
+                            from agentic.kernel.services.physical_evidence import (
+                                unsuccessful_grasps,recovery_feedback,accepted_feedback,reserve_recovery_model)
                             journal=kernel.acbs.agent.history(op.task_id)
-                            rejected=unsuccessful_grasps(journal)
+                            row=kernel.acbs.store.read(op.task_id)
+                            accepted=accepted_feedback(row,world.episode) if world else []
+                            rejected=unsuccessful_grasps(journal,accepted)
                             event_id=params.get('recovery_from')
-                            if not event_id:
+                            target=world.resolve_id(params['instance_id']) if world else None
+                            book=row.get('grasp_recovery',{})
+                            active=book.get('active') if world and book.get('episode')==world.episode else None
+                            if world and book.get('episode')==world.episode:
+                                if target in book.get('blocked',{}):
+                                    return dict(status='UNKNOWN',reason=book['blocked'][target])
+                                if target in book.get('completed',{}):
+                                    return dict(status='UNKNOWN',reason='completed_subgoal')
+                            if active:
+                                if (active['stage']!='plan' or event_id!=active['ref'] or active['target']!=target
+                                        or op.owner.get('source')!='local_retreat'):
+                                    return dict(status='UNKNOWN',reason='recovery_already_claimed')
+                            elif event_id and any(f['ref']==event_id for f in accepted):
+                                return dict(status='UNKNOWN',reason='recovery_already_consumed')
+                            if not event_id and not accepted:
                                 current=next((o['result'] for o in reversed(journal) if o['capability']=='perception.locate' and
                                     (o.get('result') or {}).get('observation_id')==frame and params['instance_id'] in
                                     (o['result'].get('instance_id'),o['result'].get('object_id')) and o['result'].get('status')=='PASS'),{})
@@ -232,12 +249,15 @@ class Discovery:
                             if event_id:
                                 with kernel.acbs.store.connection() as db:
                                     foreign=db.execute("SELECT MAX(json_extract(body,'$.started_at')) FROM native_operations WHERE acb!=? AND json_extract(body,'$.kind')='command' AND json_extract(body,'$.started_at')<=?",(op.task_id,photo['started_at'])).fetchone()[0]
-                                event=recovery_feedback(journal,event_id,params['instance_id'],photo['started_at'],foreign,frame)
+                                event=recovery_feedback(journal,event_id,params['instance_id'],photo['started_at'],foreign,frame,
+                                    accepted=accepted,target=target)
                                 if event['status']!='PASS' and params.get('recovery_from'):return event
                                 if event['status']=='PASS':
                                     feedback['_feedback_operation']=event_id
                                     if event.get('measured_recovery_pose'):feedback['_measured_recovery_pose']=event['measured_recovery_pose']
                                     rejected=event['rejected']
+                                    if active:
+                                        rejected=[dict(r,object_id=world.measurement(target)['object_id']) for r in rejected]
                                     if params.get('recovery_from') and op.scope_id:
                                         from agentic.kernel.services.physical_evidence import local_retry_context
                                         cached=local_retry_context(journal,event_id,params,op.scope_id,photo['started_at'],foreign)
@@ -249,9 +269,15 @@ class Discovery:
                             except ValueError as exc:
                                 return dict(status='UNKNOWN',reason=str(exc))
                         async def calculate():
-                            return _output(await compare(kernel,python,dict(operation=_name,_tracks=tracks,
+                            timeout=None
+                            if world and (_name=='grasp.plan' or (_name=='perception.locate' and not stream_instances
+                                    and params.get('backend','sam3')=='sam3')):
+                                with kernel.acbs.store.edit(op.task_id) as (db,parent):
+                                    timeout=reserve_recovery_model(kernel.acbs.store,db,parent,world.episode,op.id,_name)
+                            pending=compare(kernel,python,dict(operation=_name,_tracks=tracks,
                                 _stream_instances=stream_instances,_rejected=rejected,**feedback,
-                                _urdf=kernel.config.vision.get('kinematics_urdf'),**params)))
+                                _urdf=kernel.config.vision.get('kinematics_urdf'),**params))
+                            return _output(await asyncio.wait_for(pending,timeout))
                         if _name=='grasp.plan' and world:
                             return await world.planned(op,dict(**params,**feedback,_rejected=rejected),calculate)
                         reply=await calculate()
@@ -545,6 +571,9 @@ class Discovery:
         row=self.kernel.acbs.store.read(parent.task_id)
         agent=self.kernel.acbs.agent
         world=self.kernel.world
+        recovery=row.get('grasp_recovery',{}).get('active')
+        if world and effect=='payload_held' and recovery and recovery['stage']!='retry':
+            raise AgenticError('precondition_failed','Failure already confirmed',dict(recovery_from=recovery['ref']))
         if world and effect in ('payload_held','supported_by','inside') and not (artifact_id or observation_id):
             artifact_id=await self.current_camera(parent)
         history=[o for o in agent.history(parent.task_id)

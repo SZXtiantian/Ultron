@@ -36,6 +36,7 @@ class Models:
         row['owner'] = owner
         store=self.kernel.acbs.store if owner.get('agent_epoch') else None
         reservation=key
+        recovery_timeout=None
         if store:
             from agentic.execution.acb.ledger import reserve,settle
             image_ids={part['artifact_id'] for m in messages if isinstance(m['content'],list)
@@ -68,6 +69,9 @@ class Models:
                     raise AgenticError('context','Input and output exceed configured model window',{'model_admission':True,**size})
                 max_tokens=min(max_tokens or 8192,acb['budget']['tokens']-acb['spent']['tokens']-prompt_bound)
                 if max_tokens<1:raise AgenticError('budget','Insufficient model budget',{'model_admission':True,**size})
+                from agentic.kernel.services.physical_evidence import reserve_recovery_model
+                recovery_timeout=reserve_recovery_model(store,db,acb,getattr(self.kernel.world,'episode',None),
+                    reservation,'verification' if verifying_evidence() else purpose)
                 reserve(acb,reservation,prompt_bound,max_tokens).update(size)
                 store.event(db,owner['acb_id'],'model.input',dict(owner=owner,messages=messages,reservation=reservation))
 
@@ -108,6 +112,8 @@ class Models:
         options=dict(options or {})
         if not verification and options.get('timeout') is None:
             options['timeout']=self.kernel.config.llm_timeout+10
+        if recovery_timeout:
+            options['timeout']=min(options.get('timeout') or recovery_timeout,recovery_timeout)
         try:
             key=scheduler.submit(owner.get('acb_id') or 'model:'+key,'llm.chat',{'messages':messages},
                                  owner=owner,transport=transport,**options)
@@ -119,7 +125,11 @@ class Models:
         row['id'] = key
         self.requests[key] = row
         row['job'] = scheduler.jobs[key]
+        guard=None
+        if recovery_timeout:
+            guard=asyncio.get_running_loop().call_later(recovery_timeout,self.cancel,key)
         def completed(job):
+            if guard:guard.cancel()
             op = scheduler.operations[key]
             if job.cancelled() and op.finished_at is None:
                 op.state = 'cancelled'

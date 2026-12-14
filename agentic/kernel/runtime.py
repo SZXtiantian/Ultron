@@ -212,6 +212,11 @@ class Kernel:
                         saved=json.loads(body)
                         for fact in saved['verified_progress'].values():
                             if isinstance(fact,dict) and fact.get('device_instance')==device and fact.get('status')=='VERIFIED':
+                                # A checked local recovery does not restart previously verified placements.
+                                book=saved.get('grasp_recovery',{})
+                                if task==op.task_id and book.get('active') and any(
+                                        v['operation'] in fact.get('operation_refs',[])
+                                        for v in book['completed'].values()):continue
                                 fact.update(status='NEEDS_RECHECK',invalidated_by=op.id)
                         saved['revision']+=1
                         self.acbs.store.event(db,task,'goal.recheck',{'operation_id':op.id,'device_instance':device})

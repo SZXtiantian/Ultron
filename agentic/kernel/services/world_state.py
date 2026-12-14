@@ -1245,3 +1245,24 @@ class WorldState:
                             changes.append(('relation',(oid,predicate,other),held))
                 else:relation(value.get('object_id'),predicate,other,value['status'],[op.id,*value['source_operation_ids']])
         self.commit(step,changes,op.id)
+        if (op.state=='succeeded' and (op.capability=='grasp.plan' and op.id in self.bindings
+                or op.capability=='evidence.verify' and value.get('effect') in ('supported_by','inside')
+                and value.get('status') in ('PASS','FAIL') and not value.get('service_error'))):
+            from agentic.kernel.services.physical_evidence import recovery_book
+            subject=self.canonical(value.get('object_id'))
+            destination=self.canonical((value.get('operation_plan') or {}).get('destination_id')
+                                       or value.get('destination_object_id'))
+            if subject and destination:
+                with self.store.edit(op.task_id) as (_,row):
+                    book=recovery_book(row,self.episode)
+                    if op.capability=='grasp.plan':
+                        book.setdefault('destinations',{})[subject]=destination
+                    elif value['status']=='PASS':
+                        book['completed'][subject]=dict(destination=destination,operation=op.id)
+                    elif book['completed'].get(subject,{}).get('destination')==destination:
+                        book['completed'].pop(subject)
+        if op.capability=='evidence.verify' and op.state=='succeeded' and value.get('effect')=='payload_held':
+            grip=(value.get('active_references') or {}).get('grip_operation_id')
+            if grip and value.get('status')=='FAIL':
+                from agentic.kernel.services.physical_evidence import register_failure
+                register_failure(self,op.task_id,grip,verify=op)

@@ -6,7 +6,7 @@ from control_cost import interpolation_fits
 from observed_collision import ObservedCollision
 
 
-def refine_paths(paths,candidates,target,scene,model,stamp,control,start,start_rot,next_obj,destination,*,motion_audit=None,obstacle=None,rejections=None):
+def refine_paths(paths,candidates,target,scene,model,stamp,control,start,start_rot,next_obj,destination,*,motion_audit=None,obstacle=None,rejections=None,fixed_from=None):
     if not paths:return []
     collision=obstacle or ObservedCollision(model.urdf,model,scene,target.points_m)
     from scipy.spatial import cKDTree
@@ -56,7 +56,14 @@ def refine_paths(paths,candidates,target,scene,model,stamp,control,start,start_r
             retreat_dirs.append(np.r_[towards/max(.001,np.linalg.norm(towards))*release_clearance*.5,release_clearance])
         routes=[]
         axis=release[:2]-tip[:2];perp=np.r_[-axis[1],axis[0],0.]/max(.001,np.linalg.norm(axis))
-        for height in dict.fromkeys([visible,lifting]):
+        if fixed_from:
+            # Recheck exactly the selected suffix against a new SWS scene. Never shortcut it.
+            names=('approach_via','approach','contact','inspection','clearance','transit','release','retreat')
+            route={k:plan[k] for k in names[names.index(fixed_from):] if k in plan}
+            coords=[(k,point(k),Rotation.from_quat(v['orientation_xyzw'])) for k,v in route.items()]
+            if not coords or coords[0][0]!=fixed_from:continue
+            routes.append((route,coords))
+        for height in (() if fixed_from else dict.fromkeys([visible,lifting])):
             probe=tip+vertical*height
             upper=dst.copy();upper[2]=max(probe[2],upper[2])
             middle=(probe+upper)/2
@@ -113,7 +120,7 @@ def refine_paths(paths,candidates,target,scene,model,stamp,control,start,start_r
                     pos=(1-a)*last+a*p;at=Rotation.from_rotvec(a*delta)*old
                     opening=float(name in ('approach_via','approach','contact','retreat'))
                     ik,free=configuration(pos,at,opening,prev_q)
-                    if held and free and not opening:
+                    if (held or fixed_from in ('clearance','transit','release')) and free and not opening:
                         free=(model.opening_fraction is not None and
                               bool(collision.arm_clear(ik['joints_rad'],model.opening_fraction)))
                     sample=_sample_record(name,index,pos,at,prev_q,ik,model.bounds,free)

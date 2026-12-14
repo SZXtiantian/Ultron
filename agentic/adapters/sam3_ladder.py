@@ -40,7 +40,10 @@ class VideoSegmenter:
             self.prompts=[]
             self.sessions+=1
             self.last=-1
-        if step!=self.last+1 or (step and args.get('session_id')!=self.session_id):
+        # Sensor step IDs may skip coalesced frames. The session still advances exactly once
+        # per submitted input. Keep the strict contiguous contract for ordinary callers.
+        if (step<=self.last or args.get('previous_step',step-1)!=self.last or
+                (step and args.get('session_id')!=self.session_id)):
             raise ValueError('tracking_continuity_lost')
         start=time.monotonic()
         frame=store/args['artifact_id']

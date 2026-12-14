@@ -268,6 +268,14 @@ class WorldState:
     def reset(self,episode):
         if getattr(self,'episode',None) and not self._ended:
             self.emit('episode.ended',reason='scene_reset')
+        if hasattr(self,'_committed'):self._committed.set()
+        self._committed=asyncio.Event()
+        self._evidence_steps={0}
+        self._latest_stream=None
+        self._protected_ops=set()
+        self._demands={}
+        self._replacements={}
+        self._inflight=None
         self._motion_owners,self._grip_fence,self._scene_readers={},{},set()
         self._ended=False
         self.episode=episode
@@ -398,6 +406,8 @@ class WorldState:
                     self.frames[value['step']]=self.robot=value
                     self.latest_device_step=value['step']
                 elif kind=='stream':
+                    self._latest_stream=dict(step=value['step'],captured_at=self.frames[value['step']]['timestamp'],
+                                             finished_at=value.get('finished_at'),committed_at=None)
                     self.session_id=value['session_id']
                     self.latest_perception_step=value['step']
                 elif kind=='object':
@@ -422,7 +432,73 @@ class WorldState:
             raise AgenticError('unauthorized','Only the observation consumer can advance the session')
         return params
 
+    def _next_frame(self):
+        """A single causal stream. Jump over ordinary frames only, never an evidence barrier."""
+        first=self.latest_perception_step+1
+        if first>self.latest_device_step:return None
+        required=self._evidence_steps | self._demands.keys()
+        barrier=min((i for i in required if i>=first),default=self.latest_device_step)
+        return min(barrier,self.latest_device_step)
+
+    def demand(self,step,reason):
+        """Pin one actual device exposure for all callers. One stream request per exposure."""
+        if self.latest_perception_step<step<=self.latest_device_step:
+            self._demands.setdefault(step,set()).add(reason)
+
+    async def require_current(self,row,reason):
+        """Wait before obtaining any GPU claim. Only the same device exposure can satisfy this request."""
+        self.refresh()
+        if not self.episode or not self.categories:return
+        episode=self.episode
+        step=self.latest_device_step
+        if step<0:return
+        frame=self.frames[step]
+        start=time.time()
+        limit=float(self.kernel.config.kernel.get('perception_wait_s',40.))
+        deadline=min(row['deadline'],start+limit)
+        book=row.get('grasp_recovery') or {}
+        if book.get('active'):
+            from agentic.kernel.services.physical_evidence import recovery_remaining
+            deadline=min(deadline,start+recovery_remaining(book))
+        if self.latest_perception_step<step:
+            self.demand(step,reason)
+            with self.store.transaction() as db:
+                self.store.event(db,row['acb_id'],'sws.request',dict(step=step,capability=reason,
+                    artifact=frame['artifact_id'],captured_at=frame['timestamp'],requested_at=start))
+        while self.latest_perception_step<step:
+            if self.error or self.closing or self._ended or episode!=self.episode:break
+            if self.latest_device_step!=step:break
+            signal=self._committed
+            try:
+                await asyncio.wait_for(signal.wait(),max(0.,deadline-time.time()))
+            except asyncio.TimeoutError:
+                raise AgenticError('perception_blocked','perception_timeout',dict(step=step,capability=reason))
+        if self.error or self.closing or self._ended or episode!=self.episode:
+            raise AgenticError('perception_blocked',self.error or 'scene_unavailable')
+        if (step!=self.latest_device_step or step!=self.latest_perception_step or
+                frame['artifact_id']!=self.robot.get('artifact_id')):
+            raise AgenticError('scene_changed_since_observation','Device advanced while waiting')
+        if time.time()>=deadline:raise AgenticError('perception_blocked','perception_timeout')
+        with self.store.transaction() as db:
+            self.store.event(db,row['acb_id'],'sws.consumed',dict(step=step,capability=reason,
+                artifact=frame['artifact_id'],captured_at=frame['timestamp'],requested_at=start,
+                age_s=time.time()-frame['timestamp'],wait_s=time.time()-start))
+        return frame
+
+    def _wake_readers(self):
+        self._committed.set()
+        self._committed=asyncio.Event()
+
     async def infer(self,**params):
+        # The GPU may have been busy after submit. Coalesce again immediately before inference.
+        self.refresh()
+        if params['episode_id']!=self.episode:
+            raise AgenticError('stale_observation','Scene reset before inference')
+        step=self._next_frame()
+        if step is None:raise AgenticError('stale_observation','Already committed')
+        last=self.latest_perception_step
+        self._inflight=(self.episode,step,last)
+        params.update(step=step,previous_step=last,artifact_id=self.frames[step]['artifact_id'])
         return await self.worker.request(self.root/'var/data/photos',params)
 
     def commit(self,step,changes,operation=None):
@@ -448,8 +524,14 @@ class WorldState:
             if kind=='object':self.objects[key]=value
             if kind=='relation':self.relations[key]=value
         self.version=version
-        if any(kind=='stream' for kind,_,_ in changes):
+        sample=next((v for kind,_,v in changes if kind=='stream'),None)
+        if sample is not None:
+            self._latest_stream=dict(step=step,captured_at=frame['timestamp'],finished_at=sample.get('finished_at'),
+                                     committed_at=time.time())
             self.latest_perception_step=step
+            self._evidence_steps.difference_update(i for i in tuple(self._evidence_steps) if i<=step)
+            self._demands.pop(step,None)
+            self._wake_readers()
         if self.subscriptions:self._notify_commit(step,changes,operation)
 
     def refresh(self):
@@ -465,12 +547,15 @@ class WorldState:
             if frame['episode_id']!=episode or frame['step']!=step:
                 raise ValueError('Out-of-order device observation')
             self.frames[step]=frame
+            if frame.get('operation_id') in self._protected_ops:
+                self._evidence_steps.add(step)
             self.commit(step,[('robot',None,dict(frame,active_operation_id=frame['operation_id']))])
             self.latest_device_step=step
         if self.subscriptions and not self._ended and (self.data/episode/'ended.json').is_file():
             from agentic.adapters.robot_ladder import episode_end
             if episode_end(self.root):
                 self._ended=True
+                self._wake_readers()
                 self.emit('episode.ended',reason='EpisodeOver')
 
     def canonical(self,key):
@@ -844,14 +929,30 @@ class WorldState:
     def accept(self,op):
         result=op.result or {}
         step=self.latest_perception_step+1
+        if self._inflight:
+            scene,scheduled,previous=self._inflight
+            self._inflight=None
+            if scene==self.episode and previous==step-1:step=scheduled
+        incoming=result.get('step')
+        if (op.state=='succeeded' and result.get('status')=='PASS' and result.get('episode_id')==self.episode
+                and result.get('session_id')==self.session_id and incoming in self.frames
+                and incoming<=self.latest_perception_step):
+            # Retain references in the journal. Never regress live measurements or the retention fence.
+            self.commit(incoming,[('late_stream',None,dict(result,finished_at=op.finished_at,
+                captured_at=self.frames[incoming]['timestamp'],superseded_by=self.latest_perception_step))],op.id)
+            return
         if (op.state!='succeeded' or result.get('status')!='PASS' or result.get('step')!=step
                 or result.get('episode_id')!=self.episode or self.session_id not in (None,result.get('session_id'))):
             self.error=result.get('reason') or 'tracking_continuity_lost'
+            self._wake_readers()
             self.commit(step,[('error',None,dict(reason=self.error,operation_error=op.error))],op.id)
             return
         self.session_id=result['session_id']
         frame=self.frames[step]
         changes=[('stream',None,dict({k:v for k,v in result.items() if k!='tracks'},
+                       captured_at=frame['timestamp'],previous_step=self.latest_perception_step,
+                       coalesced=step-self.latest_perception_step-1,requested_by=sorted(self._demands.get(step,())),
+                       evidence_frame=step in self._evidence_steps,
                        queue_s=op.queue_wait_s,requested_at=getattr(op,'created_at',None),
                        started_at=getattr(op,'started_at',None),finished_at=op.finished_at,lag=self.latest_device_step-step))]
         from collections import Counter
@@ -903,7 +1004,7 @@ class WorldState:
                     if self.error or not self.categories or self.latest_perception_step>=self.latest_device_step:
                         if self.closing:return
                     elif self.episode:
-                        step=self.latest_perception_step+1
+                        step=self._next_frame()
                         self.submitting=dict(episode_id=self.episode,session_id=self.session_id,step=step,
                             artifact_id=self.frames[step]['artifact_id'],categories=list(self.categories))
                         task='world:'+self.episode
@@ -914,6 +1015,7 @@ class WorldState:
                         finally:self.submitting=None
             except Exception as exc:
                 self.error='world_state_unavailable: '+str(exc)
+                self._wake_readers()
                 if self.subscriptions:self.emit('perception.unavailable',reason=self.error)
                 (self.root/'var/log/world-error.log').write_text(self.error)
                 if self.closing:return
@@ -926,6 +1028,7 @@ class WorldState:
 
     async def close(self):
         self.closing=True
+        self._wake_readers()
         if self.subscriptions:self.emit('perception.unavailable',reason='closing')
         if self.consumer:await self.consumer
         await self.worker.close()
@@ -972,6 +1075,8 @@ class WorldState:
         return dict(episode_id=self.episode,session_id=self.session_id,error=self.error,
                     latest_device_step=self.latest_device_step,latest_perception_step=self.latest_perception_step,
                     latest_state_version=self.version,robot=self.get_robot_state(),
+                    perception_timing=(dict(self._latest_stream,current=self.latest_perception_step==self.latest_device_step,
+                        age_s=time.time()-self._latest_stream['captured_at']) if self._latest_stream else None),
                     objects=[self.get_object(k) for k in self.objects if k not in self.object_aliases],relations=self.get_relations())
 
     def get_object_history(self,object_id):
@@ -1073,6 +1178,91 @@ class WorldState:
         if history:result['history']=self.get_object_history(object_id)
         return result
 
+    @staticmethod
+    def pose_change(source,current,resolution):
+        # Same calibrated base. A fitted major axis has no directed end (yaw modulo pi).
+        shift=math.dist(source['center_m'],current['center_m'])
+        yaw=abs(math.remainder(current['yaw_rad']-source['yaw_rad'],math.pi))
+        if not math.isfinite(shift+yaw):raise AgenticError('evidence','Invalid target geometry')
+        return dict(shift_m=shift,yaw_change_rad=yaw,changed=shift>=resolution or yaw>=.10)
+
+    def selected_waypoint(self,owner,params):
+        """Only an exact, owned, checked waypoint identifies a pre-grip dependency."""
+        for ident,b in reversed(self.bindings.items()):
+            if b['owner_acb']!=owner or ident!=b['plan_operation']:continue
+            with self.store.connection() as db:
+                row=db.execute('SELECT body FROM native_operations WHERE acb=? AND id=?',(owner,ident)).fetchone()
+            if not row:continue
+            op=json.loads(row[0])
+            result=op.get('result') or {}
+            if op['state']!='succeeded' or result.get('status')!='PASS':continue
+            for route in [result.get('operation_plan'),*result.get('alternatives',[])]:
+                if not route or route.get('trajectory_check')!='sampled_urdf_depth':continue
+                for name in ('approach_via','approach','contact'):
+                    if name in route and all(params.get(k)==route[name].get(k)
+                            for k in ('position_m','orientation_xyzw')):
+                        return ident,route,name
+
+    async def check_pickup(self,owner,plan_id,route,stage,frame,latest):
+        from agentic.kernel.services.physical_evidence import cpu_geometry
+        record,source=self.resource(self.bindings[plan_id]['handle'],owner)
+        if (latest['observation_id']!=frame['artifact_id'] or
+                self.canonical(record.producer_object)!=latest['canonical_object_id']):
+            raise AgenticError('evidence','Unbound current measurement')
+        _,current=self.resource(latest['resource_handle'],owner)
+        resolution=self.kernel.catalog.get('robot.move_tip').metadata['physical_contract']['position_resolution_m']
+        delta=self.pose_change(source,current,resolution)
+        if delta['changed']:return dict(delta,status='STALE',reason='target_pose_changed')
+        # Keep this exact candidate for background drift. Re-run its existing path checks,
+        # using current calibrated depth (including untracked objects), not a category list.
+        dst=self.measurement(route['destination_id'],record.artifact)
+        if not dst:raise AgenticError('evidence','Missing original destination measurement')
+        self.resource(dst['resource_handle'],owner)
+        args=dict(operation='selected_scene',step=frame['step'],episode=self.episode,
+                  before=frame['artifact_id'],instance=current['instance_id'],stage=stage,
+                  destination_frame=record.artifact,destination=dst['instance_id'],
+                  urdf=self.kernel.config.vision['kinematics_urdf'],route=route)
+        reply=await cpu_geometry(self.kernel.config.vision['geometry_python'],self.root/'var/data/photos',args)
+        return dict(delta,**reply)
+
+    async def check_scene_changes(self,op,relation,resolution):
+        """An additional scene check for drift; never authorize a segment on its own."""
+        if op.capability!='robot.move_tip' or not self.current_instances(self.robot['artifact_id']):return
+        history=self.kernel.acbs.agent.history(op.task_id)
+        route=self._active_route(relation,history)
+        if not route or 'contact' not in route:return
+        with self.store.connection() as db:
+            row=db.execute('SELECT body FROM native_inputs WHERE id=?',(op.id,)).fetchone()
+        if not row:return
+        params=json.loads(row[0])
+        stage=next((k for k in ('clearance','transit','release') if route.get(k) and
+            all(params.get(f)==route[k].get(f) for f in ('position_m','orientation_xyzw'))),None)
+        if not stage or not self.permits_segment(relation,params) or '_reuse_only' in params:return
+        original,_=self.resource(relation['source_handle'],op.task_id)
+        changed=[]
+        for obj in self.objects.values():
+            if (obj.get('status')!='observed' or not obj.get('visible') or not obj.get('instance')
+                    or obj['artifact_id']!=self.robot['artifact_id'] or obj.get('last_seen_step')!=self.latest_device_step
+                    or self.canonical(obj['object_id'])==relation['subject']):continue
+            prior=self.measurement(obj['object_id'],original.artifact)
+            if not prior or self.pose_change(prior,obj['instance'],resolution)['changed']:
+                changed.append(obj['instance']['instance_id'])
+        if not changed:return
+        from agentic.kernel.services.physical_evidence import cpu_geometry
+        dst=self.measurement(route['destination_id'],original.artifact)
+        if not dst:raise AgenticError('pose_precondition','Missing bound destination for scene check')
+        args=dict(operation='selected_scene',step=self.latest_device_step,episode=self.episode,
+            before=self.robot['artifact_id'],instance=original.instance,object_frame=original.artifact,
+            changed_instances=changed,stage=stage,destination_frame=original.artifact,
+            destination=dst['instance_id'],urdf=self.kernel.config.vision['kinematics_urdf'],route=route)
+        check=await cpu_geometry(self.kernel.config.vision['geometry_python'],self.root/'var/data/photos',args)
+        with self.store.transaction() as db:
+            self.store.event(db,op.task_id,'sws.obstacle_check',dict(operation=op.id,frame=args['before'],
+                step=args['step'],instances=changed,stage=stage,check=check))
+        if check.get('status')!='PASS':
+            raise AgenticError('pose_precondition','Changed collision scene requires placement.plan',
+                dict(command_may_have_been_sent=False,reason=check.get('reason')))
+
     def plan_inputs(self,params):
         """Resolve aliases only after the caller has acquired the current camera exposure."""
         if not params.get('object_id') and not params.get('instance_id'):
@@ -1162,6 +1352,12 @@ class WorldState:
         self.refresh()
         step=self.latest_device_step
         if step<0:return
+        if op.capability in ('robot.move_tip','robot.set_gripper'):
+            # Preserve measured endpoints before/after every segment and every frame of a grip.
+            if step>self.latest_perception_step:self._evidence_steps.add(step)
+            if op.state=='running' and (op.capability=='robot.set_gripper' or
+                    self.kernel.effects.grip_operation(op.task_id,'ladder')):
+                self._protected_ops.add(op.id)
         value=op.result or {}
         changes=[('operation',None,dict(name=op.capability,state=op.state,acb_id=op.task_id))]
         def relation(subject,predicate,other,status,refs,**details):
@@ -1183,7 +1379,7 @@ class WorldState:
                     changes.append(('object',oid,dict(object_id=oid,track_id=None,category=value['name'],
                         resource_handle=handle,position_m=value.get('center_m'),bbox=value['region']['bounds'],score=None,instance=value,
                         mask_ref=value['mask_ref'],visible=True,artifact_id=value['observation_id'],
-                        last_seen_step=step,updated_at=time.time(),status='unlinked_observation')))
+                        last_seen_step=step,updated_at=self.frames[step]['timestamp'],status='unlinked_observation')))
                     self.reconcile_measurement(value['observation_id'],changes[-1][2])
             if op.capability=='grasp.plan' and value.get('status')=='PASS':
                 try:self._bind(op,None,changes)
@@ -1233,6 +1429,8 @@ class WorldState:
                                 relation(attempt['object_id'],'held_by','gripper','UNKNOWN',[op.id],
                                     **self._grip_scope(binding,step))
                 elif value.get('target_opening')==1 and value.get('target_reached'):
+                    for k in tuple(self._replacements):
+                        if k[0]==op.task_id:self._replacements.pop(k)
                     self.anchor=None
                     for subject,predicate,other in self.relations:
                         if predicate in ('interacting_with','held_by') and other=='gripper':

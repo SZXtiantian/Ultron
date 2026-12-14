@@ -1,5 +1,6 @@
 """One durable planning context per ACB. The Kernel owns every external call."""
 import asyncio
+import math
 import json
 import time
 from agentic.execution.native_ir import compile_graph
@@ -136,7 +137,10 @@ def execution_outcome(row,world,operations):
     if not world or not getattr(world,'episode',None):return
     book=recovery_book(row,world.episode)
     if book.get('active'):return  # bounded grip recovery owns this decision
+    blocked=book.pop('refresh_block',None)
+    if blocked and blocked['code'] in ('execution_no_progress','perception_blocked'):return blocked
     pending=book.get('execution_block')
+    fresh_geometry=False
     frame=world.robot
     pose=[round(x,3) for x in frame.get('tcp_position_m',[])]
     rotation=[round(x,3) for x in frame.get('tcp_orientation_xyzw',[])]
@@ -170,6 +174,15 @@ def execution_outcome(row,world,operations):
                 if pending and (physical!=pending['physical'] or cap==pending['capability']):
                     pending=None
                 continue
+        if (cap=='perception.locate' and v.get('status')=='PASS' and target and
+                v.get('observation_id')==frame.get('artifact_id') and v.get('center_m')):
+            # A mixed batch can resolve other real targets. New handles for the same
+            # geometry are not progress, and no locate can clear a transport rejection.
+            seen=book.setdefault('located',[])
+            center=v['center_m']
+            if not any(t==target or math.dist(center,p)<.005 for t,p in seen):
+                seen.append([target,center])
+                fresh_geometry=True
         if v.get('status')=='PASS' or (cap=='evidence.bind_targets' and v.get('bindings')):
             region=(o.get('params') or {}).get('target')
             name=region.get('name') if isinstance(region,dict) else None
@@ -189,7 +202,10 @@ def execution_outcome(row,world,operations):
         pending=dict(goal=row['original_goal'],capability=cap,target=target,physical=physical,
                      destination=params.get('destination_object_id'),effect=params.get('effect'),reason=reason,turns=0)
 
-    if not pending:
+    if blocked and not pending:
+        pending=dict(goal=row['original_goal'],capability=blocked['capability'],target=None,
+                     physical=physical,reason=blocked['code'],turns=0)
+    if not pending or (fresh_geometry and pending['capability']=='perception.locate'):
         book.pop('execution_block',None)
         return
     pending['turns']+=1
@@ -248,10 +264,130 @@ class PlanningAgent:
             graph.operations[owner['node_id']]=ident
         return await self.wait_op(key,ident)
 
+    async def _fresh_pick(self,row,owner,params):
+        """Refresh only the selected grasp. All replacement calls use the current ACB lease."""
+        world=self.kernel.world
+        key=row['acb_id']
+        active=self.kernel.effects.grip_operation(key,'ladder')
+        scope=(key,owner['agent_epoch'],owner.get('graph_revision'))
+        remap=world._replacements.get(scope)
+        if remap:
+            old,new,ident=remap
+            for phase in ('approach_via','approach','contact','inspection','clearance','transit','release','retreat'):
+                if phase in old and all(params.get(k)==old[phase].get(k) for k in ('position_m','orientation_xyzw')):
+                    if phase not in new:raise AgenticError('pose_precondition','Replacement lacks this waypoint')
+                    if active and world.bindings.get(active,{}).get('plan_operation')!=ident:
+                        raise AgenticError('pose_precondition','Replacement belongs to another grip')
+                    params=dict(new[phase])
+                    break
+        if active:return owner,params
+        chosen=world.selected_waypoint(key,params)
+        if not chosen:return owner,params
+        ident,route,stage=chosen
+        old_route=remap[0] if remap and remap[2]==ident else route
+        world.refresh()
+        start_frame=world.robot['artifact_id']
+        if start_frame==route['observation_id']:
+            return dict(owner,sws_exposure=start_frame),params
+        from agentic.kernel.services.physical_evidence import recovery_book,RECOVERY_LIMITS,recovery_remaining
+        target=world.canonical(route['object_id'])
+        limit=float(self.kernel.config.kernel.get('perception_wait_s',40.))
+        book=row.get('grasp_recovery') or {}
+        if book.get('active'):limit=min(limit,recovery_remaining(book))
+        deadline=min(row['deadline'],time.time()+limit)
+        def left():
+            if time.time()>=deadline:raise AgenticError('perception_blocked','Candidate refresh timed out')
+            return deadline-time.time()
+        def note(kind,**data):
+            with self.store.transaction() as db:
+                self.store.event(db,key,'sws.'+kind,dict(target=target,plan=ident,stage=stage,
+                    step=world.latest_device_step,frame=world.robot['artifact_id'],**data))
+        async def child(name,args,*,motion=False):
+            left()
+            child_owner=dict(owner,call_id='sws-'+name,causal_operation_ids=[ident])
+            if motion:child_owner.update(sws_exposure=world.robot['artifact_id'])
+            op=self.kernel.scheduler.submit(key,name,args,owner=child_owner,source_node=owner['node_id'],
+                                            timeout=None if motion else left())
+            # Do not cancel an already dispatched motion to enforce a perception deadline.
+            return op,await self.wait_op(key,op)
+
+        while True:
+            frame=await asyncio.wait_for(world.require_current(row,'grasp.contact'),left())
+            if not frame:raise AgenticError('perception_blocked','Missing registered scene')
+            fid=frame['artifact_id']
+            if not world._owns_frame(key,fid):
+                _,photo=await child('robot.snapshot',{})
+                if photo.get('artifact_id')!=fid:raise AgenticError('stale_observation','Device advanced')
+            info=world.measurement(target)
+            if not info:
+                _,located=await child('perception.locate',dict(before=fid,object_id=route['object_id']))
+                if located.get('status')=='PASS':info=world.measurement(target)
+            if not info:raise AgenticError('missing_current_measurement','Cannot confirm current target geometry')
+            check=await asyncio.wait_for(world.check_pickup(key,ident,route,stage,frame,info),left())
+            note('candidate_checked',candidate=route['candidate_id'],measurement=info['instance_id'],check=check)
+            if check['status']=='PASS':return dict(owner,sws_exposure=fid),params
+            if book.get('active'):
+                raise AgenticError('pose_precondition','Failed-grip recovery requires its original feedback binding')
+            with self.store.edit(key,lease=(owner['attempt_id'],owner['agent_epoch'])) as (db,parent):
+                ledger=recovery_book(parent,world.episode)
+                attempts=len(ledger['attempts'].get(target,[]))
+                seen=ledger.setdefault('refreshes',{}).setdefault(target+':'+str(attempts),[])
+                if fid in seen or len(seen)>=RECOVERY_LIMITS['stalls']:
+                    raise AgenticError('execution_no_progress','No fresh checked grasp after bounded refresh')
+                seen.append(fid)
+            dest=route['destination_id']
+            if not world.measurement(dest):
+                await child('perception.locate',dict(before=fid,object_id=dest))
+            with self.store.connection() as db:
+                raw=db.execute('SELECT body FROM native_inputs WHERE id=?',(ident,)).fetchone()
+            original=json.loads(raw[0]) if raw else {}
+            options={k:original[k] for k in ('release_strategy','top_k','backend','section','exclude_sections',
+                                              'later_goals','retry_release','next_instance_id') if k in original}
+            replacement,reply=await child('grasp.plan',dict(before=fid,object_id=target,destination_object_id=dest,**options))
+            updated=reply.get('operation_plan')
+            if (reply.get('status')!='PASS' or not updated or replacement not in world.bindings or
+                    updated['trajectory_check']!='sampled_urdf_depth' or
+                    world.canonical(updated['object_id'])!=target or
+                    world.canonical(updated['destination_id'])!=world.canonical(dest)):
+                raise AgenticError('pose_precondition',reply.get('reason') or 'No checked replacement')
+            note('candidate_replaced',new_plan=replacement,new_candidate=updated['candidate_id'])
+            ident,route=replacement,updated
+            world._replacements[scope]=(old_route,route,ident)
+            if stage=='approach_via' and stage not in route:
+                raise AgenticError('pose_precondition','Cannot substitute an absent via point')
+            params=dict(route[stage])
+            for phase in ('approach_via','approach'):
+                if phase==stage:break
+                if phase in route:
+                    _,receipt=await child('robot.move_tip',route[phase],motion=True)
+                    if not receipt.get('target_reached'):
+                        raise AgenticError('pose_precondition','Updated approach was not reached')
+            if world.robot['artifact_id']==fid:return dict(owner,sws_exposure=fid),params
+            # A new approach advanced the scene. Check its endpoint before descent, within
+            # the same deadline and persistent allowance.
+
     async def call(self,row,owner,name,params,timeout=None):
         key=row['acb_id']
         if name=='llm.chat':
             return await self.infer(row,params['messages'],owner,structured=False)
+        world=getattr(self.kernel,'world',None)
+        if world and world.episode:
+            try:
+                if (name in ('world.read','perception.locate','grasp.plan','placement.plan')
+                        and not params.get('at_artifact_id')
+                        and params.get('before',world.robot.get('artifact_id'))==world.robot.get('artifact_id')):
+                    await world.require_current(row,name)
+                if world.categories and name=='robot.move_tip' and owner.get('source')!='local_retreat':
+                    owner,params=await self._fresh_pick(row,owner,params)
+            except (asyncio.TimeoutError,AgenticError,ValueError,KeyError) as exc:
+                code=exc.code if isinstance(exc,AgenticError) else 'perception_blocked'
+                with self.store.edit(key,lease=(owner['attempt_id'],owner['agent_epoch'])) as (db,parent):
+                    from agentic.kernel.services.physical_evidence import recovery_book
+                    book=recovery_book(parent,world.episode)
+                    book['refresh_block']=dict(code=code,reason=str(exc) or 'refresh_timeout',capability=name)
+                    self.store.event(db,key,'sws.candidate_blocked' if name=='robot.move_tip' else
+                                     'sws.request_blocked',book['refresh_block'])
+                raise AgenticError(code,str(exc) or 'Failed to refresh current grasp') from exc
         ident=self.kernel.scheduler.submit(key,name,params,owner=owner,source_node=owner['node_id'],timeout=timeout)
         graph=self.kernel.graphs.get(key)
         if graph and owner['node_id'] and owner['call_id']==owner['node_id']:

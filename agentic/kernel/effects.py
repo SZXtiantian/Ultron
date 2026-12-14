@@ -83,6 +83,7 @@ class EffectState:
         try:
             if not ready():
                 # Subscribe before the second read. Notifications are hints, never authorization.
+                world.demand(step,op.capability)
                 sub=world.subscribe(owner,{'retention.updated','episode.ended','perception.unavailable'})
                 op.waiting_reason='perception_pending'
                 world.kernel.scheduler.record(op)
@@ -105,6 +106,12 @@ class EffectState:
                     satisfied=ready()
                 if time.monotonic()>=deadline:blocked('perception_timeout')
                 note('resumed')
+            if op.capability=='robot.move_tip':
+                try:
+                    await asyncio.wait_for(world.check_scene_changes(op,world.retention(key,grip),
+                        contract['position_resolution_m']),max(0.,deadline-time.monotonic()))
+                except asyncio.TimeoutError:blocked('scene_check_timeout')
+                if not ready():blocked('scene_changed_during_check')
             remaining=row['deadline']-time.time()
             if remaining<=0:blocked('episode_deadline')
             # Scheduler rechecks the lease, then before() checks the current grip and exact segment.
@@ -167,6 +174,12 @@ class EffectState:
     def before(self,op,cap,params):
         effect=(cap.metadata or {}).get('physical_contract')
         if not effect:return
+        checked=(getattr(op,'owner',None) or {}).get('sws_exposure')
+        if checked and self.world and effect['device']=='ladder':
+            self.world.refresh()
+            if self.world._ended or self.world.error or checked!=self.world.robot.get('artifact_id'):
+                raise AgenticError('scene_changed_since_observation','Scene advanced before checked dispatch',
+                                   dict(command_may_have_been_sent=False))
         with self.store.transaction() as db:
             device=self.device_instance(effect['device'])
             state=self.state(db,device)

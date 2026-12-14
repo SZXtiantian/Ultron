@@ -379,7 +379,46 @@ def local_retreat(store, params, load):
     return decision
 
 
+def check_selected_scene(store,params,load):
+    """Revalidate a selected suffix, using this exposure's depth and measured joints."""
+    from ladder_kinematics import WidowXModel
+    from transfer_routes import refine_paths
+    from scipy.spatial.transform import Rotation
+    from collections import Counter
+    folder=store/params['before']
+    stamp=json.loads((folder/'metadata.json').read_bytes())
+    if stamp['episode_id']!=params['episode'] or stamp['step']!=params['step']:
+        raise ValueError('stale_scene')
+    state=stamp['proprioception']
+    model=WidowXModel(params['urdf'],state)
+    flange=np.asarray(state['flange_pose_base'])
+    start=flange[:3,3]+flange[:3,:3]@model.tip_offset
+    rot=Rotation.from_matrix(flange[:3,:3])
+    _,xyz=load(folder)
+    if xyz is None:raise ValueError('missing_scene_depth')
+    current,_=detection(store,params.get('object_frame',folder.name),params['instance'])
+    route=dict(params['route'],candidate_index=0)
+    dst,_=detection(store,params['destination_frame'],params['destination'])
+    rejected=Counter()
+    from observed_collision import ObservedCollision
+    if params.get('changed_instances'):
+        # Additional check for newly observed obstacles. The original full-scene check
+        # and measured route authorization still apply. Never subtract the payload here.
+        moved=np.vstack([detection(store,folder.name,k)[0].points_m for k in params['changed_instances']])
+        scene=Scene(moved.reshape((-1,1,3)))
+        obstacle=ObservedCollision(model.urdf,model,scene,np.empty((0,3)),protected=moved)
+    else:
+        scene=Scene(xyz)
+        obstacle=ObservedCollision(model.urdf,model,scene,current.points_m,protected=protected_points(folder,xyz))
+    paths=refine_paths([route],[{}],current,scene,model,stamp,state['control_cost'],
+                       start,rot,None,dst,rejections=rejected,obstacle=obstacle,fixed_from=params['stage'])
+    return dict(status='PASS' if paths else 'UNKNOWN',scene=folder.name,
+                reason='checked_current_scene' if paths else next(iter(rejected),'path_not_feasible'))
+
+
 def plan(store, params, load, segment):
+    if params['operation']=='selected_scene':
+        return check_selected_scene(store,params,load)
     if params['operation']=='local_retreat':
         return local_retreat(store,params,load)
     kind = params['operation']

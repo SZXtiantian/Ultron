@@ -27,20 +27,91 @@ class EffectState:
             return state.get('grip_operation') if state.get('owner') == task_id else None
 
     async def wait_for_retention(self,op,cap,timeout):
+        """Suspend this command before dispatch. The device deadline starts after admission."""
         contract=(cap.metadata or {}).get('physical_contract') or {}
         world=self.world
         if not world or contract.get('device')!='ladder':return timeout
-        grip=self.grip_operation(op.task_id,'ladder')
-        if not grip or not world.retention(op.task_id,grip):return timeout
-        # Device admission holds only the arm. The stream owns its own CPU/GPU claim.
-        deadline=time.monotonic()+timeout if timeout is not None else None
+        key=op.task_id
+        grip=self.grip_operation(key,'ladder')
+        relation=world.retention(key,grip) if grip else None
+        if not relation or relation['monitor_status']=='LOST':return timeout
+        episode=world.episode
+        target=relation['subject']
         world.refresh()
-        while world.latest_perception_step<world.latest_device_step:
-            if world.error or world.closing or (deadline and time.monotonic()>=deadline):
-                raise AgenticError('perception_pending','Pending retention measurement',
-                    {'command_may_have_been_sent':False,'step':world.latest_device_step})
-            await asyncio.sleep(.01)
-        return max(0.,deadline-time.monotonic()) if deadline else None
+        step=world.latest_device_step
+        exposure=world.frames[step]['artifact_id']
+        version=world.version
+        owner=op.owner
+        row=self.store.read(key)
+        started=time.monotonic()
+        budget=float(world.kernel.config.kernel.get('perception_wait_s',40.))
+        if not math.isfinite(budget) or budget<=0:budget=0.
+        duration=min(budget,row['deadline']-time.time())
+        book=row.get('grasp_recovery',{})
+        if book.get('active'):
+            from agentic.kernel.services.physical_evidence import recovery_remaining
+            duration=min(duration,recovery_remaining(book))
+        deadline=started+duration
+        def note(kind,**extra):
+            with self.store.transaction() as db:
+                self.store.event(db,key,'perception.'+kind,dict(operation_id=op.id,
+                    capability=op.capability,node_id=op.source_node,episode_id=episode,
+                    target=target,grip=grip,required_step=step,artifact=exposure,
+                    requested_version=version,world_version=world.version,
+                    observed_step=world.latest_perception_step,elapsed_s=time.monotonic()-started,
+                    **extra))
+        def blocked(reason):
+            note('blocked',reason=reason)
+            raise AgenticError('perception_blocked',reason,dict(command_may_have_been_sent=False,
+                step=step,grip_operation=grip,target=target,episode=episode,reason=reason))
+        def ready():
+            if world.episode!=episode or world._ended:blocked('episode_changed_or_ended')
+            live=world.retention(key,grip)
+            if (not live or live['subject']!=target or world._grip_fence.get(key)!=grip
+                    or self.grip_operation(key,'ladder')!=grip):
+                blocked('grasp_changed')
+            if live['monitor_status']=='LOST':
+                note('failed',reason=live.get('reason'))
+                raise AgenticError('precondition_failed','Grasp failed while awaiting perception',
+                    dict(command_may_have_been_sent=False,grip_operation=grip,reason=live.get('reason')))
+            if world.error or world.closing:blocked(world.error or 'perception_stopped')
+            if world.latest_device_step!=step or world.robot.get('artifact_id')!=exposure:
+                blocked('device_state_changed')
+            return world.latest_perception_step==step and live.get('last_processed_step')==step
+
+        sub=None
+        try:
+            if not ready():
+                # Subscribe before the second read. Notifications are hints, never authorization.
+                sub=world.subscribe(owner,{'retention.updated','episode.ended','perception.unavailable'})
+                op.waiting_reason='perception_pending'
+                world.kernel.scheduler.record(op)
+                note('suspended',limit_s=duration)
+                satisfied=ready()
+                while not satisfied:
+                    left=deadline-time.monotonic()
+                    if left<=0:blocked('perception_timeout')
+                    try:
+                        event=await asyncio.wait_for(sub.queue.get(),left)
+                    except asyncio.TimeoutError:
+                        blocked('perception_timeout')
+                    if event is None:blocked('subscription_closed')
+                    if event.event_type=='episode.ended':blocked('episode_ended')
+                    if event.event_type=='perception.unavailable':blocked('perception_unavailable')
+                    if (event.episode_id!=episode or event.owner!=key or event.world_version<=version
+                            or event.observed_step!=step or event.changes.get('artifact')!=exposure
+                            or event.changes.get('grip')!=grip or event.changes.get('target')!=target):
+                        continue
+                    satisfied=ready()
+                if time.monotonic()>=deadline:blocked('perception_timeout')
+                note('resumed')
+            remaining=row['deadline']-time.time()
+            if remaining<=0:blocked('episode_deadline')
+            # Scheduler rechecks the lease, then before() checks the current grip and exact segment.
+            note('consumed',waited=sub is not None)
+            return min(timeout,remaining) if timeout is not None else remaining
+        finally:
+            if sub:world.unsubscribe(sub.id)
 
     def _recovery_admission(self,db,op,params,state,effect):
         """Under the existing exclusive arm claim and the same durable transaction as the closure."""

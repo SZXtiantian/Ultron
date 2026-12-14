@@ -130,6 +130,80 @@ def recovery_outcome(row,milestone):
     del recent[:-12]
 
 
+def execution_outcome(row,world,operations):
+    """Follow the unresolved physical blocker across turns, not a hash of the policy text."""
+    from agentic.kernel.services.physical_evidence import recovery_book,RECOVERY_LIMITS
+    if not world or not getattr(world,'episode',None):return
+    book=recovery_book(row,world.episode)
+    if book.get('active'):return  # bounded grip recovery owns this decision
+    pending=book.get('execution_block')
+    frame=world.robot
+    pose=[round(x,3) for x in frame.get('tcp_position_m',[])]
+    rotation=[round(x,3) for x in frame.get('tcp_orientation_xyzw',[])]
+    physical=dict(tcp=pose,rotation=rotation,opening=frame.get('gripper_opening'))
+    def target_of(o,v):
+        params=o.get('params') or {}
+        target=params.get('object_id') or v.get('object_id')
+        if target:return world.canonical(target)
+        if params.get('instance_id'):
+            target=world.resolve_id(params['instance_id'])
+            if target:return target
+        if o['capability']=='perception.locate':
+            return (params.get('target') or {}).get('name')
+        grip=world._grip_fence.get(row['acb_id'])
+        held=world.retention(row['acb_id'],grip) if grip else None
+        if held:return held['subject']
+        return None
+
+    for o in operations:
+        cap=o['capability']
+        if cap not in ('robot.move_tip','robot.set_gripper','grasp.plan','placement.plan',
+                       'perception.locate','evidence.verify','evidence.bind_targets'):continue
+        v=o.get('result') if isinstance(o.get('result'),dict) else {}
+        err=o.get('error') or {}
+        target=target_of(o,v)
+        if err.get('code')=='perception_blocked':
+            return dict(code='perception_blocked',capability=cap,target=target,
+                        reason=err['message'],physical=physical,operation=o['id'])
+        if o['state']=='succeeded' and v.get('command_completed') and not v.get('reused'):
+            if v.get('target_reached') or (cap=='robot.set_gripper' and v.get('target_opening')==0):
+                if pending and (physical!=pending['physical'] or cap==pending['capability']):
+                    pending=None
+                continue
+        if v.get('status')=='PASS' or (cap=='evidence.bind_targets' and v.get('bindings')):
+            region=(o.get('params') or {}).get('target')
+            name=region.get('name') if isinstance(region,dict) else None
+            if pending and (not pending['target'] or target==pending['target'] or
+                            (cap=='perception.locate' and name==pending['target'])) and (
+                    cap==pending['capability'] or
+                    (cap=='placement.plan' and pending['capability']=='robot.move_tip' and v.get('operation_plan'))):
+                pending=None
+            continue
+        if pending:continue
+        if cap=='evidence.verify' and v.get('effect')=='payload_held' and v.get('status')=='UNKNOWN':
+            continue  # Inconclusive retention alone is not an execution failure.
+        if (not err and v.get('status') not in ('UNKNOWN','FAIL') and v.get('target_reached') is not False):
+            continue
+        reason=err.get('code') or v.get('reason') or 'target_not_reached'
+        params=o.get('params') or {}
+        pending=dict(goal=row['original_goal'],capability=cap,target=target,physical=physical,
+                     destination=params.get('destination_object_id'),effect=params.get('effect'),reason=reason,turns=0)
+
+    if not pending:
+        book.pop('execution_block',None)
+        return
+    pending['turns']+=1
+    book['execution_block']=pending
+    import hashlib
+    key={k:v for k,v in pending.items() if k!='turns'}
+    signature=hashlib.sha256(json.dumps(key,sort_keys=True).encode()).hexdigest()
+    recent=row.setdefault('decision_outcomes',[])
+    recent.append('blocked:'+signature)
+    del recent[:-12]
+    if pending['turns']>=RECOVERY_LIMITS['stalls']:
+        return dict(code='execution_no_progress',**pending)
+
+
 class PlanningAgent:
     def __init__(self,manager):
         self.manager=manager
@@ -687,6 +761,10 @@ Never issue more physical commands after episode_ended. The kernel will assess t
                 feedback=message(await self.call(row,self.owner(row,call='wait'),'system.sleep',{'seconds':decision['seconds']}))
             elif action in ('ASK_USER','WAIT','ABORT'):
                 with self.store.edit(key,lease=lease) as (db,current):
+                    if current.get('grasp_recovery',{}).get('execution_block'):
+                        current.update(status='FAILED',agent_phase='ARCHIVED',error=dict(
+                            code='execution_blocked',**current['grasp_recovery']['execution_block']))
+                        return
                     if current.get('grasp_recovery',{}).get('failures'):
                         current.update(status='FAILED',agent_phase='ARCHIVED',
                             error={'code':'recovery_stopped','reason':decision.get('reason')})
@@ -704,6 +782,21 @@ Never issue more physical commands after episode_ended. The kernel will assess t
         verified=self.terminal_evidence(row)
         with self.store.edit(key,lease=lease) as (db,current):
             current['agent_context'].append(feedback)
+            if not verified and getattr(world,'episode',None):
+                # Operations are appended in native submission order. Read inputs only for this turn.
+                new=[]
+                for ident in current['operation_refs'][len(row['operation_refs']):]:
+                    item=db.execute("SELECT n.body,i.body FROM native_operations n "
+                        "LEFT JOIN native_inputs i ON n.id=i.id WHERE n.acb=? AND n.id=?",(key,ident)).fetchone()
+                    if item:
+                        op=json.loads(item[0])
+                        if op['capability']!='llm.chat':
+                            new.append(dict(op,params=json.loads(item[1]) if item[1] else {}))
+                error=execution_outcome(current,world,new)
+                if error:
+                    current.update(status='FAILED',agent_phase='ARCHIVED',error=error)
+                    self.store.event(db,key,'agent.no_progress',error)
+                    return
             # Equal requests with equal physical evidence are not new progress, even if a
             # provider chose new call IDs or a camera minted another artifact identifier.
             import hashlib, re
@@ -752,7 +845,7 @@ Never issue more physical commands after episode_ended. The kernel will assess t
             recent.append(signature)
             del recent[:-12]
             if recent.count(signature)>=3 and not verified:
-                current.update(status='FAILED' if current.get('grasp_recovery',{}).get('failures') else 'WAITING_EVENT',agent_phase='NO_PROGRESS',
+                current.update(status='FAILED' if getattr(world,'episode',None) else 'WAITING_EVENT',agent_phase='NO_PROGRESS',
                                error={'code':'no_progress','reason':'Repeated equivalent decision and evidence'})
                 self.store.event(db,key,'agent.no_progress',{'signature':signature})
             self.store.event(db,key,'agent.feedback',feedback)

@@ -171,7 +171,10 @@ class WorldState:
                     **{k:value.get(k) for k in ('visible','status','track_id','session_id','last_seen_step')})
             elif kind=='relation' and value.get('monitor_status'):
                 self.emit('retention.updated',owner=value['owner_acb'],operation=operation,step=step,
-                    grip=value['grip_operation_id'],status=value['monitor_status'],reason=value.get('reason'))
+                    grip=value['grip_operation_id'],target=value['subject'],artifact=frame['artifact_id'],
+                    status=value['monitor_status'],reason=value.get('reason'))
+            elif kind=='error':
+                self.emit('perception.unavailable',step=step,reason=value.get('reason'))
 
     def operation_notice(self, op):
         """Called after the native ledger and any SWS writes, never from a model callback."""
@@ -445,6 +448,8 @@ class WorldState:
             if kind=='object':self.objects[key]=value
             if kind=='relation':self.relations[key]=value
         self.version=version
+        if any(kind=='stream' for kind,_,_ in changes):
+            self.latest_perception_step=step
         if self.subscriptions:self._notify_commit(step,changes,operation)
 
     def refresh(self):
@@ -847,7 +852,8 @@ class WorldState:
         self.session_id=result['session_id']
         frame=self.frames[step]
         changes=[('stream',None,dict({k:v for k,v in result.items() if k!='tracks'},
-                       queue_s=op.queue_wait_s,finished_at=op.finished_at,lag=self.latest_device_step-step))]
+                       queue_s=op.queue_wait_s,requested_at=getattr(op,'created_at',None),
+                       started_at=getattr(op,'started_at',None),finished_at=op.finished_at,lag=self.latest_device_step-step))]
         from collections import Counter
         counts=Counter(t['track_id'] for t in result['tracks'])
         seen=set()
@@ -883,7 +889,6 @@ class WorldState:
                     or step<relation['last_processed_step'] or step<relation.get('anchor_step',0)):continue
             changes.append(('relation',key,self._retention_sample(relation,step,peers)))
         self.commit(step,changes,op.id)
-        self.latest_perception_step=step
 
     async def consume(self):
         while True:
@@ -909,6 +914,7 @@ class WorldState:
                         finally:self.submitting=None
             except Exception as exc:
                 self.error='world_state_unavailable: '+str(exc)
+                if self.subscriptions:self.emit('perception.unavailable',reason=self.error)
                 (self.root/'var/log/world-error.log').write_text(self.error)
                 if self.closing:return
             await asyncio.sleep(.01)
@@ -920,6 +926,7 @@ class WorldState:
 
     async def close(self):
         self.closing=True
+        if self.subscriptions:self.emit('perception.unavailable',reason='closing')
         if self.consumer:await self.consumer
         await self.worker.close()
         (self.root/'var/run/world-state-enabled').unlink(missing_ok=True)

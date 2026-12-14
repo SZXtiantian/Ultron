@@ -37,16 +37,13 @@ def refine_paths(paths,candidates,target,scene,model,stamp,control,start,start_r
         def point(key):return np.asarray(plan[key]['position_m'])
         release=point('release')
         if held:
-            tip=old_lift=start
+            tip=probe=start
             rot=start_rot
         else:
-            tip=point('contact');app=point('approach');old_lift=point('inspection')
+            tip=point('contact');app=point('approach');probe=point('inspection')
             rot=Rotation.from_quat(plan['contact']['orientation_xyzw'])
         end=Rotation.from_quat(plan['release']['orientation_xyzw'])
         offset=target.center_m-tip
-        lifting=old_lift[2]-tip[2]
-        # Separate the full measured thickness from its source by at least two arrival tolerances.
-        visible=min(lifting,max(.023,target.extent_m[2]+.010))
         release_clearance=max(.018,target.extent_m[2]*.65+.010)
         if natural:release_clearance=point('transit')[2]-release[2]
         dst=release+vertical*release_clearance
@@ -69,8 +66,8 @@ def refine_paths(paths,candidates,target,scene,model,stamp,control,start,start_r
             coords=[(k,point(k),Rotation.from_quat(v['orientation_xyzw'])) for k,v in route.items()]
             if not coords or coords[0][0]!=fixed_from:continue
             routes.append((route,coords))
-        for height in (() if fixed_from else dict.fromkeys([visible,lifting])):
-            probe=tip+vertical*height
+        else:
+            # Preserve the candidate inspection waypoint, including for thin objects.
             upper=dst.copy();upper[2]=max(probe[2],upper[2])
             middle=(probe+upper)/2
             detour=max(.025,min(.085,np.linalg.norm(target.extent_m[:2])*.5))
@@ -103,7 +100,7 @@ def refine_paths(paths,candidates,target,scene,model,stamp,control,start,start_r
         # Preserve the existing route enumeration, accepting the first validated route.
         trace=(motion_audit or {}).get(c.get('candidate_id'))
         # Reuse the exact checked prefix (including any required intermediate
-        # waypoint), through contact only. Inspection height varies by route.
+        # waypoint), through contact only. Recheck the entire inspection lift.
         prefix=[]
         if trace:
             prefix=[s for s in trace[trace['mode']] if s['stage']!='inspection']

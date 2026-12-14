@@ -27,9 +27,9 @@ def binding_for(history, target, before=None, binding_id=None, instance_id=None,
         if key and re.fullmatch('[0-9a-f]{32}',target) and (world.canonical(target) if world else target) not in (stable,info.get('instance_id')):
             return None
         if key and not re.fullmatch('[0-9a-f]{32}',target):
-            aliases={o['result']['name'].casefold() for o in history if o['capability']=='perception.locate'
+            aliases={label for o in history if o['capability']=='perception.locate'
                      and (o.get('result') or {}).get('status')=='PASS' and
-                     (world.canonical(o['result'].get('object_id')) if world else o['result'].get('object_id'))==stable}
+                     (world.canonical(o['result'].get('object_id')) if world else o['result'].get('object_id'))==stable for label in locate_names(o['result'])}
             aliases.add(info['name'].casefold())
             if target.casefold() not in aliases:return None
         source=next((o for o in history if o['state']=='succeeded' and isinstance(o.get('result'),dict)
@@ -70,7 +70,7 @@ def retention_binding(history, grip, target, before, binding_id, instance_id, *,
             if world.resolve_id(target)!=stable:return None
         elif target.casefold()!=resource.name.casefold():
             if not any(o['capability']=='perception.locate' and o['state']=='succeeded'
-                       and o['result'].get('status')=='PASS' and o['result'].get('name','').casefold()==target.casefold()
+                       and o['result'].get('status')=='PASS' and target.casefold() in locate_names(o['result'])
                        and world.canonical(o['result'].get('object_id'))==stable for o in prior):return None
         owned={o['id']:o for o in prior if o['state']=='succeeded' and o.get('task_id')==owner}
         plan=owned.get(attempt['plan_operation'])
@@ -193,6 +193,15 @@ def sensor_verdict(feedback, fields, target):
     return 'UNKNOWN','opening_and_command_receipt_do_not_identify_payload'
 
 
+def semantic_category(name):
+    """Planner instance suffixes are local names, not segmentation prompts."""
+    return re.sub(r'(?<=.)_(?:[a-z]|[0-9]+)$','',name.strip().casefold())
+
+
+def locate_names(info):
+    return {s.casefold() for s in (info.get('name'),info.get('planner_alias')) if s}
+
+
 def support_reference(history, key, name, binding_id=None, *, world=None):
     """Resolve an owned detection. A name can identify an anchor only if unique."""
     matches={}
@@ -207,7 +216,7 @@ def support_reference(history, key, name, binding_id=None, *, world=None):
         if key:
             if (world.canonical(key) if world else key) in (stable,info.get('instance_id')) and (not binding_id or op['id']==binding_id):return op
         elif binding_id and op['id']==binding_id:return op
-        elif not binding_id and name and info['name'].casefold()==name.casefold():
+        elif not binding_id and name and name.casefold() in locate_names(info):
             matches.setdefault(stable,op)
     if key and world and not binding_id:
         return world.reference(key,history)

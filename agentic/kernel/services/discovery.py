@@ -118,6 +118,86 @@ class AppTransport:
         raise AgenticError('unauthorized','Unsupported App transport method')
 
 
+def _region_match(world, owner, frame, target):
+    """Read only live stream resources. A planner box is not an instance mask."""
+    import numpy as np
+    x,y=target['pixel']
+    l,t,r,b=target['bounds']
+    step=world.latest_device_step
+    scores=[]
+    if world.error or world.latest_perception_step!=step:
+        return None,scores
+    current=set(world.current_instances(frame))
+    eligible=[]
+    for obj in world.objects.values():
+        key=(obj.get('instance') or {}).get('instance_id')
+        track=obj.get('track_id')
+        if (key not in current or track is None or obj.get('session_id')!=world.session_id
+                or obj['category'].casefold()!=target['name']):continue
+        record,info=world.resource(obj['resource_handle'],owner)
+        if (record.artifact!=frame or record.instance!=key or record.step!=step
+                or record.session_id!=world.session_id or info['name'].casefold()!=target['name']
+                or world.registry.get((world.episode,world.session_id,track))!=record.producer_object):
+            continue
+        mask=world._array(frame,info['mask_ref'],mask=True)
+        if not (0<=l<x<r<mask.shape[1] and 0<=t<y<b<mask.shape[0]):
+            raise ValueError('invalid_target_region')
+        ys,xs=np.nonzero(mask)
+        area=len(xs)
+        if not area:continue
+        inside=int(mask[t:b+1,l:r+1].sum())
+        box=(r-l+1)*(b-t+1)
+        reason=None
+        if not mask[y,x]:reason='seed_outside_mask'
+        elif inside<max(24,.5*area):reason='insufficient_mask_coverage'
+        score=dict(track_id=track,object_id=info['object_id'],instance_id=key,
+                   mask_coverage=inside/area,bbox_coverage=inside/box,
+                   mask_bbox_iou=inside/(area+box-inside),
+                   center_distance_px=float(np.hypot(xs.mean()-x,ys.mean()-y)),reason=reason)
+        scores.append(score)
+        if not reason:eligible.append((info,score))
+    # Never resolve overlapping masks by enumeration order or the last free ID.
+    if len(eligible)==1:
+        info,s=eligible[0]
+        if not any(other['reason']=='insufficient_mask_coverage' and
+                   other['mask_bbox_iou']>=s['mask_bbox_iou'] and
+                   other['center_distance_px']<=s['center_distance_px'] for other in scores):
+            return dict(info,world_state_hit=True,segmentation_backend='sam3_video',
+                        sam3_inferences=0,track_id=s['track_id']),scores
+    for _,s in eligible:s['reason']='ambiguous_region'
+    return None,scores
+
+
+def _bind_region(kernel,owner,episode,frame,region,category,scores,result,expected):
+    """Commit the one-to-one name claim atomically, including concurrent tool calls."""
+    from agentic.kernel.services.physical_evidence import recovery_book
+    world=kernel.world
+    world.refresh()
+    alias=region['name'].strip().casefold()
+    meta=dict(episode_id=episode,requested_region=region,semantic_category=category,
+              match_candidates=scores,sam3_inferences=result.get('sam3_inferences',0))
+    if alias!=category:meta['planner_alias']=region['name']
+    if world.episode!=episode or world.robot.get('artifact_id')!=frame:
+        return dict(meta,status='UNKNOWN',reason='scene_changed_since_observation')
+    if result.get('status')!='PASS':return dict(result,**meta)
+    oid=world.canonical(result['object_id'])
+    if expected and world.canonical(expected)!=oid:
+        return dict(meta,status='UNKNOWN',reason='target_identity_conflict')
+    if result.get('world_state_hit'):
+        if world.error or result['instance_id'] not in world.current_instances(frame):
+            return dict(meta,status='UNKNOWN',reason='stale_stream_instance')
+        meta['track_id']=next(s['track_id'] for s in scores if s['instance_id']==result['instance_id'])
+    if alias!=category:
+        with kernel.acbs.store.edit(owner) as (_,row):
+            claims=recovery_book(row,episode).setdefault('instance_aliases',{})
+            for other,known in claims.items():
+                if (alias==other)!=(world.canonical(known)==oid):
+                    return dict(meta,status='UNKNOWN',reason='planner_alias_conflict',
+                                conflicting_alias=other,conflicting_object_id=known)
+            claims[alias]=oid
+    return dict(result,canonical_object_id=oid,**meta)
+
+
 class Discovery:
     def __init__(self,kernel):
         self.kernel=kernel
@@ -185,6 +265,8 @@ class Discovery:
                         if changed:return dict(status='UNKNOWN',reason='scene_changed_since_observation')
                         world=kernel.world
                         stream_instances=[]
+                        region=None
+                        scores=[]
                         if world:
                             world.refresh()
                             if world.robot.get('artifact_id')!=frame:
@@ -195,8 +277,20 @@ class Discovery:
                                 problem=world.plan_inputs(params)
                                 if problem:return problem
                             if _name=='perception.locate':
-                                if params.get('target'):world.add_categories([params['target']['name']])
-                                if not params.get('confirm_stationary') and 'backend' not in params:
+                                from agentic.kernel.services.physical_evidence import semantic_category,reserve_recovery_model
+                                if params.get('target') and not params.get('confirm_stationary'):
+                                    region=params['target']
+                                    episode=world.episode
+                                    category=semantic_category(region['name'])
+                                    params['target']=dict(region,name=category)
+                                    world.add_categories([category])
+                                    if params.get('backend')!='grabcut':
+                                        try:hit,scores=_region_match(world,op.task_id,frame,params['target'])
+                                        except (KeyError,OSError,ValueError) as exc:
+                                            return dict(status='UNKNOWN',reason=str(exc),sam3_inferences=0)
+                                        if hit:
+                                            return _output(_bind_region(kernel,op.task_id,episode,frame,region,category,scores,hit,params.get('object_id')))
+                                elif not params.get('confirm_stationary') and 'backend' not in params:
                                     stream_instances=world.current_instances(frame)
                         elif _name=='grasp.plan':
                             if not params.get('instance_id') or params.get('object_id') or params.get('destination_object_id'):
@@ -210,12 +304,23 @@ class Discovery:
                             for previous in reversed(history):
                                 if previous['capability']=='perception.locate' and previous['state']=='succeeded':
                                     item=previous['result']
+                                    if (region and item.get('episode_id')==episode and not params.get('object_id')
+                                            and item.get('supplement_frame')==frame and item.get('requested_region')==region
+                                            and item.get('supplement_backend')==params.get('backend','default')
+                                            and item.get('match_candidates')==scores):
+                                        if item.get('status')=='UNKNOWN':
+                                            return dict(item,sam3_inferences=0,reused_observation=True)
+                                        measurement=world.measurement(item.get('object_id'))
+                                        if measurement and measurement['instance_id']==item.get('instance_id'):
+                                            world.resource(measurement['resource_handle'],op.task_id)
+                                            return _output(dict(item,sam3_inferences=0,reused_observation=True))
                                     if item.get('status')=='PASS' and item.get('observation_id'):
                                         track={k:item.get(k) for k in ('observation_id','instance_id','object_id','name')}
                                         carry=transport_receipts(history,previous,photo['started_at'],foreign)
                                         if carry:track['carry']=carry
                                         tracks.append(track)
                         feedback={}
+                        if scores:feedback['_supplement_instances']=scores
                         if world and _name=='geometry.spatial_relation':
                             release=world.plate_receipt(op.task_id,world.resolve_id(params['instance_id']),
                                                         world.resolve_id(params['destination_id']))
@@ -286,6 +391,11 @@ class Discovery:
                         if _name=='grasp.plan' and world:
                             return await world.planned(op,dict(**params,**feedback,_rejected=rejected),calculate)
                         reply=await calculate()
+                        if region:
+                            result=_bind_region(kernel,op.task_id,episode,frame,region,category,scores,reply,params.get('object_id'))
+                            if not params.get('object_id'):
+                                result.update(supplement_frame=frame,supplement_backend=params.get('backend','default'))
+                            return _output(result)
                         if _name=='placement.plan' and world and reply.get('status')=='PASS':
                             world.refresh()
                             try:
@@ -825,8 +935,9 @@ class Discovery:
                         receipt_context.update(resource_handle=binding[1]['resource_handle'],
                                                producer_object_id=binding[1]['object_id'])
                     receipt_context['active_references']['binding_operation_id']=binding[0]['id']
+                from agentic.kernel.services.physical_evidence import locate_names
                 named={o['result'].get('object_id') for o in prior if o['capability']=='perception.locate'
-                       and (o.get('result') or {}).get('status')=='PASS' and o['result'].get('instance_id') and o['result'].get('name','').casefold()==target.casefold()}
+                       and (o.get('result') or {}).get('status')=='PASS' and o['result'].get('instance_id') and target.casefold() in locate_names(o['result'])}
                 if not binding and (instance_id or re.fullmatch('[0-9a-f]{32}',target) or len(named)>1):
                     return answer('UNKNOWN','unresolved_target_identity','provenance')
                 if ladder:

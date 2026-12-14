@@ -1355,7 +1355,8 @@ class WorldState:
     async def register(self,artifact_id,categories):
         """Register task object names for continuous perception after an authorized snapshot."""
         self.authorize(artifact_id)
-        self.add_categories(categories)
+        from .physical_evidence import semantic_category
+        self.add_categories(semantic_category(name) for name in categories)
         return dict(episode_id=self.episode,categories=list(self.categories),error=self.error)
 
     def get_robot_state(self):

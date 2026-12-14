@@ -550,22 +550,32 @@ def plan(store, params, load, segment):
     if xyz is None:
         raise ValueError('depth_unavailable')
     if kind=='perception.locate':
-        # Reuse a tracked measurement only from this exact RGB-D frame. Apply
-        # the single-frame SAM3 seed checks before selecting a named region.
+        # The kernel already tested the current stream masks against the requested
+        # region. A single supplemental segmentation can disambiguate by mask IoU.
+        if params.get('_supplement_instances'):
+            mask=segment(image,params['target'])
+            matched=[]
+            overlapping=False
+            for candidate in params['_supplement_instances']:
+                key=candidate['instance_id']
+                _,info=detection(store,params['before'],key)
+                if (info['observation_id']!=params['before'] or info['instance_id']!=key
+                        or info['object_id']!=candidate['object_id']):
+                    raise ValueError('stale_stream_instance')
+                original=cv2.imread(str(store/info['mask_ref']),0)>0
+                intersection=np.count_nonzero(original & mask)
+                overlapping |= bool(intersection)
+                if intersection>=.80*np.count_nonzero(original | mask):matched.append(info)
+            if len(matched)==1:return dict(matched[0],world_state_hit=True)
+            if overlapping or any(c['reason']!='seed_outside_mask' for c in params['_supplement_instances']):
+                return dict(status='UNKNOWN',reason='ambiguous_object_track_in_current_frame')
+            # A genuinely separate detection can use the same mask without a second inference.
+            segment=lambda image,region:mask
         cached=[]
         for key in params.get('_stream_instances',[]):
             _,info=detection(store,params['before'],key)
-            if info['observation_id']!=params['before']:continue
-            if params.get('object_id') and info['object_id']!=params['object_id']:continue
-            if params.get('target'):
-                region=params['target']
-                if region['name'].casefold()!=info['name'].casefold():continue
-                mask=cv2.imread(str(store/info['mask_ref']),0)>0
-                x,y=region['pixel']
-                l,t,r,b=region['bounds']
-                if not (0<=l<x<r<image.shape[1] and 0<=t<y<b<image.shape[0]):continue
-                if not mask[y,x] or mask[t:b+1,l:r+1].sum()<max(24,.5*mask.sum()):continue
-            if params.get('object_id') or params.get('target'):cached.append(info)
+            if (info['observation_id']==params['before'] and info['instance_id']==key
+                    and info['object_id']==params.get('object_id')):cached.append(info)
         if len(cached)==1:
             return dict(cached[0],world_state_hit=True)
         if len(cached)>1:

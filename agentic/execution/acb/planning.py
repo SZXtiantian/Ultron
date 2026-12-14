@@ -133,14 +133,35 @@ def recovery_outcome(row,milestone):
 
 def execution_outcome(row,world,operations):
     """Follow the unresolved physical blocker across turns, not a hash of the policy text."""
-    from agentic.kernel.services.physical_evidence import recovery_book,RECOVERY_LIMITS
+    from agentic.kernel.services.physical_evidence import recovery_book,RECOVERY_LIMITS,semantic_category
     if not world or not getattr(world,'episode',None):return
     book=recovery_book(row,world.episode)
     if book.get('active'):return  # bounded grip recovery owns this decision
     blocked=book.pop('refresh_block',None)
     if blocked and blocked['code'] in ('execution_no_progress','perception_blocked'):return blocked
     pending=book.get('execution_block')
+    # Keep location milestones separate from transport/recovery failures. A new
+    # alias spelling, operation ID or graph revision does not create an object.
+    locating=pending if pending and pending['capability']=='perception.locate' else None
+    if locating:pending=None
     fresh_geometry=False
+    unknown=book.setdefault('unknown_locations',{})
+    seen=book.setdefault('located',[])
+    attempted=None
+    def milestone(kind,target):
+        ids=book.setdefault(kind,[])
+        if target in ids:return False
+        ids.append(target)
+        return True
+
+    def location_key(o):
+        params=o.get('params') or {}
+        region=params.get('target') or {}
+        if params.get('object_id'):return world.canonical(params['object_id'])
+        alias=region.get('name','').strip().casefold()
+        known=book.get('instance_aliases',{}).get(alias)
+        return world.canonical(known) if known else json.dumps(
+            [semantic_category(alias),region.get('pixel'),region.get('bounds')])
     frame=world.robot
     pose=[round(x,3) for x in frame.get('tcp_position_m',[])]
     rotation=[round(x,3) for x in frame.get('tcp_orientation_xyzw',[])]
@@ -161,6 +182,16 @@ def execution_outcome(row,world,operations):
 
     for o in operations:
         cap=o['capability']
+        if cap=='world.read':
+            # Reading the same state twice cannot keep a failed lookup alive.
+            snapshot=o.get('result') or {}
+            for obj in snapshot.get('objects',[]) or [snapshot.get('object') or {}]:
+                if (obj.get('visible') and obj.get('status')=='observed' and obj.get('position_m')
+                        and obj.get('artifact_id')==frame.get('artifact_id') and obj.get('object_id')
+                        and not any(world.canonical(obj['object_id'])==t for t,_ in seen)):
+                    new_observation=milestone('observed_objects',world.canonical(obj['object_id']))
+                    if locating and new_observation and (obj['object_id']==locating['target'] or
+                            obj.get('category')==locating.get('category')):fresh_geometry=True
         if cap not in ('robot.move_tip','robot.set_gripper','grasp.plan','placement.plan',
                        'perception.locate','evidence.verify','evidence.bind_targets'):continue
         v=o.get('result') if isinstance(o.get('result'),dict) else {}
@@ -171,18 +202,37 @@ def execution_outcome(row,world,operations):
                         reason=err['message'],physical=physical,operation=o['id'])
         if o['state']=='succeeded' and v.get('command_completed') and not v.get('reused'):
             if v.get('target_reached') or (cap=='robot.set_gripper' and v.get('target_opening')==0):
+                fresh_geometry=True
                 if pending and (physical!=pending['physical'] or cap==pending['capability']):
                     pending=None
                 continue
-        if (cap=='perception.locate' and v.get('status')=='PASS' and target and
-                v.get('observation_id')==frame.get('artifact_id') and v.get('center_m')):
-            # A mixed batch can resolve other real targets. New handles for the same
-            # geometry are not progress, and no locate can clear a transport rejection.
-            seen=book.setdefault('located',[])
-            center=v['center_m']
-            if not any(t==target or math.dist(center,p)<.005 for t,p in seen):
-                seen.append([target,center])
-                fresh_geometry=True
+        if cap=='perception.locate' and not (o.get('params') or {}).get('confirm_stationary'):
+            key=location_key(o)
+            if (o['state']=='succeeded' and v.get('status')=='PASS' and target and
+                    v.get('observation_id')==frame.get('artifact_id') and v.get('center_m')):
+                center=v['center_m']
+                prior=next((p for t,p in seen if t==target),None)
+                duplicate=any(math.dist(center,p)<.005 for _,p in seen)
+                if prior is None and (v.get('track_id') is not None or not duplicate):
+                    seen.append([target,center])
+                    fresh_geometry=True
+                previous=unknown.pop(key,None)
+                if prior is not None and previous is not None and frame.get('step',-1)>previous:
+                    fresh_geometry=True
+                if v.get('planner_alias') and v.get('world_state_hit'):
+                    fresh_geometry |= milestone('bound_objects',target)
+                key=target
+            else:
+                unknown[key]=frame.get('step',-1)
+            region=(o.get('params') or {}).get('target') or {}
+            if not attempted or v.get('status')!='PASS':
+                attempted=dict(goal=row['original_goal'],capability=cap,target=key,physical=physical,
+                               category=semantic_category(region.get('name','')),
+                               reason=err.get('code') or v.get('reason') or 'repeated_location',turns=0)
+            continue
+        if (cap=='grasp.plan' and target and v.get('status')=='PASS' and v.get('operation_plan')
+                and (o.get('owner') or {}).get('source')=='dag_node'):
+            fresh_geometry |= milestone('executable_objects',target)
         if v.get('status')=='PASS' or (cap=='evidence.bind_targets' and v.get('bindings')):
             region=(o.get('params') or {}).get('target')
             name=region.get('name') if isinstance(region,dict) else None
@@ -205,7 +255,11 @@ def execution_outcome(row,world,operations):
     if blocked and not pending:
         pending=dict(goal=row['original_goal'],capability=blocked['capability'],target=None,
                      physical=physical,reason=blocked['code'],turns=0)
-    if not pending or (fresh_geometry and pending['capability']=='perception.locate'):
+    if not pending and not fresh_geometry and (attempted or locating):
+        # A different unresolved pixel or spelling cannot buy an extra turn.
+        # A turn with any real independent milestone did not enter this branch.
+        pending=locating or attempted
+    if not pending:
         book.pop('execution_block',None)
         return
     pending['turns']+=1

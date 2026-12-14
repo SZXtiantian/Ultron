@@ -164,32 +164,23 @@ def native_depth(folder):
 
 
 def occupied_samples(frame, contact, top):
-    points, valid, k, tf = frame
+    points, valid = frame[:2]
     height = points[..., 2]
     radius = np.linalg.norm(points[..., :2] - contact[:2], axis=-1)
     ring = valid & (radius > .04) & (radius < .08) & (height < top)
-    if ring.sum() < 30:
-        raise ValueError('insufficient_support_ring')
-    support = float(np.quantile(height[ring], .10))
-    if top <= support + .004:
-        raise ValueError('unseparated_height_band')
-    # A ray blocked above the counting band is not evidence of exposed support.
-    ray = (np.r_[contact[:2], support] - tf[:3, 3]) @ tf[:3, :3]
-    if ray[2] <= 0:
-        raise ValueError('source_out_of_view')
-    u, v = np.rint((k @ ray)[:2] / ray[2]).astype(int)
-    if not (0 <= v < valid.shape[0] and 0 <= u < valid.shape[1] and valid[v, u]):
-        raise ValueError('source_depth_missing')
-    if height[v, u] >= top:
-        raise ValueError('source_occluded')
-    return valid & (radius < .03) & (height > support + .004) & (height < top)
+    support = float(np.quantile(height[ring], .10)) if ring.sum() >= 30 else -np.inf
+    region = valid & (radius < .03) & (height < top)
+    return region & (height > support + .004), region, support
 
 
-def occupancy_change(before, after):
+def occupancy_change(before, after, unavailable=0):
     if before < 12:
         return None
-    ratio = after / before
-    return True if ratio <= .35 else False if ratio >= .70 else None
+    if after / before >= .70:
+        return False
+    if (after + unavailable) / before <= .35:
+        return True
+    return None
 
 
 def assess_grasp(gone, fingers):
@@ -204,8 +195,11 @@ def depth_grasp(store, params):
     data = params['target']['_inspection']
     contact, lifted = params['positions']
     top = min(contact[2] + .03, lifted[2] - .02)
-    m = dict(count_before=None, count_after=None, occupancy_ratio=None, object_gone=None,
-             depth_evidence_valid=False, band_top_m=top)
+    fingers = data['fingers_stopped_on_something']
+    m = dict(verification_algorithm='depth_occupancy_v2', count_before=None, count_after=None,
+             unavailable_source_rays=None, occupancy_ratio=None, possible_occupancy_ratio=None,
+             dense_raw_gone=None, dense_raw_status='UNKNOWN', object_gone=None,
+             fingers_stopped_on_something=fingers, depth_evidence_valid=False, band_top_m=top)
     reason = 'inconclusive_occupancy'
     try:
         first, last = (native_depth(store/params[key]) for key in ('before', 'after'))
@@ -216,27 +210,44 @@ def depth_grasp(store, params):
             raise ValueError('source_occupancy_cannot_confirm_transport')
         if lifted[2] <= contact[2]:
             raise ValueError('no_measured_lift')
-        a = occupied_samples(first, contact, top)
-        b = occupied_samples(last, contact, top)
+        a, region_a, base_a = occupied_samples(first, contact, top)
+        b, region_b, base_b = occupied_samples(last, contact, top)
+        raw_n, raw_k = int(a.sum()), int(b.sum())
+        raw = occupancy_change(raw_n, raw_k)
+        supported_a, supported_b = bool(np.isfinite(base_a)), bool(np.isfinite(base_b))
+        m.update(support_valid_before=supported_a, support_valid_after=supported_b,
+                 support_mode_changed=supported_a != supported_b,
+                 dense_raw_count_before=raw_n, dense_raw_count_after=raw_k,
+                 dense_raw_gone=raw, dense_raw_status=assess_grasp(raw, fingers))
+        # A change of counting method alone must not register a pickup.
+        # If either ring is sparse, compare both frames without surface subtraction.
+        if supported_a != supported_b:
+            a, b = region_a, region_b
         n, k = int(a.sum()), int(b.sum())
-        m.update(count_before=n, count_after=k, occupancy_ratio=k/n if n else None)
+        u = int(np.count_nonzero(a & (~last[1] | (last[0][..., 2] >= top))))
+        m.update(count_before=n, count_after=k, unavailable_source_rays=u,
+                 occupancy_ratio=k/n if n else None,
+                 possible_occupancy_ratio=(k+u)/n if n else None)
         if n < 12:
             raise ValueError('insufficient_source_occupancy')
-        # With identical calibration the same native rays must remain observable.
-        # Missing or blocked rays cannot count as disappeared object samples.
-        m['unavailable_source_rays'] = int(np.count_nonzero(a & (~last[1] | (last[0][..., 2] >= top))))
-        if m['unavailable_source_rays']:
-            raise ValueError('source_rays_unavailable')
-        m.update(object_gone=occupancy_change(n, k), depth_evidence_valid=True)
+        if not region_b.any():
+            raise ValueError('source_region_unobserved')
+        if supported_a and supported_b and top <= base_b + .004:
+            raise ValueError('unseparated_height_band')
+        gone = occupancy_change(n, k, u)
+        m.update(object_gone=gone, depth_evidence_valid=True)
+        if gone is None and k/n <= .35:
+            reason = 'occupancy_uncertain_due_to_occlusion'
     except (ValueError, KeyError, OSError) as exc:
         reason = str(exc)
-    status = assess_grasp(m['object_gone'], data['fingers_stopped_on_something'])
+    status = assess_grasp(m['object_gone'], fingers)
     if status == 'PASS':
         reason = 'source_cleared_and_fingers_stable'
     elif status == 'FAIL':
         reason = 'source_still_occupied'
     elif m['object_gone']:
         reason = 'source_cleared_grip_unconfirmed'
+    m.update(depth_status=status, depth_reason=reason)
     view = params['target'].get('observation_segment')
     if status == 'UNKNOWN' and view and params.get('_urdf'):
         try:

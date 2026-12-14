@@ -560,9 +560,11 @@ class Discovery:
         ladder=self.kernel.config.robot.get("backend")=="ladder"
         dense = ladder and effect == 'payload_held'
         if dense:
-            receipt_context.update(verification_algorithm='depth_occupancy_gripper', vlm_calls=0,
+            receipt_context.update(verification_algorithm='depth_occupancy_v2', vlm_calls=0,
                 count_before=None, count_after=None, occupancy_ratio=None, object_gone=None,
-                depth_evidence_valid=False, fingers_stopped_on_something=None)
+                unavailable_source_rays=None, possible_occupancy_ratio=None, dense_raw_gone=None,
+                dense_raw_status='UNKNOWN', depth_status='UNKNOWN', depth_evidence_valid=False,
+                fingers_stopped_on_something=None)
         active_grip_id=grip_operation_id
         refs=[photo['id']] if photo else []
         artifacts=[photo['result']['artifact_id']] if photo and isinstance(photo.get('result'),dict) and photo['result'].get('image_available') else []
@@ -816,9 +818,11 @@ class Discovery:
                                 or cached.get('resource_handle')!=receipt_context.get('resource_handle')):
                             return answer('UNKNOWN','conflicting_grasp_resource','provenance')
                         receipt_context['prior_verification_id']=previous['id']
-                        for field in ('count_before','count_after','occupancy_ratio','object_gone',
-                                      'depth_evidence_valid','visual_assessment'):
-                            if field in cached:receipt_context[field]=cached[field]
+                        for check in cached.get('checks',[]):
+                            if check.get('method')=='geometry':
+                                receipt_context.update(check.get('measurements',{}))
+                        if 'visual_assessment' in cached:
+                            receipt_context['visual_assessment']=cached['visual_assessment']
                         if cached.get('service_error'):
                             receipt_context['service_error']=True
                             return answer('UNKNOWN','no_new_evidence_after_verifier_error','service_error')
@@ -851,8 +855,11 @@ class Discovery:
                         return answer(result['status'],result['reason'],'geometry')
                     if 'vlm' not in methods:
                         return answer('UNKNOWN',result['reason'],'geometry')
+                    # Keep the comparison diagnostics out of the visual supplement.
+                    depth={k:values[k] for k in ('count_before','count_after','occupancy_ratio','object_gone',
+                        'depth_evidence_valid','band_top_m','unavailable_source_rays','empty_segment_clear') if k in values}
                     context=dict(target=name,images_in_order=['before_descent','after_lift'],
-                                 depth=values,opening_after_close=metrics['opening_after_close'],
+                                 depth=depth,opening_after_close=metrics['opening_after_close'],
                                  opening_after_lift=metrics['opening_after_lift'])
                     causes.extend(dict.fromkeys(refs))
                     predicate='Determine whether the requested object is physically held by the gripper and lifted clear of its support.'

@@ -49,12 +49,18 @@ class DepthVerificationTests(unittest.TestCase):
             tf[2,3]=1.
             target={'_inspection':dict(fingers_stopped_on_something=True)}
             args=dict(before='a',after='b',target=target,positions=[[0,0,.01],[0,0,.05]])
-            def save(frame,n,intrinsics=k,center=None):
+            def save(frame,n,intrinsics=k,center=None,missing=0,sparse=False,blank=False):
                 folder=root/frame
                 folder.mkdir(exist_ok=True)
                 depth=np.ones((101,101))
                 depth[45:55,45:55]=np.where(np.arange(100).reshape(10,10)<n,.99,1.)
+                if missing:
+                    depth[45:55,45:55].flat[100-missing:]=0.
+                if sparse:
+                    y,x=np.indices(depth.shape)
+                    depth[np.hypot(y-50,x-50)>18]=0.
                 if center is not None:depth[50,50]=center
+                if blank:depth[:]=0.
                 np.savez(folder/'rgbd.npz',depth_m=depth,intrinsics=intrinsics,base_from_camera=tf)
             save('a',100)
             for count,status in [(20,'PASS'),(50,'UNKNOWN'),(90,'FAIL')]:
@@ -63,7 +69,45 @@ class DepthVerificationTests(unittest.TestCase):
                 self.assertEqual(value['status'],status)
                 self.assertEqual(value['measurements']['count_before'],100)
                 self.assertEqual(value['measurements']['count_after'],count)
-            for bad in (dict(center=0),dict(center=.90),dict(intrinsics=k*2)):
+            for n,remaining,u,expected in [(100,20,0,'PASS'),(100,20,1,'PASS'),(100,20,10,'PASS'),
+                                   (100,20,15,'PASS'),(100,20,16,'UNKNOWN'),(100,0,80,'UNKNOWN'),
+                                   (100,0,100,'UNKNOWN'),(100,80,1,'FAIL')]:
+                with self.subTest(count=remaining,unavailable=u):
+                    save('b',remaining,missing=u)
+                    result=assess(root,args)
+                    m=result['measurements']
+                    self.assertEqual(result['status'],expected)
+                    self.assertEqual(m['unavailable_source_rays'],u)
+                    self.assertEqual(m['possible_occupancy_ratio'],(remaining+u)/n)
+                    self.assertEqual(m['dense_raw_status'],'FAIL' if remaining==80 else 'PASS')
+                    self.assertEqual(m['depth_status'],expected)
+            for center in (0.,.90):
+                save('b',20,center=center)
+                value=assess(root,args)
+                self.assertEqual(value['status'],'PASS')
+                self.assertEqual(value['measurements']['unavailable_source_rays'],1)
+            save('b',0)
+            target['_inspection']['fingers_stopped_on_something']=False
+            self.assertEqual(assess(root,args)['status'],'UNKNOWN')
+            target['_inspection'].update(fingers_stopped_on_something=True,supplemental_transport_check=True)
+            self.assertEqual(assess(root,args)['status'],'UNKNOWN')
+            target['_inspection'].pop('supplemental_transport_check')
+            save('a',100,sparse=True)
+            save('b',100,sparse=True)
+            value=assess(root,args)
+            self.assertFalse(value['measurements']['support_valid_before'])
+            self.assertFalse(value['measurements']['support_valid_after'])
+            self.assertEqual(value['status'],'FAIL')
+            save('b',100)
+            value=assess(root,args)
+            self.assertTrue(value['measurements']['support_mode_changed'])
+            self.assertEqual(value['measurements']['dense_raw_status'],'PASS')
+            self.assertEqual(value['status'],'FAIL')
+            save('a',100)
+            save('b',100,sparse=True)
+            self.assertTrue(assess(root,args)['measurements']['support_mode_changed'])
+            self.assertEqual(assess(root,args)['status'],'FAIL')
+            for bad in (dict(blank=True),dict(intrinsics=k*2)):
                 save('b',0,**bad)
                 result=assess(root,args)
                 self.assertEqual(result['status'],'UNKNOWN')

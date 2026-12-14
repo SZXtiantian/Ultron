@@ -316,6 +316,40 @@ class ShadowTests(unittest.IsolatedAsyncioTestCase):
         self.notice('robot.move_tip','lift',dict(target_reached=False,command_completed=True))
         await self.request()
 
+    async def test_new_closure_invalidates_before_completion(self):
+        await self.first()
+        old=self.d.current
+        self.notice('robot.set_gripper','new-grip',opening=0.)
+        self.assertFalse(self.d._valid(old))
+        await self.flush()
+        self.assertTrue(old.closed)
+        self.assertIsNone(self.d.current)
+        self.assertTrue(self.sub.queue.empty())
+
+    async def test_missing_rgb_preserves_measured_change_without_stale_image(self):
+        await self.first()
+        self.clock=2
+        frame=self.frame(91,opening=.32)
+        (self.w.root/'var/data/photos'/frame['artifact_id']/'frame.jpg').unlink()
+        await self.flush()
+        await self.answer('PASS')
+        self.assertTrue(self.d.current.last_completed_request['discarded'])
+        self.assertEqual(len(self.fake.calls),1)
+        self.frame(92,opening=.41)
+        req=await self.request()
+        self.assertEqual(req['package']['frames'][-1]['step'],92)
+        self.assertIn('gripper_opening_changed',req['package']['trigger'])
+        self.assertIn([91,.32],req['package']['gripper']['opening_history'])
+
+    async def test_same_lease_cannot_supply_other_attempt_frames(self):
+        self.frame(40,motion='prior')
+        req=await self.first()
+        owner=req['kwargs']['owner']
+        current=req['package']['frames'][-1]['artifact_id']
+        for step in (40,75,81):
+            self.assertFalse(self.w.verification_images(owner,{current,self.w.frames[step]['artifact_id']}))
+        self.assertTrue(self.w.verification_images(owner,{current,self.w.frames[74]['artifact_id']}))
+
     async def test_new_generation_and_lease(self):
         await self.first()
         old=self.d.current
@@ -481,4 +515,3 @@ class ShadowTests(unittest.IsolatedAsyncioTestCase):
                       dict(content='{"status":"FAIL","event":"other","reason":"x","evidence_steps":[90]}'),
                       dict(content='{"status":"PASS","event":null,"reason":"x","evidence_steps":[99]}')]:
             with self.assertRaises(ValueError):parse_result(reply,{90})
-

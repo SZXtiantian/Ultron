@@ -56,8 +56,8 @@ def appearance(image):
 
 
 def instance_mask(frame, target):
-    import cv2
     """Use the immutable mask bound to this observation. Ignore caller-supplied file paths."""
+    import cv2
     key=target['instance_id']
     if not isinstance(key,str) or len(key)!=32 or any(c not in '0123456789abcdef' for c in key):
         raise ValueError('invalid_instance_id')

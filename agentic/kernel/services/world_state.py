@@ -174,6 +174,14 @@ class WorldState:
             self._scene_readers.add(acb)
         info={k:result[k] for k in ('command_completed','target_reached','position_m',
             'target_position_m','orientation_xyzw','target_opening','steps_used','reused','opening','stable') if k in result}
+        if running and name=='robot.set_gripper':
+            with self.store.connection() as db:
+                row=db.execute('SELECT body FROM native_inputs WHERE id=?',(op.id,)).fetchone()
+            if row:
+                info['target_opening']=json.loads(row[0]).get('opening')
+                if info['target_opening'] in (0,1):
+                    # Invalidate the old attempt before readers can accept a late model result.
+                    self._grip_fence[acb]=op.id
         self.emit('operation.started' if running else 'operation.completed',**meta,
                   capability=name,state=op.state,receipt=info,epoch=op.owner.get('agent_epoch'),
                   revision=op.owner.get('graph_revision'))
@@ -182,10 +190,7 @@ class WorldState:
             self.emit('grasp.planned',**meta,refs=(self.bindings[op.id]['handle'],))
         if name!='robot.set_gripper':return
         if running:
-            with self.store.connection() as db:
-                row=db.execute('SELECT body FROM native_inputs WHERE id=?',(op.id,)).fetchone()
-            if row and json.loads(row[0]).get('opening')==1:
-                self._grip_fence[acb]=op.id
+            if info.get('target_opening')==1:
                 self.emit('gripper.release.started',**meta)
         elif op.state=='succeeded' and not info.get('reused') and info.get('command_completed'):
             self._grip_fence[acb]=op.id
@@ -216,8 +221,19 @@ class WorldState:
         if (not self.episode or self._ended or owner.get('episode_id')!=self.episode
                 or self._grip_fence.get(acb)!=owner.get('grip_operation_id')
                 or not owner.get('grip_operation_id')):return False
+        grip=owner['grip_operation_id']
+        binding=self.bindings.get(grip,{})
+        if (binding.get('owner_acb')!=acb or binding.get('grip_operation')!=grip
+                or not binding.get('contact_operation') or not 1<=len(ids)<=4):return False
+        # A different attempt under this same lease must not supply historical images.
+        contacts=[s for s,f in self.frames.items() if f.get('operation_id')==binding['contact_operation']]
+        closes=[s for s,f in self.frames.items() if f.get('operation_id')==grip]
+        if not contacts or not closes or max(contacts)+1!=min(closes):return False
+        before,closed=min(contacts)-1,max(closes)
         frames={v['artifact_id']:v for v in self.frames.values() if v['artifact_id'] in ids}
-        if set(frames)!=ids:return False
+        if set(frames)!=ids or not any(f['step']>closed for f in frames.values()):return False
+        if any((f['step']!=before and f['step']<closed) or
+               f['camera_id']!=self.frames[closed]['camera_id'] for f in frames.values()):return False
         with self.store.connection() as db:
             for item in frames.values():
                 op=item['operation_id']

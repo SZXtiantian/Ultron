@@ -439,6 +439,10 @@ class VerificationDaemon:
             if d['state']=='succeeded':self._select(e)
             return
         if not c or c.phase!='MONITORING':return
+        if (kind=='operation.started' and d['capability']=='robot.set_gripper'
+                and d['receipt'].get('target_opening')==0 and e.operation_id!=c.grip_operation_id):
+            self._finish('new_closure_started')
+            return
         if kind=='gripper.release.started':
             c.releasing=True
             if self.timer:self.timer.cancel();self.timer=None
@@ -458,8 +462,16 @@ class VerificationDaemon:
                     and w.latest['tcp_position_m'][2]>w.close['tcp_position_m'][2]):
                 self._trigger(c,{'initial_lift'},step)
         elif kind=='device.state.updated' and step>c.latest_device_step:
+            frame=self.world.frames[step]
+            if not self._own(frame):return
             c.latest_device_step=step
             w.openings.append([step,d.get('gripper_opening')])
+            # Preserve measured anomalies even if this particular RGB frame is unavailable.
+            if c.last_request_pose:
+                reasons=self.config.reasons(c,frame)
+                if reasons:
+                    c.evidence_version+=1
+                    self._trigger(c,reasons,step)
         elif kind=='observation.frame.ready' and step>w.close['step']:
             f=self.world.frames[step]
             if (not self._own(f) or f['camera_id']!=w.close['camera_id'] or f['artifact_id']!=e.resource_refs[0]
@@ -473,7 +485,7 @@ class VerificationDaemon:
             c.evidence_version+=1
             self._enqueue(c,'depth',step)
             lift=f['tcp_position_m'][2]-w.close['tcp_position_m'][2]
-            reasons=self.config.reasons(c,f) if c.last_request_pose else (
+            reasons=set() if c.last_request_pose else (
                 {'initial_lift'} if lift+1e-12>=self.config.initial_lift_m else set())
             self._trigger(c,reasons,step)
         elif kind=='object.observation.updated' and step>=w.close['step']:
@@ -555,7 +567,7 @@ class VerificationDaemon:
         if c.status=='PASS':
             c.pending_trigger_reasons.difference_update(('visibility_recovered','tcp_pose_changed','initial_lift'))
         w=c.window
-        if not c.pending_trigger_reasons or not w.latest:return
+        if not c.pending_trigger_reasons or not w.latest or w.latest['step']<c.latest_device_step:return
         if (c.evidence_version<=c.last_requested_evidence_version or
             (c.last_request_pose and w.latest['step']<=c.last_request_pose['step'])):return
         if c.model_call_count>=self.config.max_calls_per_grasp:
@@ -707,4 +719,3 @@ class VerificationDaemon:
         self.log(kind,c,**data)
         self.world.emit(kind,owner=self.key,operation=req['model_operation_id'],step=event.observed_step,
                         refs=event.evidence_refs,verification=data)
-

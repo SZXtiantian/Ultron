@@ -12,7 +12,7 @@ SDK_CHECK = {'oneOf':[obj({'kind':{'enum':['photo','visual','unknown']}},('kind'
                           'items':{'type':'number'}}},('kind','delta_m'))]}
 SDK_CHECKS = {'type':'array','minItems':1,'maxItems':32,
               'items':{'type':'array','minItems':1,'maxItems':16,'items':SDK_CHECK}}
-LIMITS = dict(seconds=1800, revisions=None, recoveries=None, model_calls=None, tokens=1000000, attempts=None)
+LIMITS = dict(seconds=1800, revisions=None, recoveries=None, model_calls=None, tokens=2_000_000, attempts=None)
 BUDGET = obj({key: COUNT if value is not None else {"oneOf": [COUNT, {"type": "null"}]} for key, value in LIMITS.items()})
 FIELDS = {'acb_id': ID, 'conversation_id': KEY}
 REQUESTS = {

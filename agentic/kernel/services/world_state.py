@@ -73,6 +73,7 @@ class WorldState:
         self.object_aliases={}
         self.resources,self.resource_index,self.bindings={},{},{}
         self.referenced=set()
+        self.inspection_views=set()
         self.failed_plans={}
         self.plan_locks={}
         self.objects,self.registry,self.robot,self.relations,self.frames={},{},{},{},{}
@@ -433,6 +434,73 @@ class WorldState:
             return finish('SUSPECTED_LOSS','separated_cloud')
         return finish('OCCLUDED','insufficient_overlap')
 
+    def inspection_frames(self, owner, history, attempt, photo):
+        """Bind the last pre-descent image and the current image to one physical closure."""
+        contact, close = attempt['contact'], attempt['closure']
+        lift, current = attempt['inspection'], attempt['current_pose']
+        if not self.episode or not self.frames or self.robot['artifact_id'] != photo['result']['artifact_id']:
+            raise ValueError('stale_inspection_frame')
+        operations = {o['id']: o for o in history if o.get('task_id') == owner
+                      and o.get('state') == 'succeeded' and o.get('finished_at')}
+        # Walk actual command runs, not predicted steps or a Policy-provided timestamp.
+        last = self.latest_device_step
+        first = last
+        while first >= 0 and self.frames[first]['operation_id'] != lift['operation_id']:
+            frame = self.frames[first]
+            cmd = operations.get(frame['operation_id'])
+            if (not cmd or cmd['capability'] != 'robot.move_tip' or frame['episode_id'] != self.episode
+                    or not cmd['result'].get('command_completed')):
+                raise ValueError('intervening_gripper_or_foreign_command')
+            first -= 1
+        if first < 0 or self.frames[last]['operation_id'] != current['operation_id']:
+            raise ValueError('unbound_inspection_motion')
+        step = first
+        for receipt in (lift, close, contact):
+            op = operations.get(receipt['operation_id'])
+            if not op or not op['result'].get('command_completed'):
+                raise ValueError('incomplete_inspection_chain')
+            end = step
+            while step >= 0 and self.frames[step]['operation_id'] == op['id']:
+                if self.frames[step]['episode_id'] != self.episode:
+                    raise ValueError('foreign_inspection_frame')
+                step -= 1
+            if end == step or end-step != op['result']['steps_used']:
+                raise ValueError('grasp_step_binding_mismatch')
+        before, after = self.frames[step], self.frames[last]
+        if not self._measured_start(operations[current['operation_id']]):
+            raise ValueError('unbound_measured_pose')
+        prior = operations.get(before['operation_id'])
+        if (not prior or prior['kind'] != 'command' or before['episode_id'] != self.episode
+                or prior['finished_at'] > operations[contact['operation_id']]['started_at']
+                or not prior['result'].get('command_completed')):
+            raise ValueError('missing_pre_descent_frame')
+        for frame in (before, after):
+            fid = frame['artifact_id']
+            root = (self.root/'var/data/photos').resolve()
+            stamp = root/fid/'metadata.json'
+            if stamp.resolve() != stamp or stamp.parent.parent != root:
+                raise ValueError('invalid_inspection_path')
+            meta = json.loads(stamp.read_bytes())
+            if (meta['artifact_id'] != fid or meta['step'] != frame['step']
+                    or meta['frame_id'] != frame['camera_id'] or frame['episode_id'] != self.episode):
+                raise ValueError('inspection_metadata_mismatch')
+        if before['camera_id'] != after['camera_id'] or photo['result']['frame_id'] != after['camera_id']:
+            raise ValueError('incomparable_inspection_camera')
+        # The device published the camera image within this ACB's actual approach.
+        # Register that provenance without fabricating a snapshot or altering a receipt.
+        if not self._owns_frame(owner, after['artifact_id']):
+            raise ValueError('unauthorized_inspection_artifact')
+        if not self._owns_frame(owner, before['artifact_id']):
+            source = dict(artifact_id=before['artifact_id'], operation_id=prior['id'], acb_id=owner,
+                          acquired_at=before['timestamp'], frame_id=before['camera_id'],
+                          scope={'episode_id': self.episode, 'session_id': prior['owner']['session_id']})
+            with self.store.transaction() as db:
+                db.execute('INSERT OR IGNORE INTO native_artifacts VALUES(?,?,?,?)',
+                           (before['artifact_id'], prior['id'], owner, json.dumps(source)))
+            if not self._owns_frame(owner, before['artifact_id']):
+                raise ValueError('conflicting_inspection_artifact')
+        return before, after, self.frames[last-1]
+
     def remaining_inputs(self,owner,params):
         """Authorize a suffix from a measured, still verified grip, never from a caller pose."""
         grip=self.kernel.effects.grip_operation(owner,'ladder')
@@ -454,8 +522,8 @@ class WorldState:
         last=next((o for o in reversed(history) if o['kind']=='command' and o.get('started_at')
                    and not (o.get('result') or {}).get('reused')),None)
         if (not last or last['id']!=self.robot['operation_id'] or last['state']!='succeeded'
-                or last['capability']!='robot.move_tip' or not last['result'].get('target_reached')):
-            raise ValueError('current_reached_pose_required')
+                or last['capability']!='robot.move_tip' or not self._measured_start(last)):
+            raise ValueError('current_measured_pose_required')
         params.pop('object_frame',None)
         for field in ('instance_id','destination_id'):
             info=self.measurement(params[field])
@@ -467,6 +535,14 @@ class WorldState:
             params[field]=info['instance_id']
         return dict(grip_operation_id=grip,candidate_id=attempt['candidate'],start_operation_id=last['id'],
                     before=source.artifact,instance_id=source.instance,contact=attempt['observed_contact'])
+
+    def _measured_start(self, last):
+        """The suffix planner uses the measured frame, never the missed setpoint."""
+        pose=last['result']
+        return (pose.get('command_completed') and pose.get('frame_id')=='base'
+                and last['id']==self.robot.get('operation_id')
+                and pose.get('position_m')==self.robot.get('tcp_position_m')
+                and pose.get('orientation_xyzw')==self.robot.get('tcp_orientation_xyzw'))
 
     def _active_route(self,relation,history):
         if not relation.get('plan_operation') or relation['status']!='PASS':return
@@ -508,10 +584,14 @@ class WorldState:
                     params['_reuse_only']=last['id']
                     return True
         for previous,nxt in zip(path,path[1:]):
-            if not _matching_contacts([previous],last):continue
             if previous is route.get('resume_from'):
-                if last['id']!=route['start_operation_id']:continue
-            elif last['result'].get('target_position_m')!=previous['position_m']:continue
+                # Only a fresh placement.plan may start at a missed inspection.
+                if last['id']!=route['start_operation_id'] or not self._measured_start(last):continue
+                if (math.dist(previous['position_m'],self.robot['tcp_position_m'])>=.005 or
+                        abs(sum(a*b for a,b in zip(previous['orientation_xyzw'],self.robot['tcp_orientation_xyzw'])))<=math.cos(.10/2)):
+                    continue
+            elif (not _matching_contacts([previous],last)
+                  or last['result'].get('target_position_m')!=previous['position_m']):continue
             if not all(params.get(k)==nxt[k] for k in ('position_m','orientation_xyzw','speed_scale')):continue
             return relation['monitor_status']=='CONSISTENT' or (
                 relation['monitor_status']=='OCCLUDED' and relation['anchor_step']==self.latest_device_step

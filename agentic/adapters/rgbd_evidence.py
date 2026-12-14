@@ -145,7 +145,114 @@ def empty_segment_clear(frame, xyz, pose, waypoint, urdf):
     return True
 
 
+def native_depth(folder):
+    """One base-frame point per native depth sample, independent of RGB size."""
+    with np.load(folder/'rgbd.npz', allow_pickle=False) as data:
+        depth, k, tf = (np.asarray(data[key], dtype=float)
+                        for key in ('depth_m', 'intrinsics', 'base_from_camera'))
+    if (depth.ndim != 2 or k.shape != (3, 3) or tf.shape != (4, 4)
+            or not np.isfinite(k).all() or not np.isfinite(tf).all()
+            or min(k[0, 0], k[1, 1]) <= 0):
+        raise ValueError('invalid_depth_calibration')
+    valid = np.isfinite(depth) & (depth > 0)
+    if valid.sum() < 200:
+        raise ValueError('insufficient_depth')
+    v, u = np.indices(depth.shape)
+    z = np.where(valid, depth, 0)
+    rays = np.stack(((u-k[0, 2])/k[0, 0], (v-k[1, 2])/k[1, 1], np.ones_like(z)), -1)
+    return (rays*z[..., None]) @ tf[:3, :3].T + tf[:3, 3], valid, k, tf
+
+
+def occupied_samples(frame, contact, top):
+    points, valid, k, tf = frame
+    height = points[..., 2]
+    radius = np.linalg.norm(points[..., :2] - contact[:2], axis=-1)
+    ring = valid & (radius > .04) & (radius < .08) & (height < top)
+    if ring.sum() < 30:
+        raise ValueError('insufficient_support_ring')
+    support = float(np.quantile(height[ring], .10))
+    if top <= support + .004:
+        raise ValueError('unseparated_height_band')
+    # A ray blocked above the counting band is not evidence of exposed support.
+    ray = (np.r_[contact[:2], support] - tf[:3, 3]) @ tf[:3, :3]
+    if ray[2] <= 0:
+        raise ValueError('source_out_of_view')
+    u, v = np.rint((k @ ray)[:2] / ray[2]).astype(int)
+    if not (0 <= v < valid.shape[0] and 0 <= u < valid.shape[1] and valid[v, u]):
+        raise ValueError('source_depth_missing')
+    if height[v, u] >= top:
+        raise ValueError('source_occluded')
+    return valid & (radius < .03) & (height > support + .004) & (height < top)
+
+
+def occupancy_change(before, after):
+    if before < 12:
+        return None
+    ratio = after / before
+    return True if ratio <= .35 else False if ratio >= .70 else None
+
+
+def assess_grasp(gone, fingers):
+    if gone is False:
+        return 'FAIL'
+    if gone is True and fingers is True:
+        return 'PASS'
+    return 'UNKNOWN'
+
+
+def depth_grasp(store, params):
+    data = params['target']['_inspection']
+    contact, lifted = params['positions']
+    top = min(contact[2] + .03, lifted[2] - .02)
+    m = dict(count_before=None, count_after=None, occupancy_ratio=None, object_gone=None,
+             depth_evidence_valid=False, band_top_m=top)
+    reason = 'inconclusive_occupancy'
+    try:
+        first, last = (native_depth(store/params[key]) for key in ('before', 'after'))
+        if (first[1].shape != last[1].shape or not np.array_equal(first[2], last[2])
+                or not np.array_equal(first[3], last[3])):
+            raise ValueError('incomparable_depth_frames')
+        if data.get('supplemental_transport_check'):
+            raise ValueError('source_occupancy_cannot_confirm_transport')
+        if lifted[2] <= contact[2]:
+            raise ValueError('no_measured_lift')
+        a = occupied_samples(first, contact, top)
+        b = occupied_samples(last, contact, top)
+        n, k = int(a.sum()), int(b.sum())
+        m.update(count_before=n, count_after=k, occupancy_ratio=k/n if n else None)
+        if n < 12:
+            raise ValueError('insufficient_source_occupancy')
+        # With identical calibration the same native rays must remain observable.
+        # Missing or blocked rays cannot count as disappeared object samples.
+        m['unavailable_source_rays'] = int(np.count_nonzero(a & (~last[1] | (last[0][..., 2] >= top))))
+        if m['unavailable_source_rays']:
+            raise ValueError('source_rays_unavailable')
+        m.update(object_gone=occupancy_change(n, k), depth_evidence_valid=True)
+    except (ValueError, KeyError, OSError) as exc:
+        reason = str(exc)
+    status = assess_grasp(m['object_gone'], data['fingers_stopped_on_something'])
+    if status == 'PASS':
+        reason = 'source_cleared_and_fingers_stable'
+    elif status == 'FAIL':
+        reason = 'source_still_occupied'
+    elif m['object_gone']:
+        reason = 'source_cleared_grip_unconfirmed'
+    view = params['target'].get('observation_segment')
+    if status == 'UNKNOWN' and view and params.get('_urdf'):
+        try:
+            source = store/data['source']
+            _, xyz = load_frame(source)
+            m['empty_segment_clear'] = empty_segment_clear(
+                source, xyz, view['pose'], view['waypoint'], params['_urdf'])
+        except (ImportError, ValueError, KeyError, OSError, TypeError):
+            m['empty_segment_clear'] = False
+    return dict(status=status, reason=reason, measurements=m, sam3_inferences=0)
+
+
 def assess(store, params, segmenter=segment):
+    if '_inspection' in params['target']:
+        return depth_grasp(store, params)
+    # Original comparison remains available for non-LADDER calls and offline baselines.
     before,xyz = load_frame(store/params['before'])
     info=None
     if params['target'].get('instance_id') and params.get('after'):

@@ -136,8 +136,7 @@ def grip_context(history, binding, grip, measured, photo, target=None):
                   and op['finished_at']<=grip['started_at']),None)
     if not contact or not contact['result'].get('target_reached') or not grip['result'].get('command_completed'):
         return None
-    if grip['result'].get('stable') is False:
-        return None
+    # Stability is measured evidence, not a prerequisite for assessing a completed closure.
     motions=[op for op in history if op['capability']==measured['capability']
              and op['state']=='succeeded' and op.get('finished_at')
              and grip['finished_at']<=op['started_at'] and op['finished_at']<=photo['started_at']]
@@ -329,15 +328,19 @@ def unsuccessful_grasps(history):
         if verify['capability']!='evidence.verify' or value.get('effect')!='payload_held' or value.get('status')!='FAIL':continue
         grips=[by_id[k] for k in value.get('source_operation_ids',[]) if k in by_id and by_id[k]['capability']=='robot.set_gripper']
         if not grips:continue
-        grip=grips[-1]
+        active=(value.get('active_references') or {}).get('grip_operation_id')
+        grip=next((g for g in grips if g['id']==active),None) if active else grips[-1]
+        if not grip:continue
         moves=[o for o in history if o['capability']=='robot.move_tip' and o['state']=='succeeded' and o['finished_at']<=grip['started_at']]
         if not moves:continue
         pose=moves[-1]['result']
         if not pose.get('target_reached'):continue
-        import math
-        for op in reversed(history):
+        # Legacy logs only stamped completion. Preserve their journal order too.
+        contact=moves[-1]
+        cutoff=contact.get('started_at') or contact['finished_at']
+        for op in reversed(history[:history.index(contact)]):
             p=op.get('result') or {}
-            if op['capability']!='grasp.plan' or op['state']!='succeeded' or op['finished_at']>moves[-1]['started_at']:continue
+            if op['capability']!='grasp.plan' or op['state']!='succeeded' or op['finished_at']>cutoff:continue
             matched=_matching_contacts(p.get('candidates',[]),moves[-1])
             if not matched:continue
             if len(matched)!=1:break
@@ -452,10 +455,40 @@ class PerceptionWorker:
                 return dict(status='UNKNOWN',reason=reason,method=self.adapter)
 
 
+def finger_evidence(close, now, previous):
+    values = (close.get('opening'), now, previous, close.get('target_opening'))
+    if (any(type(v) not in (float, int) or not math.isfinite(v) or not 0 <= v <= 1 for v in values)
+            or not isinstance(close.get('stable'), bool)
+            or not isinstance(close.get('command_completed'), bool)):
+        return None
+    return (close['command_completed'] and close['stable'] and close['target_opening'] == 0
+            and close['opening'] > .05 and now > .05 and abs(now-previous) < .01
+            and now > close['opening'] - .08)
+
+
+def inspection_measurements(world, owner, history, attempt, photo):
+    before, after, previous = world.inspection_frames(owner, history, attempt, photo)
+    close, contact = attempt['closure'], attempt['contact']['position_m']
+    now, prev = after.get('gripper_opening'), previous.get('gripper_opening')
+    lift = attempt['inspection']['position_m'][2] - contact[2]
+    if not math.isfinite(lift) or lift <= 0:
+        raise ValueError('no_measured_lift')
+    return dict(before_artifact_id=before['artifact_id'], after_artifact_id=after['artifact_id'],
+                before_step=before['step'], after_step=after['step'], grasp_xyz_m=contact,
+                actual_lift_m=lift, target_reached=attempt['inspection']['target_reached'],
+                opening_after_close=close.get('opening'), opening_after_lift=now, opening_previous_step=prev,
+                fingers_stopped_on_something=finger_evidence(close, now, prev))
+
+
 async def compare(kernel, python, params):
     from agentic.kernel.identity import identity
     parent=kernel.scheduler.operations[identity.get()['operation_id']]
     frames=[params[k] for k in ('before','after','object_frame') if k in params]
+    inspection=(params.get('target') or {}).get('_inspection')
+    if inspection is not None:
+        if not verifying_evidence() or not isinstance(inspection,dict) or params.get('operation'):
+            raise AgenticError('unauthorized','Only evidence.verify can bind inspection feedback')
+        frames.append(inspection['source'])
     store=(kernel.config.root/'var/data/photos').resolve()
     with kernel.acbs.store.connection() as db:
         for frame in frames:
@@ -475,7 +508,7 @@ async def compare(kernel, python, params):
             params['_adaptation']=kernel.config.vision.get('grasp_adaptation','zero')
             params['_seed']=kernel.config.vision.get('grasp_seed')
             return await kernel.discovery.graspgenx.request(store,params)
-    if params.get('operation') in (None,'perception.locate','geometry.spatial_relation'):
+    if inspection is None and params.get('operation') in (None,'perception.locate','geometry.spatial_relation'):
         backend=params.get('backend') or kernel.config.vision.get('instance_segmenter','grabcut')
         if backend=='sam3':
             worker=getattr(kernel.discovery,'sam3',None)

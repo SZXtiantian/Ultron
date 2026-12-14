@@ -46,13 +46,6 @@ def _visual_result(reply,held):
     if (not isinstance(parsed,dict) or parsed.get('verdict') not in ('yes','no','unknown')
             or not isinstance(parsed.get('observation'),str) or not parsed['observation'].strip()):
         raise ValueError('invalid_verifier_response')
-    if held and (not isinstance(parsed.get('identified'),bool) or not isinstance(parsed.get('conflict'),bool)
-            or parsed.get('visibility') not in ('clear','partial','occluded','unknown')
-            or parsed.get('source_surface') not in ('exposed','occupied','occluded','unknown')
-            or parsed.get('table_target') not in ('original','elsewhere','absent','unknown')
-            or parsed.get('basis') not in ('lifted_with_gripper','table_disappearance','visible_target_separated',
-                                            'observed_drop','inconclusive')):
-        raise ValueError('invalid_verifier_response')
     return parsed
 
 
@@ -148,6 +141,8 @@ class Discovery:
                     accelerated=params.get("backend",kernel.config.vision.get("grasp_backend"))=="graspgenx"
                 else:
                     accelerated=name in ("perception.compare_instance","perception.locate","geometry.spatial_relation") and params.get("backend",kernel.config.vision.get("instance_segmenter"))=="sam3"
+                if name=='perception.compare_instance' and (params.get('target') or {}).get('_inspection'):
+                    accelerated=False
                 return ResourceUsage(gpu if accelerated else ())
             async def compare_instance(**params):
                 if params.get('target',{}).get('observation_segment'):
@@ -509,16 +504,26 @@ class Discovery:
             grip = next((g for g in history if g['id'] == grip_id), None)
             if not grip or grip['state'] != 'succeeded' or grip['finished_at'] > op['started_at']:
                 continue
-            if not op['result'].get('target_reached'):
+            ladder = contract['device'] == 'ladder'
+            if not op['result'].get('command_completed' if ladder else 'target_reached'):
                 return None
             if contract.get('visual_retention_requires_inspection'):
                 previous = next((p for p in reversed(history) if p['capability']==op['capability']
                                  and p['state']=='succeeded' and p['finished_at']<=grip['started_at']
                                  and 'position_m' in (p.get('result') or {})),None)
                 axis = contract['inspection_axis']
-                if previous is None or op['result']['position_m'][axis] <= (
+                if previous is None or not op['result'].get('position_m'):
+                    return None
+                if not ladder and op['result']['position_m'][axis] <= (
                         previous['result']['position_m'][axis] + contract['position_resolution_m']):
                     return None
+                if ladder:
+                    lift = next((m for m in history if m['capability'] == op['capability']
+                                 and m['state'] == 'succeeded' and grip['finished_at'] <= m['started_at']
+                                 and m['finished_at'] <= observed_at), None)
+                    if not lift or not lift['result'].get('command_completed') or not (
+                            lift['result']['position_m'][axis] > previous['result']['position_m'][axis]):
+                        return None
             for frame in reversed(history):
                 if (frame['capability'] == photo['capability'] and frame['state'] == 'succeeded'
                         and frame['finished_at'] <= grip['started_at']
@@ -553,6 +558,11 @@ class Discovery:
         receipt_context={}
         next_view=None
         ladder=self.kernel.config.robot.get("backend")=="ladder"
+        dense = ladder and effect == 'payload_held'
+        if dense:
+            receipt_context.update(verification_algorithm='depth_occupancy_gripper', vlm_calls=0,
+                count_before=None, count_after=None, occupancy_ratio=None, object_gone=None,
+                depth_evidence_valid=False, fingers_stopped_on_something=None)
         active_grip_id=grip_operation_id
         refs=[photo['id']] if photo else []
         artifacts=[photo['result']['artifact_id']] if photo and isinstance(photo.get('result'),dict) and photo['result'].get('image_available') else []
@@ -568,14 +578,14 @@ class Discovery:
                 import time
                 if not self.kernel.effects.confirm_retention(parent.task_id,photo['id'],photo['started_at'],time.time(),active_grip_id):
                     status,reason='UNKNOWN','grip_or_scene_changed'
-            if method!='service_error' and effect=='payload_held' and status!='PASS' and (not ladder or 'grip_context' in receipt_context):
-                visual=receipt_context.get('visual_assessment',{})
-                allow_view=(ladder and status=='UNKNOWN' and next_view and reason!='scene_changed_during_verification'
-                            and visual.get('table_target') not in ('original','elsewhere')
-                            and visual.get('basis') not in ('observed_drop','visible_target_separated'))
-                waypoint=next_view if allow_view else None
+            if effect=='payload_held' and status!='PASS' and (not ladder or 'grip_context' in receipt_context):
+                waypoint=next_view if (dense and status=='UNKNOWN' and reason!='scene_changed_during_verification') else None
+                possible_other = (dense and status=='FAIL' and
+                                  receipt_context.get('opening_after_lift') != 0.)
+                if possible_other:
+                    receipt_context['release_blocked']='possible_other_payload'
                 saved=self.kernel.effects.invalidate_retention(parent.task_id,active_grip_id,
-                    uncertain=ladder and status=='UNKNOWN', observed_at=photo['started_at'] if photo else None,
+                    uncertain=ladder and (status=='UNKNOWN' or possible_other), observed_at=photo['started_at'] if photo else None,
                     observation_waypoint=waypoint)
                 if saved:receipt_context['observation_waypoint']=waypoint
             hints = {'referenced_grip_not_observed':'obtain_measured_inspection_and_post_motion_frame',
@@ -587,12 +597,20 @@ class Discovery:
             missing=[c['reason'] for c in checks if c['status']=='UNKNOWN']
             actionable=next((hints[r] for r in [reason,*missing] if r in hints),'change_view_or_verification_method')
             attempt={}
-            if method!='service_error' and effect=='payload_held' and active_grip_id and (not ladder or 'grip_context' in receipt_context):
+            if effect=='payload_held' and active_grip_id and (not ladder or 'grip_context' in receipt_context):
                 from agentic.kernel.services.physical_evidence import measured_attempt
                 record=measured_attempt(history,active_grip_id)
                 if record:attempt['grasp_attempt']=dict(record,after=list(artifacts),verification_operation=parent.id)
             if ladder and effect=='payload_held':
                 receipt_context.setdefault('observation_waypoint',None)
+                receipt_context.update(grip_operation_id=active_grip_id,
+                    candidate_id=attempt.get('grasp_attempt',{}).get('candidate'),
+                    verification_stage='initial_grasp_verification_passed' if status=='PASS'
+                                       else 'initial_grasp_verification_blocked')
+                if status=='PASS' and receipt_context.get('target_reached') is False:
+                    receipt_context['requires_remaining_plan']=True
+                if status=='UNKNOWN':
+                    actionable='use_checked_observation_waypoint' if receipt_context.get('observation_waypoint') else 'need_new_physical_evidence'
             return dict(**attempt,**receipt_context,verified=status=='PASS',status=status,reason=reason,method=method,checks=checks,
                         acquired_at=photo['started_at'] if photo else None,
                         missing_evidence=missing or ([reason] if status=='UNKNOWN' else []),
@@ -751,7 +769,7 @@ class Discovery:
                 if not binding and (instance_id or re.fullmatch('[0-9a-f]{32}',target) or len(named)>1):
                     return answer('UNKNOWN','unresolved_target_identity','provenance')
                 if ladder:
-                    if not binding and (binding_operation_id or measured_attempt(history,grip['id']) or 'vlm' not in methods):
+                    if not binding or not world:
                         return answer('UNKNOWN','unresolved_target_identity','provenance')
                     attempt_context=grip_context(history,binding,grip,measured,photo,target)
                     if not attempt_context:
@@ -766,39 +784,79 @@ class Discovery:
                     if pregrasp:
                         refs.append(pregrasp['id'])
                         artifacts.append(before_artifact_id)
-                    # A fresh artifact ID at the same LADDER step and camera does not add another view.
-                    frame_id=photo['result']['artifact_id']
-                    view=[photo['result'].get('frame_id'),frame_id]
-                    folder=self.root/'var/data/photos'/frame_id
-                    stamp=folder/'metadata.json'
-                    if folder.resolve()==folder and stamp.is_file() and not stamp.is_symlink():
-                        try:info=json.loads(stamp.read_text())
-                        except (OSError,ValueError):info={}
-                        if info.get('artifact_id')==frame_id and isinstance(info.get('step'),int):
-                            view[1]=info['step']
+                    from agentic.kernel.services.physical_evidence import inspection_measurements
+                    try:
+                        metrics=inspection_measurements(world,parent.task_id,history,attempt_context,photo)
+                    except (OSError, KeyError, TypeError, ValueError) as exc:
+                        return answer('UNKNOWN',str(exc),'provenance')
+                    receipt_context.update(metrics)
+                    start=metrics['before_artifact_id']
+                    frame=world.frames[metrics['before_step']]
+                    refs.append(frame['operation_id'])
+                    artifacts.append(start)
+                    receipt_context['active_references']['before_artifact_id']=start
+                    receipt_context['view_operations']=[frame['operation_id'],photo['id']]
+                    view=[frame['camera_id'],metrics['after_step']]
                     receipt_context['inspection_view']=view
-                    # A previous verifier can finish after the image was acquired.
-                    # Its result is reusable only for the identical grasp, view and measured motion.
-                    previous=next((op for op in reversed(history) if op['capability']=='evidence.verify'
-                                   and op['state']=='succeeded' and op['result'].get('effect')=='payload_held'
-                                   and op['result'].get('object_id')==receipt_context.get('object_id')
-                                   and (receipt_context.get('object_id') or op['result'].get('target')==target)
-                                   and op['result'].get('inspection_view')==view
-                                   and op['result']['active_references'].get('grip_operation_id')==grip['id']
-                                   and op['result']['active_references'].get('pose_operation_id')==measured['id']
-                                   and op['result'].get('method') in methods and (
-                                       op['result']['method']=='vlm' or op['result'].get('status') in ('PASS','FAIL'))),None)
+                    old=world.retention(parent.task_id,grip['id'])
+                    if old and old['subject']!=receipt_context['object_id']:
+                        return answer('UNKNOWN','conflicting_grasp_resource','provenance')
+                    if old and old['monitor_status']=='LOST':
+                        return answer('FAIL','confirmed_loss','sensor')
+                    key=(world.episode,grip['id'],*view)
+                    previous=next((o for o in reversed(history) if o['capability']=='evidence.verify'
+                                   and o['state']=='succeeded' and o['result'].get('effect')=='payload_held'
+                                   and o['result'].get('grip_operation_id')==grip['id']
+                                   and o['result'].get('inspection_view')==view
+                                   and (o['result'].get('vlm_calls') or o['result']['status']!='UNKNOWN')),None)
                     if previous:
-                        refs.append(previous['id'])
-                        receipt_context['prior_verification_id']=previous['id']
                         cached=previous['result']
-                        for field in ('visual_assessment','view_operations'):
+                        refs.append(previous['id'])
+                        if (cached.get('object_id')!=receipt_context['object_id']
+                                or cached.get('resource_handle')!=receipt_context.get('resource_handle')):
+                            return answer('UNKNOWN','conflicting_grasp_resource','provenance')
+                        receipt_context['prior_verification_id']=previous['id']
+                        for field in ('count_before','count_after','occupancy_ratio','object_gone',
+                                      'depth_evidence_valid','visual_assessment'):
                             if field in cached:receipt_context[field]=cached[field]
-                        refs.extend(cached.get('source_operation_ids',[]))
-                        artifacts.extend(cached.get('artifact_ids',[]))
+                        if cached.get('service_error'):
+                            receipt_context['service_error']=True
+                            return answer('UNKNOWN','no_new_evidence_after_verifier_error','service_error')
                         checks.extend(cached['checks'])
+                        next_view=cached.get('observation_waypoint')
                         return answer(cached['status'],cached['reason'],'reused')
-                if 'sensor' in methods:
+                    source=binding[1]
+                    name=source['name']
+                    payload={k:source[k] for k in ('pixel','bounds','name','instance_id','object_id')}
+                    payload['_inspection']=dict(source=source['artifact_id'],
+                        supplemental_transport_check=bool(old and old.get('initial_verification_id')
+                                                          and metrics['after_step']!=old['anchor_step']),
+                        fingers_stopped_on_something=metrics['fingers_stopped_on_something'])
+                    segment=observation_segment(history,attempt_context,grip['id'],world=world)
+                    if segment:
+                        payload['observation_segment']=dict(pose=attempt_context['current_pose'],waypoint=segment)
+                    owner={**parent.owner,'call_id':parent.id,'causal_operation_ids':[parent.id,*refs]}
+                    params=dict(before=start,after=metrics['after_artifact_id'],target=payload,
+                                positions=[metrics['grasp_xyz_m'],attempt_context['inspection']['position_m']])
+                    try:
+                        result=await agent.call(row,owner,'perception.compare_instance',params)
+                    except (AgenticError, ValueError) as exc:
+                        return answer('UNKNOWN',str(exc),'provenance')
+                    refs.extend(o['id'] for o in agent.history(parent.task_id) if o['owner']==owner)
+                    checks.append(dict(method='geometry',**result))
+                    values=result.get('measurements',{})
+                    receipt_context.update(values)
+                    if values.get('empty_segment_clear') is True:next_view=segment
+                    if result['status']!='UNKNOWN':
+                        return answer(result['status'],result['reason'],'geometry')
+                    if 'vlm' not in methods:
+                        return answer('UNKNOWN',result['reason'],'geometry')
+                    context=dict(target=name,images_in_order=['before_descent','after_lift'],
+                                 depth=values,opening_after_close=metrics['opening_after_close'],
+                                 opening_after_lift=metrics['opening_after_lift'])
+                    causes.extend(dict.fromkeys(refs))
+                    predicate='Determine whether the requested object is physically held by the gripper and lifted clear of its support.'
+                if not ladder and 'sensor' in methods:
                     fields=contract.get('feedback_fields',{})
                     feedback={}
                     reader=contract.get('feedback_capability')
@@ -810,105 +868,37 @@ class Discovery:
                     status,reason=sensor_verdict(feedback,fields,target)
                     checks.append(dict(method='sensor',status=status,reason=reason,receipt=grip['result']))
                     if status!='UNKNOWN':return answer(status,reason,'sensor')
-                if 'geometry' in methods and 'perception.compare_instance' in self.catalog.capabilities:
-                    geometry_binding=binding
-                    if (ladder and binding and not binding[1].get('resource_handle')
-                            and pregrasp and binding[1]['artifact_id']!=before_artifact_id):
-                        geometry_binding=binding_for(prior,target,before_artifact_id,instance_id=binding[1]['object_id'],world=world)
-                    if geometry_binding:
-                        bind,instance=geometry_binding
+                if not ladder and 'geometry' in methods and 'perception.compare_instance' in self.catalog.capabilities:
+                    if binding:
+                        bind,instance=binding
                         source=next((o for o in history if o['id']==instance['source_operation_id']),None)
                         pose=next((o for o in reversed(history) if o['capability']==measured['capability']
                                   and o['state']=='succeeded' and o['finished_at']<=grip['started_at']),None)
                         if source and pose and source['finished_at']<=grip['started_at']:
-                            # Other objects can be manipulated between source and inspection.
-                            # The RGB-D comparison itself checks the original support and destination.
                             ref_ids=[source['id'],pose['id'],grip['id'],measured['id'],photo['id'],bind['id']]
                             refs.extend(ref_ids);artifacts.append(instance['artifact_id'])
                             params=dict(before=instance['artifact_id'],after=photo['result']['artifact_id'],
                                         target={k:instance[k] for k in ('pixel','bounds','name')},
                                         positions=[pose['result']['position_m'],measured['result']['position_m']])
-                            if ladder:
-                                # instance_mask validates the original on-disk producer ID.
-                                # The grip and its plan stay bound to the canonical subject.
-                                params['target'].update(instance_id=instance['instance_id'],object_id=instance['object_id'],
-                                                        position_resolution_m=contract.get('position_resolution_m'))
-                                next_segment=observation_segment(history,attempt_context,grip['id'],world=world)
-                                if next_segment:
-                                    params['target']['observation_segment']=dict(
-                                        pose=attempt_context['current_pose'],waypoint=next_segment)
                             owner={**parent.owner,'call_id':parent.id,'causal_operation_ids':[parent.id,*ref_ids]}
                             try: result=await agent.call(row,owner,'perception.compare_instance',params)
                             except (AgenticError,ValueError) as ex:result={'status':'UNKNOWN','reason':str(ex)}
                             refs.extend(o['id'] for o in agent.history(parent.task_id) if o['owner']==owner)
                             checks.append(dict(method='geometry',**result))
                             if result['status']!='UNKNOWN':return answer(result['status'],result['reason'],'geometry')
-                            if ladder and result.get('measurements',{}).get('empty_segment_clear') is True:
-                                next_view=next_segment
                     else:checks.append(dict(method='geometry',status='UNKNOWN',reason='named_binding_unavailable'))
-                closed_view=None
-                frames.insert(0,before)
-                if binding:
-                    anchor=next(o for o in prior if o['id']==binding[1]['source_operation_id'])
-                    if anchor['id']!=before['id']:frames.insert(0,anchor)
-                    refs.extend([binding[0]['id'],anchor['id']])
-                    artifacts.append(binding[1]['artifact_id'])
-                    context['reference_region']=binding[1]
-                if pregrasp and pregrasp not in frames:
-                    frames.append(pregrasp)
-                    frames.sort(key=lambda f:f['started_at'])
-                if 'grip_context' in receipt_context:
-                    lift_started=next(op['started_at'] for op in history if op['id']==attempt_context['inspection']['operation_id'])
-                    closed_view=next((op for op in reversed(history) if op['capability']==photo['capability']
-                        and op['state']=='succeeded' and grip['finished_at']<=op['started_at']
-                        and op['finished_at']<=lift_started and op['result'].get('image_available')
-                        and op['result'].get('frame_id')==photo['result'].get('frame_id')),None)
-                    if closed_view:
-                        frames.insert(-1,closed_view)
-                        refs.append(closed_view['id'])
-                        artifacts.append(closed_view['result']['artifact_id'])
-                    if world and world.robot.get('artifact_id')==photo['result']['artifact_id']:
-                        attempt_context['measured_opening_after_lift']=world.robot['gripper_opening']
-                        item=world.get_object(receipt_context.get('object_id'))
-                        if item and item['artifact_id']==photo['result']['artifact_id']:
-                            context['current_track']={k:item.get(k) for k in
-                                ('category','bbox','visible','position_m','status','artifact_id')}
-                    elif 'sensor' in methods:
-                        owner={**parent.owner,'call_id':parent.id,'causal_operation_ids':[parent.id,grip['id'],measured['id']]}
-                        try:
-                            reading=await agent.call(row,owner,'robot.gripper_state',{})
-                        except AgenticError:
-                            reading={}
-                        refs.extend(o['id'] for o in agent.history(parent.task_id) if o['owner']==owner)
-                        attempt_context['measured_opening_after_lift']=reading.get('opening')
-                    context['attempt']=attempt_context
-                    context['measurements']=checks
-                    # Keep the original inspection and the last verified view of this object/close.
-                    past=attempt_context['earlier_verifications']
-                    selected={v['source_operation_id'] for v in past[:1]}
-                    selected.add(next((v['source_operation_id'] for v in reversed(past) if v['status']=='PASS'),None))
-                    for image in history:
-                        if (image['id'] in selected and image['state']=='succeeded'
-                                and image['capability']==photo['capability']
-                                and grip['finished_at']<=image['started_at']<photo['started_at']
-                                and image['result'].get('image_available')
-                                and image['result'].get('frame_id')==photo['result'].get('frame_id')):
-                            frames.insert(-1,image)
-                            refs.append(image['id'])
-                            artifacts.append(image['result']['artifact_id'])
-                receipt_context['view_operations']=[f['id'] for f in frames]
-                context['images_in_order']=[dict(artifact_id=f['result']['artifact_id'],
-                    role=('post_lift_current' if f['id']==photo['id'] else 'closed_before_lift' if f is closed_view
-                          else 'contact_before_close' if f is before and (not binding or f['id']!=binding[1]['source_operation_id'])
-                          else 'pre_grasp' if f is pregrasp
-                          else 'earlier_inspection' if f['started_at']>grip['finished_at'] else 'identity_reference'))
-                    for f in frames]
-                causes.extend(dict.fromkeys(refs))
-                predicate=('Is the same '+(binding[1]['name'] if binding else target)+
-                           ' held after lift? Compare motion with the jaws, exposed source surface and any displaced '
-                           'target on the table. The arm may occlude a held object. Combine closure and lift receipts '
-                           'with visual evidence. Neither aperture nor a track proves retention alone. '
-                           'Clear separation or a drop means no. Unresolved identity or conflict means unknown.')
+                if not ladder:
+                    frames.insert(0,before)
+                    if binding:
+                        anchor=next(o for o in prior if o['id']==binding[1]['source_operation_id'])
+                        if anchor['id']!=before['id']:frames.insert(0,anchor)
+                        refs.extend([binding[0]['id'],anchor['id']])
+                        artifacts.append(binding[1]['artifact_id'])
+                        context['reference_region']=binding[1]
+                    if pregrasp and pregrasp not in frames:
+                        frames.append(pregrasp)
+                        frames.sort(key=lambda f:f['started_at'])
+                    causes.extend(dict.fromkeys(refs))
         if photo and photo['result'].get('terminal') and photo['result'].get('view')=='sequence':
             if world and world.terminal_event(parent.task_id):
                 terminal_op=photo['result']['source_operation_id']
@@ -946,7 +936,15 @@ class Discovery:
                 'Answer yes for clear support, no for clear separation or another support, and unknown if occlusion, '
                 'identity ambiguity or unclear contact prevents judgment. Return only JSON with verdict '
                 '(yes/no/unknown) and observation (one short sentence of visible evidence).')
-        if effect=='payload_held':
+        if dense:
+            prompt=[{'role':'system','content':(
+                'Determine whether the requested object is physically held by the gripper and lifted clear of its support. '
+                'Answer yes only when the requested object is visibly held. '
+                'Answer no when the requested object is clearly not held, remains on its support, or has been dropped. '
+                'If occlusion or object identity prevents a reliable judgment, answer unknown. '
+                'Return only a JSON object with verdict (yes/no/unknown) and observation (one short sentence).')},
+                message(context,[start,metrics['after_artifact_id']])]
+        elif effect=='payload_held':
             prompt[0]['content']=(
                 'Use the public sensor images and measured receipts for this specific grasp. Treat earlier assessments '
                 'as fallible history. Return only JSON with verdict (yes/no/unknown), observation (one short sentence), '
@@ -970,31 +968,32 @@ class Discovery:
             receipt_context.update(service_error=True,failed_verifier_operation=previous['id'])
             return answer('UNKNOWN','no_new_evidence_after_verifier_error','service_error')
         owner={**parent.owner,'call_id':parent.id,'causal_operation_ids':causes}
+        if dense:
+            # The ledger covers completed calls. Reserve the view here before yielding
+            # so concurrent DAG branches cannot both issue the same supplemental request.
+            world.refresh()
+            if world.episode!=key[0] or world.robot['artifact_id']!=metrics['after_artifact_id']:
+                return answer('UNKNOWN','scene_changed_during_verification','provenance')
+            if key in world.inspection_views:
+                receipt_context['service_error']=True
+                return answer('UNKNOWN','inspection_view_already_requested','service_error')
+            world.inspection_views.add(key)
+            receipt_context['vlm_calls']=1
         try:
             reply=await agent.infer(row,prompt,owner)
             parsed=_visual_result(reply,ladder and effect=='payload_held')
             status={'yes':'PASS','no':'FAIL','unknown':'UNKNOWN'}.get(parsed.get('verdict'),'UNKNOWN')
             reason=parsed.get('observation') or 'inconclusive_visual_evidence'
-            if effect=='payload_held':
+            if dense:
+                receipt_context['visual_assessment']={k:parsed[k] for k in ('verdict','observation')}
+            elif effect=='payload_held':
                 from agentic.kernel.services.physical_evidence import retention_verdict
                 status=retention_verdict(parsed)
                 receipt_context['visual_assessment']={k:parsed.get(k) for k in
                     ('identified','visibility','basis','conflict','verdict','source_surface','table_target')}
-                if ladder:
-                    on_table=parsed.get('table_target') in ('original','elsewhere')
-                    if (on_table and parsed.get('identified') is True and parsed.get('visibility')=='clear'
-                            and parsed.get('conflict') is False and parsed.get('verdict')=='no'
-                            and parsed.get('observation')):
-                        status='FAIL'
-                    elif on_table and status=='PASS':
-                        status='UNKNOWN'
-                    elif (parsed.get('verdict')=='yes' and parsed.get('basis')=='table_disappearance'
-                          and parsed.get('conflict') is False and parsed.get('observation')
-                          and parsed.get('source_surface')=='exposed' and not on_table
-                          and parsed.get('identified') is True):
-                        status='PASS'
-        except (AgenticError,ValueError,TypeError,AttributeError) as exc:
-            reason=exc.code if isinstance(exc,AgenticError) else str(exc) if isinstance(exc,ValueError) else 'invalid_verifier_response'
+        except (AgenticError,ValueError,TypeError,AttributeError,TimeoutError) as exc:
+            reason=('verifier_timeout' if isinstance(exc,TimeoutError) else exc.code if isinstance(exc,AgenticError)
+                    else str(exc) if isinstance(exc,ValueError) else 'invalid_verifier_response')
             receipt_context.update(service_error=True,service_failure_key=evidence_key)
             refs.extend(o['id'] for o in agent.history(parent.task_id) if o['owner']==owner)
             return answer('UNKNOWN',reason,'service_error')

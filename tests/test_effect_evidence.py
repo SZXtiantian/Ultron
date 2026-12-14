@@ -6,6 +6,95 @@ from agentic.kernel.taskgraph import TaskGraph
 from agentic.kernel.services.physical_evidence import binding_for, sensor_verdict
 
 
+class DepthVerificationTests(unittest.TestCase):
+    def test_fingers(self):
+        from agentic.kernel.services.physical_evidence import finger_evidence
+        close=dict(target_opening=0., opening=.10, command_completed=True, stable=True)
+        self.assertTrue(finger_evidence(close,.096,.097))
+        self.assertFalse(finger_evidence(close,.05,.05))
+        self.assertFalse(finger_evidence(dict(close,opening=.05),.08,.08))
+        self.assertFalse(finger_evidence(close,.1,.12))
+        self.assertFalse(finger_evidence(dict(close,opening=.3),.1,.1))
+        self.assertFalse(finger_evidence(dict(close,stable=False),.1,.1))
+        self.assertIsNone(finger_evidence(close,.1,None))
+
+    def test_visual_protocol(self):
+        from agentic.kernel.services.discovery import _visual_result
+        message=dict(content='{"verdict":"yes","observation":"Held above the table."}')
+        self.assertEqual(_visual_result(message,True)['verdict'],'yes')
+        for invalid in (dict(message,finish_reason='length'),dict(content=''),dict(content='{}')):
+            with self.assertRaises(ValueError):
+                _visual_result(invalid,True)
+
+    def test_counts_and_empty_fingers(self):
+        from agentic.adapters.rgbd_evidence import occupancy_change, assess_grasp
+        for after, verdict in [(20,'PASS'),(35,'PASS'),(36,'UNKNOWN'),(50,'UNKNOWN'),
+                               (69,'UNKNOWN'),(70,'FAIL'),(90,'FAIL')]:
+            self.assertEqual(assess_grasp(occupancy_change(100,after),True),verdict)
+        for fingers in (False,None):
+            self.assertEqual(assess_grasp(occupancy_change(100,0),fingers),'UNKNOWN')
+            self.assertEqual(assess_grasp(False,fingers),'FAIL')
+        self.assertIsNone(occupancy_change(11,0))
+        self.assertTrue(occupancy_change(12,0))
+
+    def test_native_sampling_and_unobservable_support(self):
+        import tempfile
+        import numpy as np
+        from pathlib import Path
+        from agentic.adapters.rgbd_evidence import assess
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            k=np.array([[500.,0.,50.],[0.,500.,50.],[0.,0.,1.]])
+            tf=np.diag([1.,-1.,-1.,1.])
+            tf[2,3]=1.
+            target={'_inspection':dict(fingers_stopped_on_something=True)}
+            args=dict(before='a',after='b',target=target,positions=[[0,0,.01],[0,0,.05]])
+            def save(frame,n,intrinsics=k,center=None):
+                folder=root/frame
+                folder.mkdir(exist_ok=True)
+                depth=np.ones((101,101))
+                depth[45:55,45:55]=np.where(np.arange(100).reshape(10,10)<n,.99,1.)
+                if center is not None:depth[50,50]=center
+                np.savez(folder/'rgbd.npz',depth_m=depth,intrinsics=intrinsics,base_from_camera=tf)
+            save('a',100)
+            for count,status in [(20,'PASS'),(50,'UNKNOWN'),(90,'FAIL')]:
+                save('b',count)
+                value=assess(root,args)
+                self.assertEqual(value['status'],status)
+                self.assertEqual(value['measurements']['count_before'],100)
+                self.assertEqual(value['measurements']['count_after'],count)
+            for bad in (dict(center=0),dict(center=.90),dict(intrinsics=k*2)):
+                save('b',0,**bad)
+                result=assess(root,args)
+                self.assertEqual(result['status'],'UNKNOWN')
+                self.assertIsNone(result['measurements']['object_gone'])
+            save('b',0)
+            self.assertEqual(assess(root,dict(args,positions=[[0,0,.01]]*2))['status'],'UNKNOWN')
+            save('a',4)
+            self.assertEqual(assess(root,args)['status'],'UNKNOWN')
+
+    def test_missed_setpoint_requires_actual_lift(self):
+        from types import SimpleNamespace as NS
+        from agentic.kernel.services.discovery import Discovery
+        cap=NS(metadata={'physical_contract':dict(device='ladder',role='cartesian',
+            visual_retention_requires_inspection=True,inspection_axis=2,position_resolution_m=.005)})
+        service=NS(catalog=NS(capabilities={'robot.move_tip':cap}),
+                   kernel=NS(effects=NS(grip_operation=lambda *a:'close')))
+        def op(i,name,ident,**r):
+            return dict(id=ident,capability='robot.'+name,started_at=i,finished_at=i+.5,
+                        state='succeeded',result=r)
+        before=op(1,'snapshot','before',image_available=True,frame_id='main')
+        contact=op(2,'move_tip','contact',position_m=[0,0,.02],target_reached=True)
+        close=op(3,'set_gripper','close')
+        lift=op(4,'move_tip','lift',position_m=[0,0,.06],target_reached=False,
+                translation_error_m=.007,command_completed=True)
+        after=op(5,'snapshot','after',frame_id='main')
+        history=[before,contact,close,lift,after]
+        self.assertEqual(Discovery.retention_reference(service,'owner',history,after),(before,close,lift))
+        lift['result']['position_m'][2]=.02
+        self.assertIsNone(Discovery.retention_reference(service,'owner',history,after))
+
+
 class EvidenceTests(unittest.IsolatedAsyncioTestCase):
     async def test_native_geometry_can_scale_measured_coordinates(self):
         from agentic.execution.policy import validate

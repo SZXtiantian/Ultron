@@ -3,7 +3,6 @@ import json
 import sys
 from pathlib import Path
 
-import cv2
 import numpy as np
 
 
@@ -12,6 +11,7 @@ def unknown(reason, **measurements):
 
 
 def load_frame(folder):
+    import cv2
     image = cv2.imread(str(folder/'frame.jpg'))
     if image is None:
         raise ValueError('RGB artifact unavailable')
@@ -31,6 +31,7 @@ def load_frame(folder):
 
 
 def segment(image, target):
+    import cv2
     left,top,right,bottom = target['bounds']
     x,y = target['pixel']
     h,w = image.shape[:2]
@@ -48,12 +49,14 @@ def segment(image, target):
 
 
 def appearance(image):
+    import cv2
     # Compare empirical foreground/background distributions in Lab space.
     lab = cv2.cvtColor(image,cv2.COLOR_BGR2LAB).astype(np.int32)//16
     return (lab[:,:,0]*16+lab[:,:,1])*16+lab[:,:,2]
 
 
 def instance_mask(frame, target):
+    import cv2
     """Use the immutable mask bound to this observation. Ignore caller-supplied file paths."""
     key=target['instance_id']
     if not isinstance(key,str) or len(key)!=32 or any(c not in '0123456789abcdef' for c in key):
@@ -107,6 +110,7 @@ def table_evidence(frame, info, xyz, after, region, baseline, colored, tip, reso
     on_table=colored & (after[:,:,2]>support+tol) & (after[:,:,2]<=support+height+tol)
     old=baseline & ~region & (xyz[:,:,2]>support+tol) & (xyz[:,:,2]<=support+height+tol)
     new=on_table & ~old
+    import cv2
     count,_,stats,_=cv2.connectedComponentsWithStats(new.astype(np.uint8))
     largest=max(stats[1:],key=lambda row:row[4]) if count>1 else None
     return dict(support_z_m=support,support_tolerance_m=tol,footprint_pixels=fcount,
@@ -215,7 +219,8 @@ def depth_grasp(store, params):
         raw_n, raw_k = int(a.sum()), int(b.sum())
         raw = occupancy_change(raw_n, raw_k)
         supported_a, supported_b = bool(np.isfinite(base_a)), bool(np.isfinite(base_b))
-        m.update(support_valid_before=supported_a, support_valid_after=supported_b,
+        m.update(support_before=base_a if supported_a else None, support_after=base_b if supported_b else None,
+                 support_valid_before=supported_a, support_valid_after=supported_b,
                  support_mode_changed=supported_a != supported_b,
                  dense_raw_count_before=raw_n, dense_raw_count_after=raw_k,
                  dense_raw_gone=raw, dense_raw_status=assess_grasp(raw, fingers))
@@ -261,6 +266,7 @@ def depth_grasp(store, params):
 
 
 def assess(store, params, segmenter=segment):
+    import cv2
     if '_inspection' in params['target']:
         return depth_grasp(store, params)
     # Original comparison remains available for non-LADDER calls and offline baselines.
@@ -348,6 +354,7 @@ def assess(store, params, segmenter=segment):
 
 
 if __name__=='__main__':
+    import cv2
     cv2.setNumThreads(1)
     try:
         params=json.load(sys.stdin)

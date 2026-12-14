@@ -1,0 +1,710 @@
+"""Shadow-only retention observations owned by a running ACB lease."""
+import asyncio
+import json
+import math
+import time
+from dataclasses import asdict, dataclass, field
+from uuid import uuid4
+
+from agentic.kernel.identity import identity
+from agentic.kernel.services.physical_evidence import _matching_contacts, finger_evidence
+from agentic.sdk.errors import AgenticError
+
+PROMPT = """You are a verification daemon monitoring an ongoing robotic manipulation operation.
+
+Your task is to determine whether a concrete physical execution failure has occurred.
+
+Use the target identity, chronological RGB images, measured 6-DoF end-effector poses, gripper opening history, depth occupancy measurements, relative motion measurements and newly accumulated evidence.
+
+The robot may execute arbitrary 6-DoF grasp poses.
+
+Check whether:
+1. The intended target moves together with the gripper.
+2. The intended target remains on its original support.
+3. The target has slipped or fallen.
+4. A different object was grasped.
+
+Important:
+Depth occupancy measures spatial occupancy, not target-object identity.
+High residual occupancy may come from the supporting surface, neighboring objects, the robot or the held object.
+Gripper opening alone does not establish grasp success or failure.
+Occlusion and missing observations are not evidence of physical failure.
+The previous verification result is a historical assessment, not ground truth.
+Distinguish past events from the current physical state.
+
+Return PASS when actual observations support retention.
+Return FAIL only when concrete observations support failed acquisition, object loss or wrong-object acquisition.
+Return UNKNOWN when evidence is insufficient, conflicting or occluded.
+Do not infer failure solely from numerical thresholds.
+
+Return only compact JSON containing status, event, reason and evidence_steps.
+Use null for event unless FAIL. For FAIL select one of the supplied monitor_events.
+Cite only steps from the supplied images."""
+FAILURES = ('grasp_failed', 'payload_lost', 'wrong_object_grasped')
+TOPICS = ('device.state.updated','observation.frame.ready','object.observation.updated',
+          'grasp.planned','operation.started','operation.completed','gripper.closed',
+          'gripper.release.started','gripper.released','episode.ended','retention.updated')
+
+
+@dataclass(frozen=True)
+class VerificationTrigger:
+    enabled: bool = True
+    mode: str = 'shadow'
+    initial_lift_m: float = .020
+    translation_trigger_m: float = .030
+    rotation_trigger_deg: float = 15
+    gripper_change_trigger: float = .08
+    min_request_interval_s: float = 1.
+    max_inflight_per_daemon: int = 1
+    max_calls_per_grasp: int = 3
+    request_timeout_s: float = 30.
+
+    def __post_init__(self):
+        if (self.mode != 'shadow' or self.max_inflight_per_daemon != 1 or
+                type(self.enabled) is not bool or type(self.max_calls_per_grasp) is not int or
+                not 1 <= self.max_calls_per_grasp <= 3 or
+                any(not math.isfinite(v) or v <= 0 for k,v in asdict(self).items()
+                    if k not in ('enabled','mode'))):
+            raise ValueError('Invalid shadow verification configuration')
+
+    def reasons(self, ctx, pose):
+        t, r, g = pose_delta(pose, ctx.last_request_pose)
+        if ctx.status=='PASS' and ctx.reliable_opening is not None and pose.get('gripper_opening') is not None:
+            g=abs(pose['gripper_opening']-ctx.reliable_opening)
+        reasons = set()
+        if g is not None and g + 1e-12 >= self.gripper_change_trigger:
+            reasons.add('gripper_opening_changed')
+        if ctx.status == 'UNKNOWN' and (t + 1e-12 >= self.translation_trigger_m or
+                                       r + 1e-12 >= self.rotation_trigger_deg):
+            reasons.add('tcp_pose_changed')
+        return reasons
+
+
+def pose_delta(now, then):
+    if not then:
+        return None, None, None
+    a,b = now['tcp_orientation_xyzw'],then['tcp_orientation_xyzw']
+    dot = abs(sum(x*y for x,y in zip(a,b))) / (math.hypot(*a)*math.hypot(*b))
+    opening,base = now.get('gripper_opening'),then.get('gripper_opening')
+    return (math.dist(now['tcp_position_m'],then['tcp_position_m']),
+            math.degrees(2*math.acos(min(1.,dot))),
+            abs(opening-base) if None not in (opening,base) else None)
+
+
+def parse_result(reply, steps):
+    if reply.get('finish_reason') not in (None,'stop'):
+        raise ValueError('incomplete_model_output')
+    value = json.loads(reply.get('content') or '')
+    if (not isinstance(value,dict) or set(value) != {'status','event','reason','evidence_steps'}
+            or value['status'] not in ('UNKNOWN','PASS','FAIL')
+            or not isinstance(value['reason'],str) or not value['reason'].strip()
+            or (value['event'] not in FAILURES if value['status']=='FAIL' else value['event'] is not None)
+            or not isinstance(value['evidence_steps'],list) or not value['evidence_steps']
+            or any(type(s) is not int or s not in steps for s in value['evidence_steps'])):
+        raise ValueError('invalid_verification_or_evidence_steps')
+    return value
+
+
+@dataclass
+class EvidenceWindow:
+    before: dict | None = None
+    close: dict | None = None
+    latest: dict | None = None
+    previous_request: dict | None = None
+    intermediate: list = field(default_factory=list)
+    openings: list = field(default_factory=list)
+    visibility: dict = field(default_factory=dict)
+    cloud_anchor: tuple | None = None
+    depth: dict = field(default_factory=dict)
+    relative: dict = field(default_factory=dict)
+
+    def images(self):
+        third = self.previous_request
+        role = 'previous_verification'
+        if not third and self.intermediate:
+            third = self.intermediate[len(self.intermediate)//2]
+            role = 'intermediate'
+        items = [('before_grasp',self.before),('after_close',self.close),(role,third),('latest',self.latest)]
+        seen,frames = set(),[]
+        for role,frame in items:
+            if not frame or frame['artifact_id'] in seen:
+                continue
+            seen.add(frame['artifact_id'])
+            frames.append(dict(role=role,**{k:frame.get(k) for k in ('step','camera_id','artifact_id',
+                'operation_id','timestamp','tcp_position_m','tcp_orientation_xyzw','gripper_opening')}))
+        return frames
+
+
+@dataclass
+class VerificationContext:
+    acb_id: str
+    attempt_id: str
+    agent_epoch: int
+    graph_revision: int
+    goal_generation: int
+    episode_id: str
+    device_instance: str
+    grasp_generation: int
+    plan_operation_id: str
+    grasp_candidate_id: str
+    target_object_id: str
+    target_name: str
+    source_resource_handle: str
+    context_id: str = field(default_factory=lambda: uuid4().hex)
+    phase: str = 'PREPARING'
+    status: str = 'UNKNOWN'
+    grip_operation_id: str | None = None
+    window: EvidenceWindow = field(default_factory=EvidenceWindow)
+    previous_model_result: dict | None = None
+    latest_device_step: int = -1
+    latest_observed_step: int = -1
+    evidence_version: int = 0
+    last_requested_evidence_version: int = 0
+    last_request_pose: dict | None = None
+    last_request_at: float | None = None
+    pending_model_request: str | None = None
+    pending_trigger_reasons: set = field(default_factory=set)
+    model_call_count: int = 0
+    failure_event: dict | None = None
+    closed: bool = False
+    releasing: bool = False
+    budget_reported: bool = False
+    contact: dict | None = None
+    closure: dict | None = None
+    inspection_id: str | None = None
+    last_completed_request: dict | None = None
+    reliable_opening: float | None = None
+    last_anomaly_version: int = 0
+
+    def binding(self):
+        return {k:getattr(self,k) for k in ('acb_id','attempt_id','agent_epoch','graph_revision',
+            'goal_generation','context_id','episode_id','device_instance','grasp_generation',
+            'grasp_candidate_id','plan_operation_id','grip_operation_id','target_object_id',
+            'target_name','source_resource_handle')}
+
+
+@dataclass(frozen=True)
+class VerificationEvent:
+    event_type: str
+    owner_acb_id: str
+    episode_id: str
+    grasp_generation: int
+    grip_operation_id: str
+    observed_step: int
+    evidence_version: int
+    evidence_refs: tuple
+    request_id: str
+    model_operation_id: str | None
+    status: str
+    reason: str
+    failure_type: str | None = None
+
+
+def depth_measurement(root, before, current, contact, fingers):
+    from agentic.adapters.rgbd_evidence import depth_grasp
+    result=depth_grasp(root,dict(before=before['artifact_id'],after=current['artifact_id'],
+        positions=[contact['tcp_position_m'],current['tcp_position_m']],
+        target={'_inspection':dict(fingers_stopped_on_something=fingers)}))
+    m=result['measurements']
+    values={k:m.get(k) for k in ('count_before','count_after','occupancy_ratio','unavailable_source_rays',
+        'possible_occupancy_ratio','support_before','support_after','band_top_m')}
+    return dict(values,valid=m['depth_evidence_valid'],measurement_steps=[before['step'],current['step']],
+                missing_reason=None if m['depth_evidence_valid'] else m['depth_reason'],
+                scope='Original region only. Cannot establish current transport retention.')
+
+
+def relative_measurement(world, anchor, current, resolution):
+    import numpy as np
+    from scipy.spatial import cKDTree
+    def local(frame, ref):
+        points=world._array(frame['artifact_id'],ref)
+        return world.gripper_frame(points,frame),points
+    ref,_=local(*anchor)
+    now,points=local(*current)
+    frame=current[0]
+    with np.load(world.root/'var/data/photos'/frame['artifact_id']/'rgbd.npz',allow_pickle=False) as rgbd:
+        cam=rgbd['base_from_camera']
+        pixel=np.median((points-cam[:3,3])@cam[:3,2])/min(np.diag(rgbd['intrinsics'])[:2])
+    if not np.isfinite(pixel) or pixel<=0:
+        raise ValueError('invalid_depth')
+    d=cKDTree(ref).query(now,k=1)[0]
+    return dict(available=True,measurement_steps=[anchor[0]['step'],frame['step']],
+        point_cloud_refs=[anchor[1],current[1]],match_ratio=float(np.mean(d<=max(2*resolution,4*pixel))),
+        relative_displacement_m=(np.median(now,axis=0)-np.median(ref,axis=0)).tolist(),
+        points=len(points),identity='linked_stream_track')
+
+
+class VerificationDaemon:
+    """One lease, one physical gripper, independent generations, no command authority."""
+    def __init__(self, kernel, row, lease, config=None, clock=time.monotonic):
+        self.kernel,self.lease,self.world,self.models=kernel,lease,kernel.world,kernel.models
+        self.store=kernel.acbs.store
+        self.owner=kernel.acbs.agent.owner(row,'verification_shadow')
+        self.key=row['acb_id']
+        self.config=config or VerificationTrigger(**kernel.config.raw.get('verification',{}))
+        self.clock=clock
+        self.directory=kernel.config.root/'var/log'
+        self.current=self.subscription=self.timer=self.job=self.reader=self.worker=self.expiry=None
+        self.generation=0
+        self.contexts={}
+        self.plans={}
+        self.measurements=asyncio.Queue()
+        self.active=False
+        self.last_sent=None
+
+    def log(self,kind,ctx=None,**data):
+        item=dict(timestamp=time.time(),kind=kind,mode='shadow',acb_id=self.key)
+        if ctx:
+            item.update(ctx.binding(),phase=ctx.phase,status=ctx.status,evidence_version=ctx.evidence_version)
+        item.update(data)
+        filename='verification-requests.jsonl' if kind=='request' else 'verification-events.jsonl'
+        with (self.directory/filename).open('a',encoding='utf8') as f:
+            f.write(json.dumps(item,ensure_ascii=False,allow_nan=False)+'\n')
+        return item
+
+    def journal(self,kind,data):
+        with self.store.transaction() as db:
+            row=self.store.read(self.key,db)
+            if (row['attempt_id'],row['agent_epoch'])!=self.lease or row['lease_until']<=time.time():
+                return False
+            self.store.event(db,self.key,kind,data)
+        return True
+
+    def live(self):
+        try:
+            self.kernel.acbs.check_owner(dict(self.owner,graph_revision=None))
+            return self.active
+        except AgenticError:
+            return False
+
+    def renew(self,deadline):
+        if self.expiry:self.expiry.cancel()
+        self.expiry=asyncio.get_running_loop().call_later(max(0,deadline-time.time()),self._expire)
+
+    def _expire(self):
+        if self.live():
+            self.renew(self.store.read(self.key)['lease_until'])
+        else:
+            self._detach('lease_expired')
+
+    async def start(self):
+        if not self.config.enabled:return
+        self.subscription=self.world.subscribe(self.owner,TOPICS)
+        self.active=True
+        self.renew(self.store.read(self.key)['lease_until'])
+        self.worker=asyncio.create_task(self._measure())
+        self.reader=asyncio.create_task(self.run())
+        self.log('started',subscription=self.subscription.id,settings=asdict(self.config),owner=self.owner)
+        self.world.emit('acb.lifecycle.changed',owner=self.key,state='monitoring_started',
+                        subscription=self.subscription.id)
+
+    def _detach(self,reason):
+        if not self.active:return
+        self.active=False
+        if self.expiry:self.expiry.cancel()
+        self.world.unsubscribe(self.subscription.id)
+        self._finish(reason)
+        for task in (self.worker,self.reader,self.job):
+            if task and not task.done() and task is not asyncio.current_task():task.cancel()
+
+    async def stop(self):
+        if not self.subscription:return
+        self._detach('acb_exited')
+        await asyncio.gather(*(t for t in (self.reader,self.worker,self.job) if t),return_exceptions=True)
+        self.log('stopped',contexts=len(self.contexts),model_requests=sum(c.model_call_count for c in self.contexts.values()))
+        row=self.store.read(self.key)
+        if (row['attempt_id'],row['agent_epoch'])==self.lease and row['lease_until']>time.time():
+            self.world.emit('acb.lifecycle.changed',owner=self.key,state='monitoring_stopped')
+
+    def _finish(self,reason):
+        if self.timer:self.timer.cancel();self.timer=None
+        c=self.current
+        if not c:return
+        c.closed=True
+        if c.phase!='FAILED':c.phase='FINALIZED'
+        self.current=None
+        if self.job and not self.job.done():self.job.cancel()
+        item=self.log('finalized',c,reason=reason,last_step=c.latest_device_step,
+            last_result=c.previous_model_result,model_requests=c.model_call_count)
+        self.journal('verification.finalized',item)
+
+    def _valid(self,c):
+        return (self.current is c and not c.closed and not c.releasing and c.phase=='MONITORING'
+                and self.world.episode==c.episode_id and not self.world._ended
+                and self.kernel.effects.device_instance('ladder')==c.device_instance
+                and self.world._grip_fence.get(self.key)==c.grip_operation_id and self.live())
+
+    async def run(self):
+        async for e in self.subscription:
+            if not self.live():
+                self._detach('lease_invalid')
+                return
+            try:
+                self._event(e)
+            except Exception as exc:
+                self.log('event_error',self.current,event_id=e.event_id,detail=str(exc))
+                self._finish('inconsistent_event')
+
+    def _prepare(self,e,plan,candidate):
+        binding=self.world.bindings[plan]
+        if binding['owner_acb']!=self.key:raise ValueError('foreign_plan')
+        source,_=self.world.resource(binding['handle'],self.key)
+        self._finish('superseded')
+        self.generation+=1
+        row=self.store.read(self.key)
+        self.current=c=VerificationContext(self.key,*self.lease,row['graph_revision'],
+            row.get('goal_generation',0),e.episode_id,e.device_instance,self.generation,
+            plan,candidate,self.world.canonical(source.producer_object),source.name,source.handle)
+        self.contexts[c.context_id]=c
+        self.log('candidate_selected',c,observed_step=e.observed_step,operation_id=e.operation_id)
+
+    def _select(self,e):
+        # Use only the uniquely reached offered approach/contact. A model rank is not a binding.
+        result=e.changes['receipt']
+        if not result.get('target_reached') or result.get('reused'):return
+        for plan,candidates in reversed(self.plans.items()):
+            for field in ('position_m','approach_m'):
+                options=[dict(c,position_m=c[field]) for c in candidates if c.get(field)]
+                matches=_matching_contacts(options,dict(result=result))
+                if len(matches)>1:return
+                if matches:
+                    cid=matches[0]['candidate_id']
+                    c=self.current
+                    if not c or (c.plan_operation_id,c.grasp_candidate_id)!=(plan,cid):
+                        self._prepare(e,plan,cid)
+                    return
+
+    def _close(self,e):
+        b=e.changes['binding']
+        if not b or b!=self.world.bindings.get(e.operation_id) or b.get('owner_acb')!=self.key:
+            self._finish('unbound_closure')
+            return
+        c=self.current
+        if (not c or c.phase!='PREPARING' or c.plan_operation_id!=b['plan_operation']
+                or c.grasp_candidate_id!=b['candidate']):
+            self._prepare(e,b['plan_operation'],b['candidate'])
+            c=self.current
+        frames=self.world.frames
+        step=e.observed_step
+        close=frames[step]
+        if (close['operation_id']!=e.operation_id or b['handle']!=c.source_resource_handle
+                or b['grip_operation']!=e.operation_id):
+            raise ValueError('missing_measured_closure')
+        while step>=0 and frames[step]['operation_id']==e.operation_id:step-=1
+        if step<0 or frames[step]['operation_id']!=b['contact_operation']:
+            raise ValueError('foreign_contact')
+        c.contact=frames[step]
+        while step>=0 and frames[step]['operation_id']==b['contact_operation']:step-=1
+        before=frames.get(step)
+        if not before or not self._own(before) or not self._own(close) or not self._own(c.contact):
+            raise ValueError('unowned_grasp_frames')
+        c.window.before,c.window.close=before,close
+        c.grip_operation_id=e.operation_id
+        c.closure=e.changes['receipt']
+        c.window.openings.append([close['step'],close.get('gripper_opening')])
+        c.phase='MONITORING'
+        c.latest_device_step=close['step']
+        c.evidence_version+=1
+        self.plans.clear()
+        self.log('closed',c,observed_step=close['step'],before=before['artifact_id'],close=close['artifact_id'])
+
+    def _own(self,f):
+        return (f['episode_id']==self.world.episode and
+                self.world._motion_owners.get(f.get('operation_id'))==self.key)
+
+    def _event(self,e):
+        kind,d,step=e.event_type,e.changes,e.observed_step
+        c=self.current
+        if kind=='episode.ended':
+            self._finish(d['reason'])
+            self.plans.clear()
+            return
+        if e.episode_id!=self.world.episode or (c and e.device_instance!=c.device_instance):return
+        if d.get('epoch') and d['epoch']!=self.lease[1]:return
+        if kind=='grasp.planned':
+            if c and c.phase=='PREPARING':self._finish('new_plan')
+            with self.store.connection() as db:
+                row=db.execute('SELECT body FROM native_operations WHERE id=? AND acb=?',(e.operation_id,self.key)).fetchone()
+            if row:
+                self.plans[e.operation_id]=[{k:a.get(k) for k in ('candidate_id','position_m','approach_m',
+                    'orientation_xyzw')} for a in json.loads(row[0])['result'].get('candidates',[]) if a.get('candidate_id')]
+            return
+        if kind=='gripper.closed':
+            self._close(e)
+            return
+        if kind=='gripper.released':
+            self._finish('released')
+            return
+        if kind=='operation.completed' and d['capability']=='robot.move_tip' and (not c or c.phase=='PREPARING'):
+            if d['state']=='succeeded':self._select(e)
+            return
+        if not c or c.phase!='MONITORING':return
+        if kind=='gripper.release.started':
+            c.releasing=True
+            if self.timer:self.timer.cancel();self.timer=None
+            if self.job and not self.job.done():self.job.cancel()
+            self.log('release_started',c,operation_id=e.operation_id)
+            return
+        if c.releasing:
+            if kind=='operation.completed' and d['capability']=='robot.set_gripper':
+                if not d['receipt'].get('target_reached'):self._finish('release_unconfirmed')
+            return
+        w=c.window
+        if kind=='operation.started' and d['capability']=='robot.move_tip' and not c.inspection_id:
+            c.inspection_id=e.operation_id
+        elif kind=='operation.completed' and e.operation_id==c.inspection_id:
+            if (not c.last_request_pose and w.latest and w.latest['operation_id']==e.operation_id
+                    and d['state']=='succeeded' and d['receipt'].get('command_completed')
+                    and w.latest['tcp_position_m'][2]>w.close['tcp_position_m'][2]):
+                self._trigger(c,{'initial_lift'},step)
+        elif kind=='device.state.updated' and step>c.latest_device_step:
+            c.latest_device_step=step
+            w.openings.append([step,d.get('gripper_opening')])
+        elif kind=='observation.frame.ready' and step>w.close['step']:
+            f=self.world.frames[step]
+            if (not self._own(f) or f['camera_id']!=w.close['camera_id'] or f['artifact_id']!=e.resource_refs[0]
+                    or (w.latest and (w.latest['step']>=step or w.latest['artifact_id']==f['artifact_id']))):
+                return
+            if not self.world.frame_available(f):
+                self.log('unavailable_rgb',c,observed_step=step)
+                return
+            if w.latest:w.intermediate.append(w.latest)
+            w.latest=f
+            c.evidence_version+=1
+            self._enqueue(c,'depth',step)
+            lift=f['tcp_position_m'][2]-w.close['tcp_position_m'][2]
+            reasons=self.config.reasons(c,f) if c.last_request_pose else (
+                {'initial_lift'} if lift+1e-12>=self.config.initial_lift_m else set())
+            self._trigger(c,reasons,step)
+        elif kind=='object.observation.updated' and step>=w.close['step']:
+            if self.world.canonical(d['object_id'])!=self.world.canonical(c.target_object_id):return
+            if step<=c.latest_observed_step or step>c.latest_device_step:return
+            conflict=d['status']=='identity_uncertain'
+            if not d['track_valid'] and not conflict:return
+            if d['visible'] and not conflict and d['last_seen_step']!=step:return
+            old=w.visibility
+            w.visibility=dict(previous=old.get('current'),current=None if conflict else d['visible'],
+                identity_uncertain=conflict,step=step,session_id=d['session_id'],track_id=d['track_id'])
+            c.latest_observed_step=step
+            c.evidence_version+=1
+            if not conflict and d['visible'] and len(e.resource_refs)>1:
+                rec=self.world.resources.get(e.resource_refs[1])
+                frame=self.world.frames[step]
+                if (rec and rec.step==step and rec.session_id==self.world.session_id and
+                        rec.artifact==frame['artifact_id'] and self._own(frame)
+                        and self.world.canonical(rec.producer_object)==self.world.canonical(c.target_object_id)):
+                    sample=(frame,rec.cloud)
+                    if not w.cloud_anchor:w.cloud_anchor=sample
+                    else:self._enqueue(c,'relative',step,sample)
+            reasons=set()
+            if c.last_request_pose and step>c.last_request_pose['step']:
+                if conflict:reasons.add('identity_conflict')
+                elif old.get('current') is False and d['visible'] and c.status=='UNKNOWN':
+                    reasons.add('visibility_recovered')
+            self._trigger(c,reasons,step)
+        elif (kind=='retention.updated' and d['grip']==c.grip_operation_id and
+              d['status'] in ('SUSPECTED_LOSS','LOST') and c.last_request_pose and step>c.last_request_pose['step']):
+            c.evidence_version+=1
+            self._trigger(c,{'suspected_loss'},step)
+
+    def _enqueue(self,c,kind,step,sample=None):
+        future=asyncio.get_running_loop().create_future()
+        getattr(c.window,kind)[step]=future
+        self.measurements.put_nowait((c,kind,step,c.evidence_version,sample,future))
+
+    async def _measure(self):
+        # Single consumer bounds CPU concurrency. Model waiting never blocks this queue.
+        while True:
+            c,kind,step,version,sample,future=await self.measurements.get()
+            try:
+                if c.closed:continue
+                w=c.window
+                if kind=='depth':
+                    f=self.world.frames[step]
+                    prior=self.world.frames.get(step-1,{})
+                    fingers=finger_evidence(c.closure,f.get('gripper_opening'),prior.get('gripper_opening'))
+                    value=await asyncio.to_thread(depth_measurement,self.world.root/'var/data/photos',
+                        w.before,f,c.contact,fingers)
+                else:
+                    res=self.kernel.catalog.get('robot.move_tip').metadata['physical_contract']['position_resolution_m']
+                    value=await asyncio.to_thread(relative_measurement,self.world,w.cloud_anchor,sample,res)
+            except Exception as exc:
+                value=dict(available=False,valid=False,missing_reason=str(exc))
+            finally:
+                self.measurements.task_done()
+                if c.closed:future.cancel()
+            if not future.done():
+                value.update(evidence_version=version,observed_step=step)
+                future.set_result(value)
+                self.log('measurement',c,measurement=kind,**value)
+
+    def _trigger(self,c,reasons,step):
+        if reasons & {'gripper_opening_changed','suspected_loss','identity_conflict'}:
+            c.last_anomaly_version=c.evidence_version
+        c.pending_trigger_reasons.update(reasons)
+        self.log('evidence',c,observed_step=step,visibility=c.window.visibility,
+                 frame_ref=self.world.frames[step]['artifact_id'],opening=self.world.frames[step].get('gripper_opening'),
+                 in_flight=c.pending_model_request,reasons=sorted(reasons),
+                 decision='pending' if c.pending_trigger_reasons else 'no_material_change')
+        self._schedule()
+
+    def _schedule(self):
+        c=self.current
+        if not c or not c.pending_trigger_reasons or not self._valid(c):return
+        if self.job and not self.job.done():return
+        if c.status=='PASS':
+            c.pending_trigger_reasons.difference_update(('visibility_recovered','tcp_pose_changed','initial_lift'))
+        w=c.window
+        if not c.pending_trigger_reasons or not w.latest:return
+        if (c.evidence_version<=c.last_requested_evidence_version or
+            (c.last_request_pose and w.latest['step']<=c.last_request_pose['step'])):return
+        if c.model_call_count>=self.config.max_calls_per_grasp:
+            self._budget(c)
+            return
+        if self.last_sent is not None:
+            wait=self.config.min_request_interval_s-(self.clock()-self.last_sent)
+            if wait>0:
+                if not self.timer:
+                    self.timer=asyncio.get_running_loop().call_later(wait,self._wake)
+                    self.log('deferred',c,delay_s=wait,reasons=sorted(c.pending_trigger_reasons))
+                return
+        if self.timer:self.timer.cancel();self.timer=None
+        # Freeze inputs before handing off. Never dereference "latest" from a future callback.
+        current=w.latest
+        t,r,g=pose_delta(current,c.last_request_pose)
+        frames=[f for f in w.images() if self.world.frame_available(f)]
+        if not frames or frames[-1]['step']!=current['step']:return
+        request=dict(request_id=uuid4().hex,model_operation_id=None,trigger_reasons=sorted(c.pending_trigger_reasons),
+            previous_status=c.status,previous_request_step=(c.last_request_pose or {}).get('step'),
+            current_request_step=current['step'],translation_since_last_request_m=t,
+            rotation_since_last_request_deg=r,gripper_opening_change=g,
+            visibility_changed='visibility_recovered' in c.pending_trigger_reasons,
+            evidence_version=c.evidence_version,frame_refs=[f['artifact_id'] for f in frames],
+            measurement_refs=[f['operation_id'] for f in frames],request_created_at=time.time(),
+            model_started_at=None,model_finished_at=None,queue_wait_ms=None,inference_latency_ms=None,
+            model_status='UNKNOWN',model_reason=None,evidence_steps=[],token_usage=None,discarded=False,
+            discard_reason=None,model_call_count=c.model_call_count+1)
+        package=dict(target=dict(name=c.target_name,object_id=c.target_object_id),monitor_events=FAILURES,
+            phase='inspection' if c.inspection_id==current['operation_id'] else 'subsequent_motion',
+            trigger=request['trigger_reasons'],frames=frames,visibility=dict(w.visibility) or
+                dict(current=None,step=None,missing_reason='no_matching_stream_observation'),
+            previous_verification=c.previous_model_result,
+            motion=dict(actual_lift_mm=1000*(current['tcp_position_m'][2]-w.close['tcp_position_m'][2]),
+                translation_since_last_request_mm=1000*t if t is not None else None,rotation_since_last_request_deg=r),
+            gripper=dict(after_close=w.close.get('gripper_opening'),current=current.get('gripper_opening'),
+                opening_history=list(w.openings),change_since_close=current['gripper_opening']-w.close['gripper_opening']
+                if None not in (current.get('gripper_opening'),w.close.get('gripper_opening')) else None,
+                missing_reason='feedback_unavailable' if any(x is None for _,x in w.openings) else None))
+        c.pending_trigger_reasons.clear()
+        c.pending_model_request=request['request_id']
+        c.last_requested_evidence_version=c.evidence_version
+        c.last_request_pose=w.previous_request=current
+        self.job=asyncio.create_task(self._request(c,request,package,w.depth[current['step']],w.relative.get(current['step'])))
+        self.job.add_done_callback(self._settled)
+
+    def _wake(self):
+        self.timer=None
+        self._schedule()
+
+    def _settled(self,job):
+        if self.job is job:self.job=None
+        if not job.cancelled() and job.exception():
+            self.log('request_error',self.current,error=str(job.exception()))
+        self._schedule()
+
+    async def _infer(self,c,req,messages):
+        row=self.store.read(self.key)
+        owner=self.kernel.acbs.agent.owner(row,'verification_shadow',call=req['request_id'],causes=[c.grip_operation_id])
+        owner.update(episode_id=c.episode_id,grip_operation_id=c.grip_operation_id,context_id=c.context_id)
+        timeout=self.config.request_timeout_s
+        token=identity.set(dict(verifying_evidence=True))
+        try:
+            key=self.models.start(messages,row['conversation_id'],json_mode=True,purpose='planning',
+                owner=owner,options={'timeout':timeout})['id']
+        finally:
+            identity.reset(token)
+        req['model_operation_id']=key
+        model=self.models.requests[key]
+        job=model['job']
+        try:
+            # Include admission time even though native evidence transport has no queue timeout.
+            done,_=await asyncio.wait([job],timeout=timeout)
+            if not done:raise asyncio.TimeoutError('verification_deadline')
+        finally:
+            if not job.done():self.models.cancel(key)
+            await asyncio.gather(job,return_exceptions=True)
+            result=model.get('result') or {}
+            req.update(model_started_at=model.get('started_at'),model_finished_at=model.get('finished_at'),
+                token_usage=result.get('usage'),scheduler_state=model.get('state'))
+            for name,field_name in [('queue_wait_ms','queue_wait_s'),('inference_latency_ms','running_s')]:
+                if model.get(field_name) is not None:req[name]=1000*model[field_name]
+        if model.get('state')!='succeeded':
+            raise ValueError((model.get('error') or {}).get('code','model_unavailable'))
+        return result
+
+    async def _request(self,c,req,package,depth,relative):
+        try:
+            package['depth_occupancy']=await asyncio.shield(depth)
+            package['relative_motion']=await asyncio.shield(relative) if relative else dict(
+                available=False,match_ratio=None,relative_displacement_m=None,points=None,
+                missing_reason='no_synchronous_linked_cloud_pair')
+            if not self._valid(c):
+                raise asyncio.CancelledError()
+            parts=[dict(type='text',text=json.dumps(package,allow_nan=False,separators=(',',':')))]
+            parts.extend(dict(type='image_artifact',artifact_id=ref) for ref in req['frame_refs'])
+            messages=[dict(role='system',content=PROMPT),dict(role='user',content=parts)]
+            req['input']=package
+            self.last_sent=c.last_request_at=self.clock()
+            c.model_call_count+=1
+            reply=await self._infer(c,req,messages)
+            verdict=parse_result(reply,{f['step'] for f in package['frames']})
+            req.update(model_status=verdict['status'],model_reason=verdict['reason'],
+                failure_type=verdict['event'],evidence_steps=verdict['evidence_steps'])
+        except asyncio.CancelledError:
+            req.update(discarded=True,discard_reason='context_closed_or_cancelled')
+            raise
+        except Exception as exc:
+            req.update(model_reason=str(exc) or type(exc).__name__,service_error=True)
+        finally:
+            c.pending_model_request=None
+            if not self._valid(c):
+                req.update(discarded=True,discard_reason='stale_context_or_lease')
+            elif req['model_status']=='PASS' and c.last_anomaly_version>req['evidence_version']:
+                req.update(discarded=True,discard_reason='newer_conflicting_evidence')
+            req.update(pending_reasons=sorted(c.pending_trigger_reasons),finished_at=time.time())
+            self.log('request',c,**req)
+        c.last_completed_request=req
+        if req['discarded']:return
+        c.previous_model_result=dict(status=req['model_status'],reason=req['model_reason'],
+                                     evidence_steps=req['evidence_steps'])
+        if req.get('service_error'):
+            self._emit(c,req,'verification.unavailable')
+        else:
+            c.status=req['model_status']
+            if c.status=='FAIL':
+                c.phase='FAILED'
+                c.pending_trigger_reasons.clear()
+                self._emit(c,req,'verification.failed')
+            else:
+                if c.status=='PASS':
+                    c.reliable_opening=c.last_request_pose.get('gripper_opening')
+                self._emit(c,req,'verification.updated')
+        if c.model_call_count>=self.config.max_calls_per_grasp and c.status!='FAIL':
+            self._budget(c)
+
+    def _budget(self,c):
+        if c.budget_reported or not c.last_completed_request:return
+        c.budget_reported=True
+        self._emit(c,c.last_completed_request,'verification.budget_exhausted')
+
+    def _emit(self,c,req,kind):
+        event=VerificationEvent(kind,self.key,c.episode_id,c.grasp_generation,c.grip_operation_id,
+            req['current_request_step'],req['evidence_version'],tuple(req['frame_refs']),req['request_id'],
+            req['model_operation_id'],req['model_status'],req['model_reason'],req.get('failure_type'))
+        data=asdict(event)
+        if not self.journal(kind,dict(c.binding(),**data)):return
+        if kind=='verification.failed':c.failure_event=data
+        self.log(kind,c,**data)
+        self.world.emit(kind,owner=self.key,operation=req['model_operation_id'],step=event.observed_step,
+                        refs=event.evidence_refs,verification=data)
+

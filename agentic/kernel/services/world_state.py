@@ -7,7 +7,7 @@ import json
 import time
 from functools import partial
 from pathlib import Path
-from uuid import UUID, uuid5
+from uuid import UUID, uuid4, uuid5
 
 from agentic.kernel.catalog import Capability
 from agentic.kernel.identity import identity
@@ -37,6 +37,40 @@ class Observation:
     session_id: str | None
 
 
+@dataclass(frozen=True)
+class WorldEvent:
+    event_id: str
+    event_type: str
+    episode_id: str | None
+    device_instance: str
+    world_version: int
+    observed_step: int
+    observed_at: float
+    operation_id: str | None
+    owner: str | None
+    resource_refs: tuple
+    changes: dict
+
+
+class _Subscription:
+    """Only small metadata is queued. Every transition is delivered in commit order."""
+    def __init__(self, owner, topics, filters):
+        self.id = uuid4().hex
+        self.owner = dict(owner)
+        self.topics = frozenset(topics)
+        self.filters = dict(filters or {})
+        self.queue = asyncio.Queue()
+
+    def __aiter__(self):
+        return self
+
+    async def __anext__(self):
+        item = await self.queue.get()
+        if item is None:
+            raise StopAsyncIteration
+        return item
+
+
 class WorldState:
     def __init__(self,kernel,backend):
         self.kernel=kernel
@@ -46,6 +80,7 @@ class WorldState:
         self.worker=PerceptionWorker(str(Path(backend)/'venv/bin/python'),backend,self.root,streaming=True)
         self.consumer=self.pending=self.submitting=None
         self.closing=False
+        self.subscriptions={}
         self.reset(None)
         with self.store.transaction() as db:
             db.execute('''CREATE TABLE IF NOT EXISTS world_history(
@@ -63,7 +98,144 @@ class WorldState:
             (ResourceClaim('compute.gpu.local','capacity'),),self.infer,self.internal,
             queue='perception',kind='query',metadata={'timeout_s':120}))
 
+    def subscribe(self, owner, topics, filters=None):
+        # Kernel-only. No new public SDK operation or caller-chosen principal.
+        if not owner.get('agent_epoch'):
+            raise AgenticError('unauthorized','ACB lease required')
+        self.kernel.acbs.check_owner(owner)
+        row=self.store.read(owner['acb_id'])
+        if owner['session_id']!=row['conversation_id']:
+            raise AgenticError('unauthorized','Different session')
+        sub=_Subscription(owner, topics, filters)
+        self.subscriptions[sub.id]=sub
+        return sub
+
+    def unsubscribe(self, key):
+        sub=self.subscriptions.pop(key,None)
+        if sub:sub.queue.put_nowait(None)
+
+    def publish(self,event):
+        if event.episode_id!=self.episode:return
+        for sub in tuple(self.subscriptions.values()):
+            acb=sub.owner['acb_id']
+            if event.event_type not in sub.topics:continue
+            if event.owner is not None and event.owner!=acb:continue
+            if event.owner is None and acb not in self._scene_readers:continue
+            if any(getattr(event,k,event.changes.get(k))!=v for k,v in sub.filters.items()):continue
+            sub.queue.put_nowait(event)
+
+    def emit(self, topic, *, owner=None, operation=None, step=None, refs=(), **changes):
+        if not self.subscriptions:return
+        step=self.latest_device_step if step is None else step
+        frame=self.frames.get(step,{})
+        self.publish(WorldEvent(uuid4().hex,topic,self.episode,
+            self.kernel.effects.device_instance('ladder'),self.version,step,
+            frame.get('timestamp',time.time()),operation,owner,tuple(refs),changes))
+
+    def _notify_commit(self, step, changes, operation):
+        frame=self.frames[step]
+        motion=frame.get('operation_id')
+        actor=self._motion_owners.get(motion)
+        for kind,key,value in changes:
+            if kind=='robot':
+                self.emit('device.state.updated',owner=actor,operation=motion,step=step,
+                    refs=(frame['artifact_id'],),**{k:frame.get(k) for k in
+                    ('tcp_position_m','tcp_orientation_xyzw','gripper_opening','camera_id')})
+                self.emit('observation.frame.ready',owner=actor,operation=motion,step=step,
+                          refs=(frame['artifact_id'],),camera_id=frame.get('camera_id'))
+            elif kind=='object':
+                handle=value.get('resource_handle') if value.get('visible') else None
+                record=self.resources.get(handle)
+                linked=(value.get('track_id') is not None and self.session_id is not None
+                    and value.get('session_id')==self.session_id and
+                    self.registry.get((self.episode,self.session_id,value['track_id']))==key)
+                owner=record.owner_acb if record and record.owner_acb else actor
+                self.emit('object.observation.updated',owner=owner,operation=operation,step=step,
+                    refs=(frame['artifact_id'],handle) if handle else (frame['artifact_id'],),
+                    object_id=self.canonical(key),track_valid=linked,
+                    **{k:value.get(k) for k in ('visible','status','track_id','session_id','last_seen_step')})
+            elif kind=='relation' and value.get('monitor_status'):
+                self.emit('retention.updated',owner=value['owner_acb'],operation=operation,step=step,
+                    grip=value['grip_operation_id'],status=value['monitor_status'],reason=value.get('reason'))
+
+    def operation_notice(self, op):
+        """Called after the native ledger and any SWS writes, never from a model callback."""
+        if not self.subscriptions:return
+        running=op.state=='running'
+        if not running and not op.finished_at:return
+        acb=op.task_id
+        name=op.capability
+        meta=dict(owner=acb,operation=op.id)
+        result=op.result if isinstance(op.result,dict) else {}
+        if op.kind=='command' and running:
+            self._motion_owners[op.id]=acb
+        if name=='robot.snapshot' and op.state=='succeeded' and any(
+                f['artifact_id']==result.get('artifact_id') for f in self.frames.values()):
+            self._scene_readers.add(acb)
+        info={k:result[k] for k in ('command_completed','target_reached','position_m',
+            'target_position_m','orientation_xyzw','target_opening','steps_used','reused','opening','stable') if k in result}
+        self.emit('operation.started' if running else 'operation.completed',**meta,
+                  capability=name,state=op.state,receipt=info,epoch=op.owner.get('agent_epoch'),
+                  revision=op.owner.get('graph_revision'))
+        if name=='grasp.plan' and op.id in self.bindings and op.state=='succeeded':
+            self._scene_readers.add(acb)
+            self.emit('grasp.planned',**meta,refs=(self.bindings[op.id]['handle'],))
+        if name!='robot.set_gripper':return
+        if running:
+            with self.store.connection() as db:
+                row=db.execute('SELECT body FROM native_inputs WHERE id=?',(op.id,)).fetchone()
+            if row and json.loads(row[0]).get('opening')==1:
+                self._grip_fence[acb]=op.id
+                self.emit('gripper.release.started',**meta)
+        elif op.state=='succeeded' and not info.get('reused') and info.get('command_completed'):
+            self._grip_fence[acb]=op.id
+            if info.get('target_opening')==0:
+                self.emit('gripper.closed',**meta,receipt=info,binding=dict(self.bindings.get(op.id,{})))
+            elif info.get('target_opening')==1 and info.get('target_reached'):
+                self.emit('gripper.released',**meta,receipt=info)
+
+    def frame_available(self,frame):
+        """Validate sensor provenance without reading or copying the image payload."""
+        root=(self.root/'var/data/photos').resolve()
+        directory=root/frame['artifact_id']
+        try:
+            meta=directory/'metadata.json'
+            if directory.parent!=root or meta.resolve()!=meta:return False
+            header=json.loads(meta.read_bytes())
+            image=directory/'frame.jpg'
+            return (header['artifact_id']==frame['artifact_id'] and header['step']==frame['step']
+                    and header['image_available'] is True and header['frame_id']==frame['camera_id']
+                    and Path(header['image_path']).resolve()==image and image.resolve()==image
+                    and image.is_file() and image.stat().st_size>0)
+        except (ValueError,KeyError,OSError,TypeError):
+            return False
+
+    def verification_images(self,owner,ids):
+        """Authorize per-step sensor frames without minting synthetic snapshot operations."""
+        acb=owner['acb_id']
+        if (not self.episode or self._ended or owner.get('episode_id')!=self.episode
+                or self._grip_fence.get(acb)!=owner.get('grip_operation_id')
+                or not owner.get('grip_operation_id')):return False
+        frames={v['artifact_id']:v for v in self.frames.values() if v['artifact_id'] in ids}
+        if set(frames)!=ids:return False
+        with self.store.connection() as db:
+            for item in frames.values():
+                op=item['operation_id']
+                if (self._motion_owners.get(op)!=acb or item['episode_id']!=self.episode
+                        or not self.frame_available(item)):return False
+                row=db.execute('SELECT body FROM native_operations WHERE id=? AND acb=?',(op,acb)).fetchone()
+                if not row:return False
+                data=json.loads(row[0])
+                if (data['kind']!='command' or not data.get('started_at') or
+                    data['owner'].get('attempt_id')!=owner['attempt_id'] or
+                    data['owner'].get('agent_epoch')!=owner['agent_epoch']):return False
+        return True
+
     def reset(self,episode):
+        if getattr(self,'episode',None) and not self._ended:
+            self.emit('episode.ended',reason='scene_reset')
+        self._motion_owners,self._grip_fence,self._scene_readers={},{},set()
+        self._ended=False
         self.episode=episode
         self.latest_device_step=self.latest_perception_step=-1
         self.session_id=self.error=None
@@ -241,6 +413,7 @@ class WorldState:
             if kind=='object':self.objects[key]=value
             if kind=='relation':self.relations[key]=value
         self.version=version
+        if self.subscriptions:self._notify_commit(step,changes,operation)
 
     def refresh(self):
         index=self.data/'current.json'
@@ -257,6 +430,11 @@ class WorldState:
             self.frames[step]=frame
             self.commit(step,[('robot',None,dict(frame,active_operation_id=frame['operation_id']))])
             self.latest_device_step=step
+        if self.subscriptions and not self._ended and (self.data/episode/'ended.json').is_file():
+            from agentic.adapters.robot_ladder import episode_end
+            if episode_end(self.root):
+                self._ended=True
+                self.emit('episode.ended',reason='EpisodeOver')
 
     def canonical(self,key):
         return self.object_aliases.get(key,key)
@@ -376,10 +554,16 @@ class WorldState:
             monitor_status='CONSISTENT',reason='initial_verification',candidate=attempt.get('candidate'),
             plan_operation=attempt.get('plan_operation'),empty_checked=empty_checked)
 
+    @staticmethod
+    def gripper_frame(points,robot):
+        import numpy as np
+        from scipy.spatial.transform import Rotation
+        return Rotation.from_quat(robot['tcp_orientation_xyzw']).inv().apply(
+            points-np.asarray(robot['tcp_position_m']))
+
     def _retention_sample(self,relation,step,peers):
         import numpy as np
         from scipy.spatial import cKDTree
-        from scipy.spatial.transform import Rotation
         start=time.thread_time_ns()
         frame=self.frames[step]
         current=dict(relation,observed_step=step,last_processed_step=step,metrics={})
@@ -404,9 +588,7 @@ class WorldState:
             return finish('CONSISTENT','verified_anchor')
         if not relation['anchor_point_cloud_ref']:
             return finish('OCCLUDED','missing_anchor_geometry')
-        def local(points,robot):
-            return Rotation.from_quat(robot['tcp_orientation_xyzw']).inv().apply(
-                points-np.asarray(robot['tcp_position_m']))
+        local=self.gripper_frame
         try:
             if self.anchor is None or self.anchor[0]!=relation['initial_verification_id']:
                 cloud=self._array(anchor['artifact_id'],relation['anchor_point_cloud_ref'])

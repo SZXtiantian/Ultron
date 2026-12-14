@@ -235,6 +235,7 @@ class Kernel:
                                (value['artifact_id'],op.id,op.task_id,json.dumps(provenance)))
             if self.world:
                 self.world.on_operation(op)
+                self.world.operation_notice(op)
 
     async def start(self):
         self.server = await asyncio.start_server(self.gateway.handle, "127.0.0.1", self.config.port, limit=MAX_MESSAGE)

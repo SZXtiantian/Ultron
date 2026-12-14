@@ -19,6 +19,7 @@ class ACBManager:
         self.owner=uid()
         self.jobs={}
         self.signals={}
+        self.verifiers={}
         self.runner=None
         self.ttl=10
 
@@ -176,7 +177,7 @@ class ACBManager:
         except AgenticError as e:
             if e.code=='busy':return
             raise
-        task=None
+        task=daemon=None
         try:
             row=self.store.read(key)
             if row.get('runtime_version')!=2:
@@ -203,6 +204,12 @@ class ACBManager:
                     current['agent_context'].append(message({'reconciled_operations':[
                         {k:o[k] for k in ('id','capability','state','result','error')} for o in history if o['kind']!='model'],
                         'execution_state':current['execution_state'],'uncertain':[o['id'] for o in unresolved]}))
+            if self.kernel.world:
+                from .verification import VerificationDaemon
+                daemon=VerificationDaemon(self.kernel,row,lease)
+                if daemon.config.enabled:
+                    self.verifiers[key]=daemon
+                    await daemon.start()
             if row.get('agent_phase')=='EXECUTING' and row['desired']=='RUNNING' and key in self.kernel.graphs:
                 task=asyncio.create_task(self.agent.drive(key,lease,self.kernel.graphs[key]))
                 while not task.done():
@@ -239,6 +246,12 @@ class ACBManager:
                 row['status']=row['desired'] if row['desired']!='RUNNING' else ('FAILED' if error['code']=='budget' else 'WAITING_HUMAN')
                 self.store.event(db,key,'agent.stopped',error)
         finally:
+            if daemon:
+                if self.verifiers.get(key) is daemon:self.verifiers.pop(key,None)
+                try:await daemon.stop()
+                except Exception as exc:
+                    with self.store.transaction() as db:
+                        self.store.event(db,key,'verification.cleanup_error',dict(reason=str(exc)))
             if task is not None and not task.done():
                 task.cancel()
                 await asyncio.gather(task,return_exceptions=True)

@@ -45,7 +45,10 @@ class Models:
             if image_ids:
                 with store.connection() as db:
                     owned={r[0] for r in db.execute('SELECT id FROM native_artifacts WHERE acb=?',(owner['acb_id'],))}
-                if image_ids-owned:raise AgenticError('image_artifact','Image does not belong to this ACB')
+                if verifying_evidence() and owner.get('source')=='verification_shadow':
+                    if not self.kernel.world or not self.kernel.world.verification_images(owner,image_ids):
+                        raise AgenticError('image_artifact','Unbound verification frame')
+                elif image_ids-owned:raise AgenticError('image_artifact','Image does not belong to this ACB')
             self.kernel.acbs.check_owner(owner)
             with store.edit(owner['acb_id'],lease=(owner['attempt_id'],owner['agent_epoch'])) as (db,acb):
                 causes=[self.kernel.scheduler.operations.get(i) for i in owner.get('causal_operation_ids',())]

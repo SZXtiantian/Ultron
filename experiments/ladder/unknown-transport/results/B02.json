@@ -1,0 +1,95 @@
+{
+  "sources": {
+    "trace.json": "865cdc2cd25ff73c12ef6d8c5b2e2811e62e2be3e5dd4baebc8fabd70f1d560f",
+    "world-history.jsonl": "3428043cdf850873d2bd68ef1e58a108cb12118e4283161af5c2f5c98f75575e"
+  },
+  "mode": "offline admission only",
+  "results": [
+    {
+      "case": "B02",
+      "episode": "20261213T164248Z-split6-cd7f8b",
+      "step": 72,
+      "grip": "e11d2134969f4ee7b53421fe7b60735e",
+      "plan": "a5b9c966d34e4bdd92a6d0c8b4f6429d",
+      "candidate": "4b7a86c5b61d4118a296924415a4722c-1256",
+      "close_step": 65,
+      "lift_id": "ab6b8a729640453cac76485b7700655d",
+      "lift_step": 72,
+      "measured_lift_mm": 39.25449635645448,
+      "target_reached": true,
+      "tcp_error_mm": 0.1421142617997961,
+      "verification_id": "657803cf50064ddeae55b1eb1b9219ac",
+      "archived_status": "PASS",
+      "archived_reason": "source_vacated_and_instance_moved_with_tip",
+      "waited_for_stream": true,
+      "current_status": "PASS",
+      "monitor_status": "OCCLUDED",
+      "waypoint": "clearance",
+      "input": {
+        "position_m": [
+          0.18149803540254805,
+          0.11618385279498909,
+          0.06011833300321191
+        ],
+        "orientation_xyzw": [
+          0.9818199950893867,
+          0.05974261756334563,
+          -0.06468335681545463,
+          0.16815582131000162
+        ],
+        "speed_scale": 1.0
+      },
+      "decision": {
+        "allowed": true
+      },
+      "historical_same_command": {
+        "id": "7f609ecd6b8b4ef790af71f8af926562",
+        "state": "succeeded",
+        "error": null
+      }
+    },
+    {
+      "case": "B02",
+      "episode": "20261213T164248Z-split6-cd7f8b",
+      "step": 152,
+      "grip": "c023434ac2724607aeac71e23df3217b",
+      "plan": "c5a2d33cfb8d44799f1a3ac88e31a0f4",
+      "candidate": "87045bd172b647ec84c5673b21dd6ac3-1355",
+      "close_step": 145,
+      "lift_id": "24c4d23789b04f5a9796e0ed2741cee5",
+      "lift_step": 152,
+      "measured_lift_mm": 31.883188888331667,
+      "target_reached": true,
+      "tcp_error_mm": 0.20859995369558082,
+      "verification_id": "cc51df92b2dd49bd978fb68e82727f9a",
+      "archived_status": "UNKNOWN",
+      "archived_reason": "truncated_verifier_response",
+      "waited_for_stream": false,
+      "current_status": "UNKNOWN",
+      "monitor_status": "OCCLUDED",
+      "waypoint": "clearance",
+      "input": {
+        "position_m": [
+          0.1847235442844142,
+          0.0781772310704427,
+          0.07822737297130086
+        ],
+        "orientation_xyzw": [
+          0.999574600602431,
+          0.029165353255026893,
+          0.0,
+          0.0
+        ],
+        "speed_scale": 1.0
+      },
+      "decision": {
+        "allowed": true
+      },
+      "historical_same_command": {
+        "id": "f8536fec30ec4b8b99c06df8c01ff3e9",
+        "state": "failed",
+        "error": "precondition_unknown"
+      }
+    }
+  ]
+}

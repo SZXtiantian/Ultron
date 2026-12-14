@@ -1,0 +1,74 @@
+{
+  "sources": {
+    "trace.json": "a2b4b956fe3e387d1604a3e21401d790084936d9c3dafae4fbceabab7bb7307c",
+    "world-history.jsonl": "79a533c96f46e8f79f9161511e9c7fe1a4d9dd0ff0c6b560eeee124bbfe603b1"
+  },
+  "mode": "offline admission only",
+  "results": [
+    {
+      "case": "B04",
+      "episode": "20261213T171222Z-all8_plate-35771b",
+      "step": 32,
+      "grip": "7f07ff86683c43ddbf43d82f7f0476bc",
+      "plan": "4009d2bdc00d4a4b81d8b7e4981db0d8",
+      "candidate": "3e9253d215624389840ede6ceb74f3c7-1226",
+      "close_step": 26,
+      "lift_id": "96eb5121afcf4ac3ae011ff03d1117fd",
+      "lift_step": 32,
+      "measured_lift_mm": 42.849595290731344,
+      "target_reached": false,
+      "tcp_error_mm": 6.573426643339743,
+      "verification_id": "333efd29112b420fb6cd16ffbd8b1fd2",
+      "archived_status": "UNKNOWN",
+      "archived_reason": "inspection_motion_missing",
+      "waited_for_stream": true,
+      "current_status": "UNKNOWN",
+      "monitor_status": "OCCLUDED",
+      "waypoint": "transit",
+      "input": {
+        "position_m": [
+          0.3610392351854974,
+          0.1615452241598348,
+          0.06164780093910868
+        ],
+        "orientation_xyzw": [
+          0.9502643056050166,
+          0.1302526805107357,
+          0.282842525098253,
+          0.0056652192215296635
+        ],
+        "speed_scale": 1.0
+      },
+      "decision": {
+        "allowed": false,
+        "code": "pose_precondition",
+        "reason": "pose_precondition: No checked segment from the measured TCP. Recheck the remaining route with placement.plan.",
+        "details": {
+          "command_may_have_been_sent": false,
+          "grip_operation": "7f07ff86683c43ddbf43d82f7f0476bc",
+          "measured_position_m": [
+            0.2739690283089681,
+            -0.0651150003425056,
+            0.06397876489902038
+          ],
+          "recheck": "placement.plan"
+        }
+      },
+      "historical_same_command": {
+        "id": "29c15366c39c4665a37d56f734b27adc",
+        "state": "failed",
+        "error": "precondition_unknown"
+      },
+      "recheck_inputs": {
+        "before": "a3794942bdad4888b189ef4a677e8dd4",
+        "instance_id": "02af8ae2833e55608f9480971eff183b",
+        "destination_id": "a548693d2f57546c964426ca8f50f1c3"
+      },
+      "current_instances": [
+        "38ff093389f14ecc9da540a482c4e625",
+        "ad243802f37445f28ab9df841509f0ce"
+      ],
+      "recheck": "missing archived file var/data/photos/7067727b87e04b25a71a0c8bff537658/instance-e1219fda698948bdb30d0d8a20d17008/instance.json"
+    }
+  ]
+}

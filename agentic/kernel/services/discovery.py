@@ -612,7 +612,17 @@ class Discovery:
                 if status=='PASS' and receipt_context.get('target_reached') is False:
                     receipt_context['requires_remaining_plan']=True
                 if status=='UNKNOWN':
-                    actionable='use_checked_observation_waypoint' if receipt_context.get('observation_waypoint') else 'need_new_physical_evidence'
+                    current=world.retention(parent.task_id,active_grip_id) if world and active_grip_id else None
+                    if current and world._carrying(current):
+                        receipt_context['verification_stage']='initial_grasp_verification_pending'
+                        pose=next((o['result'] for o in history if o['id']==world.robot.get('operation_id')),None)
+                        if pose and pose.get('target_reached') is False:
+                            receipt_context['requires_remaining_plan']=True
+                            actionable='recheck_with_placement.plan'
+                        else:
+                            actionable='keep_closed_follow_checked_route'
+                    else:
+                        actionable='use_checked_observation_waypoint' if receipt_context.get('observation_waypoint') else 'need_new_physical_evidence'
             return dict(**attempt,**receipt_context,verified=status=='PASS',status=status,reason=reason,method=method,checks=checks,
                         acquired_at=photo['started_at'] if photo else None,
                         missing_evidence=missing or ([reason] if status=='UNKNOWN' else []),

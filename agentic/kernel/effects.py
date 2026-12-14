@@ -51,28 +51,43 @@ class EffectState:
             if state.get('owner') and state['owner']!=op.task_id:
                 raise AgenticError('payload_scope','Another ACB owns the outstanding physical effect',
                                    {'command_may_have_been_sent':False})
-            if self.world and effect['device']=='ladder' and state.get('verified'):
-                monitor=self.world.retention(op.task_id,state.get('grip_operation'))
-                if monitor:
-                    mode=monitor['monitor_status']
+            if self.world and effect['device']=='ladder' and state.get('owner'):
+                grip=state['grip_operation']
+                monitor=self.world.retention(op.task_id,grip)
+                opening=effect['role']=='aperture' and params.get('opening')==1
+                if state.get('retention_failed') or (monitor and monitor['monitor_status']=='LOST'):
+                    # Preserve the original explicit, empty-gripper reset. A possible
+                    # other payload must not be dropped as a side effect of a FAIL.
+                    if not (opening and not state.get('retention_pending') and not state.get('verified')):
+                        raise AgenticError('precondition_failed','Confirmed grasp failure. Stop this attempt and recover safely.',
+                            dict(command_may_have_been_sent=False,grip_operation=grip,
+                                 reason=(monitor or {}).get('reason'),reobserve_before_replanning=True))
+                elif monitor:
                     fresh=(not self.world.error and monitor['last_processed_step']==self.world.latest_device_step
                            and self.world.latest_perception_step==self.world.latest_device_step)
-                    safe=fresh and mode=='CONSISTENT'
-                    if fresh and effect['role']=='cartesian':
-                        safe=self.world.permits_segment(monitor,params)
-                        if safe and params.get('_reuse_only'):return
-                    if (safe and effect['role']=='aperture' and params['opening']>state.get('opening',1)
-                            and monitor.get('plan_operation')):
-                        safe=self.world.permits_segment(monitor,params,release=True)
-                        if not safe:
-                            raise AgenticError('pose_precondition','Opening requires the checked, reached release pose',
-                                               {'command_may_have_been_sent':False})
-                    state['transport_needs_check']=not safe
+                    if not fresh or state.get('release_attempt'):
+                        raise AgenticError('precondition_unknown','A current measured scene and active grip are required',
+                            dict(command_may_have_been_sent=False,grip_operation=grip))
+                    if effect['role']=='cartesian':
+                        if not self.world.permits_segment(monitor,params):
+                            raise AgenticError('pose_precondition',
+                                'No checked segment from the measured TCP. Recheck the remaining route with placement.plan.',
+                                dict(command_may_have_been_sent=False,grip_operation=grip,
+                                     measured_position_m=self.world.robot.get('tcp_position_m'),recheck='placement.plan'))
+                        return
+                    if not opening or not self.world.permits_segment(monitor,params,release=True):
+                        raise AgenticError('pose_precondition','Opening requires the checked, reached release pose',
+                                           {'command_may_have_been_sent':False})
+                    # Only this explicit release at the planned endpoint is authorized.
+                    if state.get('pose_unreached'):
+                        raise AgenticError('pose_precondition','Release pose was not reached',
+                                           {'command_may_have_been_sent':False})
+                    state.update(verified=False)
                     self.save(db,device,state)
-                    if not safe:
-                        raise AgenticError('precondition_unknown','Transport requires current retention and a checked segment',
-                            dict(command_may_have_been_sent=False,monitor_status=mode,reason=monitor['reason'],
-                                 grip_operation=state['grip_operation'],observation_step=monitor['last_processed_step']))
+                    return
+                elif state.get('verified'):
+                    raise AgenticError('precondition_unknown','Missing current grasp binding',
+                                       {'command_may_have_been_sent':False})
             if effect['role']=='aperture':
                 if state.get('pose_unreached'):
                     raise AgenticError('pose_precondition','Gripper actuation requires a confirmed tip position after a missed movement',
@@ -81,7 +96,7 @@ class EffectState:
                     raise AgenticError('precondition_unknown','Keep holding until retention or actual loss is confirmed',
                                        {'command_may_have_been_sent':False,'grip_operation':state['grip_operation']})
                 if params['opening'] < state.get('opening',1):
-                    for field in ('release_attempt','evidence','verified_at','observed_at','observation_waypoint'):
+                    for field in ('release_attempt','evidence','verified_at','observed_at','observation_waypoint','retention_failed'):
                         state.pop(field,None)
                     state['retention_pending']=effect['device']=='ladder'
                     state.update(owner=op.task_id,verified=False,transport_needs_check=False,grip_operation=op.id,
@@ -152,15 +167,14 @@ class EffectState:
                     result['target_reached']=result['target_reached'] and error<effect['position_resolution_m']
                 monitor=(self.world and effect['device']=='ladder' and
                          self.world.retention(op.task_id,state.get('grip_operation')))
-                if monitor and state.get('verified'):
-                    state['transport_needs_check']=(monitor['monitor_status']!='CONSISTENT'
-                        or monitor['last_processed_step']!=self.world.latest_device_step)
+                if monitor:
+                    state['transport_needs_check']=monitor['monitor_status']=='LOST'
                 elif previous and state.get('verified') and effect.get('visual_retention_requires_inspection'):
                     axis=effect['inspection_axis']
                     if any(abs(previous[i]-result['position_m'][i])>effect['position_resolution_m'] for i in range(3) if i!=axis):
                         state['transport_needs_check']=True
                 state.update(position=result['position_m'],commanded_position=params['position_m'],pose_unreached=result.get('target_reached') is False)
-                if state['pose_unreached'] and state.get('owner')==op.task_id and state.get('verified'):
+                if not monitor and state['pose_unreached'] and state.get('owner')==op.task_id and state.get('verified'):
                     state.update(verified=False,transport_needs_check=False,retention_invalidated_by=op.id,
                                  probe_origin=result['position_m'],probe_issued=False)
             elif params['opening']==1 and result.get('target_reached'):
@@ -185,6 +199,7 @@ class EffectState:
                    (grip_id is None or grip_id==s.get('grip_operation'))]
             if len(owned)!=1:return False
             for dev,state in owned:
+                if state.get('retention_failed'):return False
                 raw=db.execute('SELECT body FROM native_operations WHERE id=?',(state['grip_operation'],)).fetchone()
                 if not raw:continue
                 op=json.loads(raw[0])
@@ -219,6 +234,6 @@ class EffectState:
                     # An inconclusive view cannot revoke an earlier fact or authorize opening.
                     state['retention_pending']=uncertain
                     if not uncertain:
-                        state.update(verified=False,transport_needs_check=False)
+                        state.update(verified=False,transport_needs_check=False,retention_failed=True)
                     self.save(db,device,state)
                     return bool(state.get('observation_waypoint'))

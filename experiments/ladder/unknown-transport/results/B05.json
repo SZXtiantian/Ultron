@@ -1,0 +1,275 @@
+{
+  "sources": {
+    "trace.json": "bc552bba114719249251316925dfdc0347600edf27354d4d78a8ad4d917dbf43",
+    "world-history.jsonl": "70237c81e13c4a10d779d0dead7919115679bbcb0e049aa5f177646d5a84b55f"
+  },
+  "mode": "offline admission only",
+  "results": [
+    {
+      "case": "B05",
+      "episode": "20261213T173148Z-all10_plate-fdd97a",
+      "step": 38,
+      "grip": "6ba4f79d6baf40efaa30efc850e4f18c",
+      "plan": "893b18c01ba742409959de404cdfabf3",
+      "candidate": "7f6b13621bb84009b6e678cb825ada72-566",
+      "close_step": 30,
+      "lift_id": "c6d970bd53f84ca385596cf950807c1f",
+      "lift_step": 38,
+      "measured_lift_mm": 45.43219770288115,
+      "target_reached": true,
+      "tcp_error_mm": 0.06755772352177915,
+      "verification_id": "4b10155d08ed48eb9587e353fbc7e846",
+      "archived_status": "UNKNOWN",
+      "archived_reason": "The gripper closed and lifted, but the eggplant is hidden by the arm and no exposed source surface confirms retention.",
+      "waited_for_stream": false,
+      "current_status": "UNKNOWN",
+      "monitor_status": "OCCLUDED",
+      "waypoint": "transit",
+      "input": {
+        "position_m": [
+          0.39494283160803456,
+          0.1728170334394977,
+          0.06535101834986358
+        ],
+        "orientation_xyzw": [
+          0.8856685275701301,
+          0.2119777018448213,
+          0.398923980474076,
+          -0.10731435595979165
+        ],
+        "speed_scale": 1.0
+      },
+      "decision": {
+        "allowed": true
+      },
+      "historical_same_command": {
+        "id": "2eeeed31305745c18cdc883bd37db69f",
+        "state": "succeeded",
+        "error": null
+      }
+    },
+    {
+      "case": "B05",
+      "episode": "20261213T173148Z-all10_plate-fdd97a",
+      "step": 54,
+      "grip": "6ba4f79d6baf40efaa30efc850e4f18c",
+      "plan": "893b18c01ba742409959de404cdfabf3",
+      "candidate": "7f6b13621bb84009b6e678cb825ada72-566",
+      "close_step": 30,
+      "lift_id": "c6d970bd53f84ca385596cf950807c1f",
+      "lift_step": 38,
+      "measured_lift_mm": 45.43219770288115,
+      "target_reached": true,
+      "tcp_error_mm": 0.06755772352177915,
+      "verification_id": "de5bd7009cf34bcdb34a65b0c5e58879",
+      "archived_status": "FAIL",
+      "archived_reason": "target_remains_at_source_after_inspection",
+      "waited_for_stream": false,
+      "current_status": "FAIL",
+      "monitor_status": "LOST",
+      "waypoint": "release",
+      "input": {
+        "position_m": [
+          0.39494283160803456,
+          0.1728170334394977,
+          0.03775356096103067
+        ],
+        "orientation_xyzw": [
+          0.8856685275701301,
+          0.2119777018448213,
+          0.398923980474076,
+          -0.10731435595979165
+        ],
+        "speed_scale": 1.0
+      },
+      "decision": {
+        "allowed": false,
+        "code": "precondition_failed",
+        "reason": "precondition_failed: Confirmed grasp failure. Stop this attempt and recover safely.",
+        "details": {
+          "command_may_have_been_sent": false,
+          "grip_operation": "6ba4f79d6baf40efaa30efc850e4f18c",
+          "reason": "target_remains_at_source_after_inspection",
+          "reobserve_before_replanning": true
+        }
+      },
+      "historical_same_command": null
+    },
+    {
+      "case": "B05",
+      "episode": "20261213T173148Z-all10_plate-fdd97a",
+      "step": 111,
+      "grip": "1aa0711f5bcc477eb425baa7547abdab",
+      "plan": "4fd749f2a4d749fe843055ecf1f8399e",
+      "candidate": "7137d1ea363d4d64b87a1824a603228e-521",
+      "close_step": 104,
+      "lift_id": "e3fb5ebed13746868ab6abe7fce77a0e",
+      "lift_step": 111,
+      "measured_lift_mm": 38.39606845930304,
+      "target_reached": true,
+      "tcp_error_mm": 0.0704515678871568,
+      "verification_id": "09245e20b6b44baea75bcd1f8f99f9c5",
+      "archived_status": "UNKNOWN",
+      "archived_reason": "truncated_verifier_response",
+      "waited_for_stream": false,
+      "current_status": "UNKNOWN",
+      "monitor_status": "OCCLUDED",
+      "waypoint": "transit",
+      "input": {
+        "position_m": [
+          0.4359229450564246,
+          0.17330608695608962,
+          0.061879404389176045
+        ],
+        "orientation_xyzw": [
+          0.9378968949444706,
+          -0.2570794975860428,
+          0.09933616016952138,
+          0.21069379121655124
+        ],
+        "speed_scale": 1.0
+      },
+      "decision": {
+        "allowed": true
+      },
+      "historical_same_command": {
+        "id": "c8e65c2c8dfe46638447dcf1d387fedc",
+        "state": "succeeded",
+        "error": null
+      }
+    },
+    {
+      "case": "B05",
+      "episode": "20261213T173148Z-all10_plate-fdd97a",
+      "step": 126,
+      "grip": "1aa0711f5bcc477eb425baa7547abdab",
+      "plan": "4fd749f2a4d749fe843055ecf1f8399e",
+      "candidate": "7137d1ea363d4d64b87a1824a603228e-521",
+      "close_step": 104,
+      "lift_id": "e3fb5ebed13746868ab6abe7fce77a0e",
+      "lift_step": 111,
+      "measured_lift_mm": 38.39606845930304,
+      "target_reached": true,
+      "tcp_error_mm": 0.0704515678871568,
+      "verification_id": "03777928c31c4a01bec2b301ebe98a62",
+      "archived_status": "FAIL",
+      "archived_reason": "The target carrot remains visible on the table at the source while the lifted gripper is empty.",
+      "waited_for_stream": false,
+      "current_status": "FAIL",
+      "monitor_status": "LOST",
+      "waypoint": "release",
+      "input": {
+        "position_m": [
+          0.4359229450564246,
+          0.17330608695608962,
+          0.039638085511719295
+        ],
+        "orientation_xyzw": [
+          0.9378968949444706,
+          -0.2570794975860428,
+          0.09933616016952138,
+          0.21069379121655124
+        ],
+        "speed_scale": 1.0
+      },
+      "decision": {
+        "allowed": false,
+        "code": "precondition_failed",
+        "reason": "precondition_failed: Confirmed grasp failure. Stop this attempt and recover safely.",
+        "details": {
+          "command_may_have_been_sent": false,
+          "grip_operation": "1aa0711f5bcc477eb425baa7547abdab",
+          "reason": "The target carrot remains visible on the table at the source while the lifted gripper is empty.",
+          "reobserve_before_replanning": true
+        }
+      },
+      "historical_same_command": null
+    },
+    {
+      "case": "B05",
+      "episode": "20261213T173148Z-all10_plate-fdd97a",
+      "step": 176,
+      "grip": "9e3a5dce33864ad797e9cd9e56ec9fe6",
+      "plan": "2a5917c1dc314d1896f8d5116dc0f9c3",
+      "candidate": "686616f0c504405e997bd8a5da44f997-647",
+      "close_step": 168,
+      "lift_id": "aaac46b9ae024399b8f217889e51dbbf",
+      "lift_step": 176,
+      "measured_lift_mm": 74.91155234593325,
+      "target_reached": true,
+      "tcp_error_mm": 0.06457249863263742,
+      "verification_id": "b3103f654d65423582f62a532a71c755",
+      "archived_status": "FAIL",
+      "archived_reason": "target_remains_at_source_after_inspection",
+      "waited_for_stream": true,
+      "current_status": "FAIL",
+      "monitor_status": "LOST",
+      "waypoint": "transit",
+      "input": {
+        "position_m": [
+          0.431431806323162,
+          0.12394210374126297,
+          0.09939665724235891
+        ],
+        "orientation_xyzw": [
+          0.9091353080867542,
+          0.2703510356347404,
+          0.19002154906841998,
+          -0.25352538336597336
+        ],
+        "speed_scale": 1.0
+      },
+      "decision": {
+        "allowed": false,
+        "code": "precondition_failed",
+        "reason": "precondition_failed: Confirmed grasp failure. Stop this attempt and recover safely.",
+        "details": {
+          "command_may_have_been_sent": false,
+          "grip_operation": "9e3a5dce33864ad797e9cd9e56ec9fe6",
+          "reason": "target_remains_at_source_after_inspection",
+          "reobserve_before_replanning": true
+        }
+      },
+      "historical_same_command": null
+    },
+    {
+      "case": "B05",
+      "episode": "20261213T173148Z-all10_plate-fdd97a",
+      "step": 232,
+      "grip": "d6908fbc02f0417fb1a67d20c8c47b0e",
+      "plan": "caf0b5d8c9294994b7e5974332d286f9",
+      "candidate": "dcfc9b9a1b0946119275252ddfae8204-752",
+      "close_step": 224,
+      "lift_id": "5c052271c68442b081ea03e14ed5b554",
+      "lift_step": 232,
+      "measured_lift_mm": 74.76035888056684,
+      "target_reached": true,
+      "tcp_error_mm": 0.17690988379495354,
+      "verification_id": "f3c5d8859ef442be815b23d87684fbc7",
+      "archived_status": "UNKNOWN",
+      "archived_reason": "truncated_verifier_response",
+      "waited_for_stream": false,
+      "current_status": "UNKNOWN",
+      "monitor_status": "OCCLUDED",
+      "waypoint": "transit",
+      "input": {
+        "position_m": [
+          0.40688880824056883,
+          0.16017059607538886,
+          0.08202830425596297
+        ],
+        "orientation_xyzw": [
+          0.9787217664323886,
+          0.20519187096828434,
+          0.0,
+          0.0
+        ],
+        "speed_scale": 1.0
+      },
+      "decision": {
+        "allowed": true
+      },
+      "historical_same_command": null
+    }
+  ]
+}

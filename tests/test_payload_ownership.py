@@ -1,0 +1,169 @@
+"""Grip-local physical attribution with calibrated synthetic depth and real SWS selection logic."""
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from types import SimpleNamespace as NS
+import sys
+import unittest
+
+import numpy as np
+
+import test_unknown_transport as checked
+from agentic.kernel.services.world_state import WorldState
+
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'agentic/adapters'))
+from instance_geometry import payload_scene
+sys.path.pop(0)
+
+
+class PayloadTests(unittest.TestCase):
+    def setUp(self):
+        tmp=TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        w=self.w=WorldState.__new__(WorldState)
+        w.root=Path(tmp.name)
+        w.reset(None)
+        w.episode='e'
+        w.session_id='s'
+        w._grip_fence['owner']='g'
+        w.kernel=NS(catalog=NS(get=lambda _:NS(metadata={'physical_contract':{'position_resolution_m':.005}})))
+        self.store=w.root/'var/data/photos'
+        self.rel=dict(episode_id='e',owner_acb='owner',grip_operation_id='g',subject='a',
+                      source_handle='src',candidate='c',plan_operation='plan',initial_verification_id='pass',
+                      status='PASS',monitor_status='CONSISTENT',close_step=0,anchor_step=1)
+        w.bindings['g']=dict(owner_acb='owner',handle='src',candidate='c',plan_operation='plan')
+        self.intr=np.array([[500.,0,100],[0,500.,50],[0,0,1]])
+        self.cam=np.diag([1.,-1.,-1.,1.])
+        self.cam[2,3]=.6
+        self.grid=np.indices((6,6)).reshape(2,-1).T*.001+[.0,-.003]
+        for s,x in enumerate([-.075,-.050,-.025,.0]):
+            f=dict(episode_id='e',artifact_id=str(s),step=s,camera_id='rgb',tcp_position_m=[x,0,.1],
+                   tcp_orientation_xyzw=[0,0,0,1],gripper_opening=.3)
+            w.frames[s]=f
+            folder=self.store/str(s)
+            folder.mkdir(parents=True)
+            depth=np.full((100,200),.6)
+            depth[45:55,98+round(1000*x):116+round(1000*x)]=.5
+            np.savez(folder/'rgbd.npz',depth_m=depth,base_from_camera=self.cam,intrinsics=self.intr)
+        w.robot=w.frames[3]
+        w.latest_device_step=w.latest_perception_step=3
+        self.core=self.item(3,'a',0)
+        self.part=self.item(3,'b',.008)
+        w.objects['b']=self.item(2,'b',.008)
+        w.resources['src']=NS(episode='e',artifact='0',instance='a'*31+'0',producer_object='a',cloud=self.item(0,'a',0)['instance']['point_cloud_ref'])
+
+    def item(self,s,name,dx,extra=()):
+        w=self.w
+        xx=self.grid+[dx+w.frames[s]['tcp_position_m'][0],0]
+        points=np.column_stack((xx,np.full(len(xx),.1)))
+        if len(extra):points=np.vstack((points,extra))
+        iid=(name*31)+str(s)
+        folder=self.store/str(s)/('instance-'+iid)
+        folder.mkdir(exist_ok=True)
+        ref=folder/'points.npy'
+        np.save(ref,points)
+        i=dict(object_id=name,instance_id=iid,observation_id=str(s),step=s,frame_id='base',name='object',
+               support_z_m=0.,center_m=points.mean(0).tolist(),extent_m=[.02,.01,.01],yaw_rad=0.,
+               point_cloud_ref=ref.relative_to(self.store).as_posix())
+        (folder/'instance.json').write_text(json.dumps(i))
+        w.resources[iid]=NS(episode='e',session_id='s',artifact=str(s),instance=iid,producer_object=name)
+        return dict(object_id=name,track_id=ord(name),status='observed',visible=True,category='object',
+                    session_id='s',artifact_id=str(s),instance=i,first_seen_step=1,last_seen_step=s,resource_handle=iid)
+
+    def sample(self):
+        return self.w._payload_geometry(self.rel,self.w.robot,[self.core,self.part],self.core)
+
+    def test_motion_attribution_keeps_distinct_tracks(self):
+        sample=self.sample()
+        self.assertEqual([v['count'] for v in sample['members']],[36,36])
+        self.assertFalse(self.w.object_aliases)
+        self.assertEqual(self.w._payload_input(dict(self.rel,payload=sample)),sample)
+
+    def test_preexisting_identical_object_stays_external(self):
+        self.part['first_seen_step']=0
+        self.assertEqual(len(self.sample()['members']),1)
+
+    def test_static_support_contradicts_motion(self):
+        for k in [1,2]:
+            path=self.store/str(k)/'rgbd.npz'
+            with np.load(path) as d: z=d['depth_m']
+            z[45:55,108:115]=.5
+            np.savez(path,depth_m=z,base_from_camera=self.cam,intrinsics=self.intr)
+        self.assertEqual(len(self.sample()['members']),1)
+
+    def test_small_drift_is_not_a_baseline(self):
+        for i in range(3):self.w.frames[i]['tcp_position_m']=[-.001*i,0,.1]
+        self.assertIsNone(self.sample())
+
+    def test_independent_motion_or_identity_conflict(self):
+        self.part['status']='identity_uncertain'
+        self.assertEqual(len(self.sample()['members']),1)
+        self.part['status']='observed'
+        self.w.objects['b']=self.item(2,'b',.04)
+        self.assertEqual(len(self.sample()['members']),1)
+
+    def test_mixed_cloud_neighbour_and_plate_survive(self):
+        import cv2
+        # One unsupported point in the same voxel as a selected point.
+        external=np.array([[.0081,-.002,.093],[.022,0,0]])
+        self.part=self.item(3,'b',.008,extra=external)
+        cloud=lambda i: self.w._array('3',i['instance']['point_cloud_ref'])
+        # Add a close but unassigned background return outside the two masks.
+        xyz=np.vstack((cloud(self.core),cloud(self.part),[.00801,-.002,.10005])).reshape(-1,1,3)
+        mask=np.zeros(xyz.shape[:2],dtype='uint8')
+        mask[37]=255
+        folder=self.store/'3'/'instance-plate'
+        folder.mkdir()
+        cv2.imwrite(str(folder/'mask.png'),mask)
+        sample=self.sample()
+        self.assertEqual(sample['members'][1]['total'],38)
+        body,scene=payload_scene(self.store,'3',xyz,self.w.robot,sample,'g')
+        self.assertTrue(scene.exact_obstacles)
+        for point in [*external,xyz[37,0],xyz[-1,0]]:
+            self.assertTrue((scene.points==point).all(axis=1).any(),point)
+        self.assertGreaterEqual(body.points_m[:,0].max(),.013-1.e-7)
+
+    def test_slip_invalidates_old_surface(self):
+        s=self.sample()
+        s['source_registered']=False
+        s['history']=[dict(s,step=2,artifact='2',position=[.1,0,.1],
+                        members=[dict(s['members'][1],instance_id='b'*31+'2')])]
+        xyz=np.vstack([self.w._array('3',a['instance']['point_cloud_ref']) for a in [self.core,self.part]])
+        _,scene=payload_scene(self.store,'3',xyz.reshape(-1,1,3),self.w.robot,s,'g')
+        self.assertEqual(scene.payload_stats['historical'],0)
+
+    def test_wrong_primary_and_shifted_contact(self):
+        self.core['object_id']='other'
+        self.assertIsNone(self.sample())
+        self.core['object_id']='a'
+        self.item(0,'a',.06)
+        self.assertFalse(self.sample()['source_registered'])
+
+    def test_unseen_instance_does_not_gain_membership(self):
+        self.w.objects.clear()
+        self.assertEqual(len(self.sample()['members']),1)
+
+    def test_scope_and_stale_frame(self):
+        s=self.sample()
+        for field,value in [('episode_id','other'),('owner_acb','x'),('grip_operation_id','later'),
+                            ('subject','wrong'),('artifact','0'),('session_id','late')]:
+            with self.subTest(field=field),self.assertRaises(ValueError):
+                self.w._payload_input(dict(self.rel,payload=dict(s,**{field:value})))
+
+    def test_loss_or_wrong_grip_cannot_subtract(self):
+        s=self.sample()
+        for state in ('LOST','OCCLUDED','SUSPECTED_LOSS'):
+            with self.assertRaises(ValueError):self.w._payload_input(dict(self.rel,payload=s,monitor_status=state))
+        self.w._grip_fence['owner']='other'
+        self.assertIsNone(self.sample())
+
+    def test_release_discards_membership(self):
+        r=checked.CheckedTransport()
+        r.setUp()
+        self.addCleanup(r.doCleanups)
+        r.move('inspection')
+        r.verify('PASS')
+        r.w.retention(r.owner,'grip')['payload']=self.sample()
+        r.record('opened','robot.set_gripper',dict(target_opening=1,target_reached=True,command_completed=True))
+        self.assertIsNone(r.w.retention(r.owner,'grip'))
+        self.assertFalse(any(v.get('payload') for v in r.w.relations.values()))

@@ -142,7 +142,7 @@ def _natural_paths(result,info,target,dst,dst_info,scene,model,stamp,control,sta
                       evaluated=sum(rejected.values())+len(found),rejected=dict(rejected),feasible=len(found))
 
 
-def remaining_plan(args,info,target,dst,dst_info,scene,model,stamp,original):
+def remaining_plan(args,info,target,dst,dst_info,scene,model,stamp):
     """One already verified load, at the actual measured TCP. No pickup prefix."""
     held=args['_held']
     t=stamp['proprioception']
@@ -150,28 +150,12 @@ def remaining_plan(args,info,target,dst,dst_info,scene,model,stamp,original):
     start=flange[:3,3]+flange[:3,:3]@model.tip_offset
     rot=Rotation.from_matrix(flange[:3,:3])
     if info['object_id']==dst_info['object_id']:raise ValueError('destination_is_payload')
-    # The bound contact observation describes the carried body, even when
-    # the live mask now includes distant table returns. Transform the entire
-    # original cloud with measured poses, retaining unassociated scene points.
-    from dataclasses import replace
-    contact=held['contact']
-    change=rot*Rotation.from_quat(contact['orientation_xyzw']).inv()
-    def attached(points):
-        return start+change.apply(points-np.asarray(contact['position_m']))
-    body=attached(original.points_m)
-    center=attached(original.center_m)
-    axis=change.apply([math.cos(original.yaw_rad),math.sin(original.yaw_rad),0.])
-    target=replace(original,points_m=body,center_m=center,yaw_rad=math.atan2(axis[1],axis[0]),
-                   top_m=float(body[:,2].max()))
-    # A stray return in the live mask outside the carried box remains an obstacle.
-    basis=Rotation.from_euler('z',target.yaw_rad).as_matrix()
-    box=(body-center)@basis
-    local=(scene.held_points-center)@basis
-    scene.held_points=scene.held_points[np.all((local>=box.min(0)-.003)&(local<=box.max(0)+.003),axis=1)]
-    if not len(scene.held_points):raise ValueError('no_observed_payload_at_bound_pose')
+    # The same measured, grip-bound geometry as the fixed-path check.
+    if scene.payload_stats['grip']!=held['grip_operation_id']:raise ValueError('payload_binding_mismatch')
     c=dict(candidate_id=held['candidate_id'],position_m=start.tolist(),orientation_xyzw=rot.as_quat().tolist())
     paths,search=_natural_paths(dict(candidates=[c]),info,target,dst,dst_info,scene,model,stamp,
         t['control_cost'],start,rot,None,None,held)
+    search['payload']=scene.payload_stats
     if not paths:
         return dict(status='UNKNOWN',reason='no_checked_remaining_path',placement_search=search)
     path=paths[0]

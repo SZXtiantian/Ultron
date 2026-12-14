@@ -379,6 +379,79 @@ def local_retreat(store, params, load):
     return decision
 
 
+def _point_keys(points):
+    # Match the stored float32 triplet, never a radius around a loaded point.
+    return np.ascontiguousarray(points,dtype='<f4').view('V12').reshape(-1)
+
+
+def payload_scene(store,frame,xyz,stamp,sample,grip):
+    """Partition exact observations before voxelization. Never carve a box or a radius."""
+    from scipy.spatial import cKDTree
+    from scipy.spatial.transform import Rotation
+    if (not sample or sample['episode_id']!=stamp['episode_id'] or sample['step']!=stamp['step']
+            or sample['artifact']!=frame or sample['grip_operation_id']!=grip):
+        raise ValueError('payload_binding_mismatch')
+
+    def selected(view):
+        chunks=[]
+        for m in view['members']:
+            obj,info=detection(store,view['artifact'],m['instance_id'])
+            if (info['observation_id']!=view['artifact'] or info['step']!=view['step']
+                    or info['object_id']!=m['object_id'] or len(obj.points_m)!=m['total']):
+                raise ValueError('payload_source_mismatch')
+            valid=np.unpackbits(np.frombuffer(bytes.fromhex(m['selection']),dtype='u1'))[:m['total']].astype(bool)
+            if len(valid)!=m['total'] or valid.sum()!=m['count']:raise ValueError('payload_selection_mismatch')
+            chunks.append(obj.points_m[valid])
+        return np.vstack(chunks)
+
+    live=selected(sample)
+    folder=store/frame
+    # Sharing a measured return with any other instance vetoes subtraction.
+    member_ids={m['instance_id'] for m in sample['members']}
+    protected=np.zeros(xyz.shape[:2],dtype=bool)
+    for path in folder.glob('instance-*/mask.png'):
+        if path.parent.name[9:] in member_ids:continue
+        mask=cv2.imread(str(path),0)
+        if mask is None or mask.shape!=protected.shape:raise ValueError('invalid_scene_mask')
+        protected|=mask>0
+    foreign=xyz[protected&np.isfinite(xyz).all(2)]
+    live=live[~np.isin(_point_keys(live),_point_keys(foreign))]
+    scene=Scene(xyz)
+    matched=np.isin(_point_keys(scene.points),_point_keys(live))
+    live=scene.points[matched]
+    if len(live)<24:raise ValueError('no_confirmed_payload_surface')
+    scene.points=scene.points[~matched]
+    scene.protected=protected_points(folder,xyz)
+    scene.protected=scene.protected[~np.isin(_point_keys(scene.protected),_point_keys(live))]
+    scene.claimed=live
+    scene.held_points=np.empty((0,3))  # Already partitioned. Do not remove neighbours within 3 mm.
+    scene.exact_obstacles=True
+    rot=Rotation.from_quat(sample['orientation'])
+    local=rot.inv().apply(live-sample['position'])
+    measured=cKDTree(local)
+    fused=[local]
+    for old in sample.get('history',[]):
+        if (old['step']!=sample['step']-1 or any(old[k]!=sample[k] for k in
+                ('episode_id','owner_acb','subject','grip_operation_id','session_id'))):
+            raise ValueError('payload_history_mismatch')
+        prior=Rotation.from_quat(old['orientation']).inv().apply(selected(old)-old['position'])
+        distance=measured.query(prior)[0]
+        # Reconfirm in the current wrist frame. A slide/rotation invalidates old registration.
+        if np.median(distance)<=sample['error_m'] and np.median(cKDTree(prior).query(local)[0])<=sample['error_m']:
+            fused.append(prior[distance<=sample['error_m']])
+    if sample.get('source_registered'):
+        source=sample['source']
+        original,_=detection(store,source['artifact'],source['instance'])
+        fused.append(Rotation.from_quat(source['orientation']).inv().apply(original.points_m-source['position']))
+    body=rot.apply(np.vstack(fused))+sample['position']
+    center,extent,yaw=fit_box(body,float(body[:,2].min()))
+    # Collision bounds in refine_paths use all measured extrema, never percentile-clipped points.
+    target=Detection('payload',center,extent,yaw,float(body[:,2].max()),body)
+    scene.payload_stats=dict(step=sample['step'],grip=grip,live=len(live),historical=len(body)-len(live),
+                             extent_m=np.ptp(body,axis=0).tolist(),external=len(scene.points))
+    return target,scene
+
+
 def check_selected_scene(store,params,load):
     """Revalidate a selected suffix, using this exposure's depth and measured joints."""
     from ladder_kinematics import WidowXModel
@@ -401,7 +474,19 @@ def check_selected_scene(store,params,load):
     dst,_=detection(store,params['destination_frame'],params['destination'])
     rejected=Counter()
     from observed_collision import ObservedCollision
-    if params.get('changed_instances'):
+    if params.get('payload'):
+        current,scene=payload_scene(store,folder.name,xyz,stamp,params['payload'],params['grip_operation_id'])
+        # Both fixed and replanned suffixes are based at the measured TCP.
+        route['resume_from']=dict(position_m=start.tolist(),orientation_xyzw=rot.as_quat().tolist())
+        if params.get('changed_instances'):
+            # This is the supplemental change-set check on an already fully checked
+            # route. Keep all ambiguous returns, including neighbours in the same voxel.
+            changed=np.vstack([detection(store,folder.name,k)[0].points_m for k in params['changed_instances']])
+            scene.points=changed[~np.isin(_point_keys(changed),_point_keys(scene.claimed))]
+            scene.protected=scene.points
+            scene.payload_stats.update(changed_external=len(scene.points))
+        obstacle=ObservedCollision(model.urdf,model,scene,scene.held_points,protected=scene.protected)
+    elif params.get('changed_instances'):
         # Additional check for newly observed obstacles. The original full-scene check
         # and measured route authorization still apply. Never subtract the payload here.
         moved=np.vstack([detection(store,folder.name,k)[0].points_m for k in params['changed_instances']])
@@ -413,6 +498,7 @@ def check_selected_scene(store,params,load):
     paths=refine_paths([route],[{}],current,scene,model,stamp,state['control_cost'],
                        start,rot,None,dst,rejections=rejected,obstacle=obstacle,fixed_from=params['stage'])
     return dict(status='PASS' if paths else 'UNKNOWN',scene=folder.name,
+                payload=getattr(scene,'payload_stats',None),
                 reason='checked_current_scene' if paths else next(iter(rejected),'path_not_feasible'))
 
 
@@ -559,10 +645,10 @@ def plan(store, params, load, segment):
             if params.get('_held'):
                 from transfer_planning import remaining_plan
                 held=params['_held']
-                original,_=detection(store,held['before'],held['instance_id'])
-                scene.protected=protected_points(store/params['before'],xyz)
-                scene.held_points=obj.points_m
-                return remaining_plan(params,info,obj,dst,dst_info,scene,model,metadata,original)
+                if not held.get('payload'):
+                    return dict(status='UNKNOWN',reason='no_confirmed_payload_surface')
+                target,scene=payload_scene(store,params['before'],xyz,metadata,held['payload'],held['grip_operation_id'])
+                return remaining_plan(params,info,target,dst,dst_info,scene,model,metadata)
             point,above,orientation=placement_candidate(scene,obj,dst,model,yaw)
             result.update(release_m=point, approach_m=above, retreat_m=above,**orientation)
         elif kind=='push.plan':

@@ -78,8 +78,12 @@ class ObservedCollision:
         self.model=model
         points=scene.points
         points=points[(np.linalg.norm(points[:,:2],axis=1)<.65)&(points[:,2]>-.025)&(points[:,2]<.65)]
-        _,idx=np.unique(np.floor(points/.0025).astype(int),axis=0,return_index=True)
-        points=points[idx]
+        # Grip-scoped inputs are already partitioned. Keep every remaining return,
+        # including a different object's point sharing the same voxel.
+        exact=getattr(scene,'exact_obstacles',False)
+        if not exact:
+            _,idx=np.unique(np.floor(points/.0025).astype(int),axis=0,return_index=True)
+            points=points[idx]
         moving=np.zeros(len(points),dtype=bool)
         ids=cKDTree(points)
         self.removed={}
@@ -101,6 +105,7 @@ class ObservedCollision:
             # at capture FK, never the interior of that hull or a scene mask.
             captured=self.poses(model.current,model.opening_fraction)
             claimed=cKDTree(protected).query(points,distance_upper_bound=1e-7)[0]<1e-7
+            if exact:moving &= ~claimed
             for name,surface in robot_meshes(path,visual_only=True)[1].items():
                 pose=captured[name]
                 local=(points-pose[:3,3])@pose[:3,:3]

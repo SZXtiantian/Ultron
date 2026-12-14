@@ -136,7 +136,7 @@ class WorldState:
                 for key,rel in self.relations.items():
                     if (rel.get('grip_operation_id')==gid and rel.get('owner_acb')==owner
                             and rel.get('episode_id')==self.episode and rel['status']!='FAIL'):
-                        lost=dict(rel,status='FAIL',monitor_status='LOST',reason=event['failure_type'],
+                        lost=dict(rel,payload=None,status='FAIL',monitor_status='LOST',reason=event['failure_type'],
                                   observed_step=event['observed_step'],evidence_refs=list(refs))
                         self.commit(self.latest_device_step,[('relation',key,lost)],operation)
                         break
@@ -655,10 +655,10 @@ class WorldState:
             source_handle=result.get('resource_handle'),
             status=status,last_processed_step=step)
         if status=='FAIL':
-            return {**(old or {}),**relation,'monitor_status':'LOST','reason':result['reason']}
+            return {**(old or {}),**relation,'payload':None,'monitor_status':'LOST','reason':result['reason']}
         if status!='PASS':
             if old:
-                return dict(old,status='UNKNOWN',
+                return dict(old,status='UNKNOWN',payload=None,
                             reason=result['reason'],evidence_refs=refs,observed_step=step)
             return relation
         if old and old.get('initial_verification_id'):
@@ -674,10 +674,18 @@ class WorldState:
         if old:
             relation={**old,**relation}
             if not relation['source_handle']:relation['source_handle']=old['source_handle']
-        return dict(relation,initial_verification_id=op.id,anchor_step=step,anchor_artifact_id=frame['artifact_id'],
+        held=dict(relation,initial_verification_id=op.id,anchor_step=step,anchor_artifact_id=frame['artifact_id'],
             anchor_point_cloud_ref=instance.get('point_cloud_ref'),last_positive_step=step,
             monitor_status='CONSISTENT',reason='initial_verification',candidate=relation.get('candidate',attempt.get('candidate')),
             plan_operation=relation.get('plan_operation',attempt.get('plan_operation')),empty_checked=empty_checked)
+        if self.latest_perception_step==step and instance:
+            peers=[p for p in self.objects.values() if p.get('artifact_id')==frame['artifact_id']]
+            primary=[p for p in peers if self.canonical(p['object_id'])==oid]
+            if len(primary)==1:
+                try:held['payload']=self._payload_geometry(held,frame,peers,primary[0])
+                except (ValueError,KeyError,TypeError,OSError) as exc:
+                    held['payload_unavailable']=str(exc)
+        return held
 
     @staticmethod
     def gripper_frame(points,robot):
@@ -686,17 +694,196 @@ class WorldState:
         return Rotation.from_quat(robot['tcp_orientation_xyzw']).inv().apply(
             points-np.asarray(robot['tcp_position_m']))
 
+    def _payload_geometry(self,rel,frame,peers,primary):
+        """Per-exposure membership, never an alias. Raw depth can predate a new track."""
+        import numpy as np
+        from scipy.spatial import cKDTree
+        from scipy.spatial.transform import Rotation
+        step=frame['step']
+        if (not primary.get('visible') or not primary.get('instance') or primary.get('status')!='observed'
+                or self.canonical(primary['object_id'])!=rel['subject'] or primary['artifact_id']!=frame['artifact_id']
+                or primary['session_id']!=self.session_id
+                or not self._carrying(rel) or rel['status']!='PASS' or rel['monitor_status']!='CONSISTENT'
+                or self._grip_fence.get(rel['owner_acb'])!=rel['grip_operation_id']
+                or frame['episode_id']!=self.episode or not primary.get('resource_handle')):
+            return
+        resolution=self.kernel.catalog.get('robot.move_tip').metadata['physical_contract']['position_resolution_m']
+        points=self._array(frame['artifact_id'],primary['instance']['point_cloud_ref'])
+        local=self.gripper_frame(points,frame)
+        store=self.root/'var/data/photos'
+        with np.load(store/frame['artifact_id']/'rgbd.npz',allow_pickle=False) as data:
+            cam=data['base_from_camera']
+            pixel=float(np.median((points-cam[:3,3])@cam[:3,2])/min(np.diag(data['intrinsics'])[:2]))
+        if not np.isfinite(pixel) or pixel<=0:return
+        error=max(resolution,4*pixel)
+        # Two separated measured poses. Small increments near the end of a move
+        # are not a motion baseline. Never cross a closure, reset or camera change.
+        views=[]
+        for k in range(step-1,rel['close_step']-1,-1):
+            past=self.frames.get(k)
+            if not past or past['episode_id']!=self.episode or past['camera_id']!=frame['camera_id']:return
+            r=Rotation.from_quat(past['tcp_orientation_xyzw'])
+            p=np.asarray(past['tcp_position_m'])
+            tcp=r.apply(np.median(local,axis=0))+p
+            if np.linalg.norm(tcp-np.median(points,axis=0))<=4*error:continue
+            if views and np.linalg.norm(tcp-views[0][3])<=2*error:continue
+            with np.load(store/past['artifact_id']/'rgbd.npz',allow_pickle=False) as data:
+                views.append((k,r,p,tcp,data['depth_m'],data['intrinsics'],data['base_from_camera']))
+            if len(views)==2:break
+        if len(views)<2:return
+
+        # A previous unobstructed view of the static location is informative
+        # even if the wrist later crosses that ray. Never borrow a previous grip.
+        anchor=self.frames[rel['anchor_step']]
+        with np.load(store/anchor['artifact_id']/'rgbd.npz',allow_pickle=False) as data:
+            reference=data['depth_m'],data['intrinsics'],data['base_from_camera']
+
+        def rays(expected,depth,intr,tf):
+            xyz=(expected-tf[:3,3])@tf[:3,:3]
+            z=xyz[:,2]
+            uv=np.rint((xyz@intr.T)[:,:2]/np.maximum(z[:,None],1e-9)).astype(int)
+            u,v=uv.T
+            valid=(z>0)&(u>=0)&(u<depth.shape[1])&(v>=0)&(v<depth.shape[0])
+            delta=np.full(len(expected),np.nan)
+            delta[valid]=depth[v[valid],u[valid]]-z[valid]
+            return delta
+
+        def surface_match(expected,depth,intr,tf):
+            # At oblique surfaces a rounded projected pixel can see the background.
+            # Query only actual depth samples within the projected metric neighbourhood.
+            cam=(expected-tf[:3,3])@tf[:3,:3]
+            if np.any(cam[:,2]<=error):return np.zeros(len(cam),bool)
+            uv=(cam@intr.T)[:,:2]/cam[:,2:]
+            pad=math.ceil(error*max(intr[0,0],intr[1,1])/cam[:,2].min())+1
+            x,y=np.maximum(0,np.floor(uv.min(0)).astype(int)-pad)
+            right,bottom=np.minimum(depth.shape[::-1],np.ceil(uv.max(0)).astype(int)+pad)
+            if x>=right or y>=bottom:return np.zeros(len(cam),bool)
+            patch=depth[y:bottom,x:right]
+            v,u=np.nonzero((patch>0)&np.isfinite(patch))
+            z=patch[v,u]
+            samples=np.column_stack(((u+x-intr[0,2])*z/intr[0,0],(v+y-intr[1,2])*z/intr[1,1],z))
+            return cKDTree(samples).query(cam,distance_upper_bound=error)[0]<=error
+
+        def ownership(cloud,info):
+            body=self.gripper_frame(cloud,frame)
+            keep=cloud[:,2]>float(info['support_z_m'])+error
+            clear=np.zeros(len(cloud),bool)
+            if anchor['step']<step:
+                diff=rays(cloud,*reference)
+                clear=np.isfinite(diff)&(diff>2*error)
+            for _,r,p,_,depth,intr,tf in views:
+                predicted=r.apply(body)+p
+                keep &= np.linalg.norm(predicted-cloud,axis=1)>4*error
+                static=rays(cloud,depth,intr,tf)
+                moving=surface_match(predicted,depth,intr,tf)
+                clear |= np.isfinite(static)&(static>2*error)
+                keep &= moving & ~(abs(static)<=error)
+            return keep & clear
+
+        def entry(item,mask):
+            return dict(instance_id=item['instance']['instance_id'],track_id=item['track_id'],
+                        handle=item['resource_handle'],object_id=item['object_id'],
+                        count=int(mask.sum()),total=len(mask),selection=np.packbits(mask).tobytes().hex())
+
+        own=ownership(points,primary['instance'])
+        if own.sum()<max(24,math.ceil(.20*len(points))):return
+        core=cKDTree(local[own])
+        # The primary surface itself must still reach the actual jaw region.
+        if core.query([0,0,0])[0]>.5*.074*frame['gripper_opening']+2*error:return
+        members=[entry(primary,own)]
+        surfaces=[local[own]]
+        for item in peers:
+            i=item.get('instance')
+            if (not i or item is primary or item['status']!='observed' or not item['visible']
+                    or item['category']!=primary['category'] or item['session_id']!=self.session_id
+                    or item.get('first_seen_step',0)<=rel['close_step'] or not item.get('resource_handle')
+                    or i['step']!=step or i['observation_id']!=frame['artifact_id']):continue
+            previous=self.objects.get(item['object_id'])
+            if (not previous or not previous.get('instance') or not previous.get('visible')
+                    or previous['artifact_id']!=self.frames[step-1]['artifact_id']
+                    or previous['status']!='observed' or previous['last_seen_step']!=step-1
+                    or previous['session_id']!=self.session_id or previous['track_id']!=item['track_id']):continue
+            part=self._array(frame['artifact_id'],i['point_cloud_ref'])
+            before=self._array(previous['artifact_id'],previous['instance']['point_cloud_ref'])
+            old=self.gripper_frame(before,self.frames[step-1])
+            now=self.gripper_frame(part,frame)
+            keep=ownership(part,i)&(cKDTree(old).query(now)[0]<=error)
+            if keep.sum()<24:continue
+            # Restrict mixed masks to supported components touching the measured core.
+            idx=np.flatnonzero(keep)
+            tree=cKDTree(now[idx])
+            near=core.query(now[idx])[0]<=2*error
+            if not near.any():continue
+            from scipy.sparse.csgraph import connected_components
+            graph=tree.sparse_distance_matrix(tree,error,output_type='coo_matrix')
+            _,labels=connected_components(graph,directed=False)
+            keep[idx]=np.isin(labels,labels[near])
+            if keep.sum()<24:continue
+            surfaces.append(now[keep])
+            members.append(entry(item,keep))
+        source=self.resources[rel['source_handle']]
+        close=self.frames[rel['close_step']]
+        original=self.gripper_frame(self._array(source.artifact,source.cloud),close)
+        source_tree=cKDTree(original)
+        source_error=float(max(np.median(source_tree.query(part)[0]) for part in [local,*surfaces[1:]]))
+        return dict(source_error_m=source_error,source_registered=source_error<=2*error,
+                    source=dict(artifact=source.artifact,instance=source.instance,
+                        position=close['tcp_position_m'],orientation=close['tcp_orientation_xyzw']),
+                    episode_id=self.episode,owner_acb=rel['owner_acb'],subject=rel['subject'],
+                    grip_operation_id=rel['grip_operation_id'],session_id=self.session_id,step=step,
+                    artifact=frame['artifact_id'],position=frame['tcp_position_m'],
+                    orientation=frame['tcp_orientation_xyzw'],error_m=error,
+                    reference_steps=[v[0] for v in views],members=members,
+                    extent_tcp_m=np.ptp(np.vstack(surfaces),axis=0).tolist())
+
+    def _payload_input(self,rel):
+        """Export only the active grip's immutable selections, not caller-supplied masks."""
+        sample=rel.get('payload')
+        if not sample:return
+        source=self.resources.get(rel.get('source_handle'))
+        if (not source or sample['source']['instance']!=source.instance or sample['source']['artifact']!=source.artifact
+                or self.canonical(sample['members'][0]['object_id'])!=rel['subject']
+                or rel['monitor_status']!='CONSISTENT' or rel['status']!='PASS'
+                or not self._carrying(rel) or sample['session_id']!=self.session_id
+                or sample['artifact']!=self.robot['artifact_id'] or sample['step']!=self.latest_perception_step
+                or self._grip_fence.get(rel['owner_acb'])!=rel['grip_operation_id']
+                or any(sample[k]!=rel[k] for k in ('subject','owner_acb','episode_id','grip_operation_id'))):
+            raise ValueError('stale_payload_geometry')
+        for view in [sample,*sample.get('history',[])]:
+            if (any(view[k]!=sample[k] for k in ('episode_id','owner_acb','subject','grip_operation_id','session_id'))
+                    or self.frames[view['step']]['artifact_id']!=view['artifact']):
+                raise ValueError('payload_history_mismatch')
+            for m in view['members']:
+                rec=self.resources.get(m['handle'])
+                if (not rec or rec.episode!=self.episode or rec.session_id!=self.session_id
+                        or rec.artifact!=view['artifact'] or rec.instance!=m['instance_id']
+                        or rec.producer_object!=m['object_id']):
+                    raise ValueError('payload_resource_mismatch')
+        return sample
+
     def _retention_sample(self,relation,step,peers):
         import numpy as np
         from scipy.spatial import cKDTree
         start=time.thread_time_ns()
         frame=self.frames[step]
-        current=dict(relation,observed_step=step,last_processed_step=step,metrics={})
+        current=dict(relation,observed_step=step,last_processed_step=step,metrics={},payload=None)
         oid=relation['subject']
         samples=[s for s in peers if self.canonical(s['object_id'])==oid]
         def finish(status,reason):
             current.update(monitor_status=status,reason=reason,cpu_ms=(time.thread_time_ns()-start)/1e6)
-            if status=='CONSISTENT':current['last_positive_step']=step
+            if status=='CONSISTENT':
+                current['last_positive_step']=step
+                try:
+                    sample=self._payload_geometry(current,frame,peers,samples[0])
+                    if sample:
+                        last=relation.get('payload')
+                        if (last and last['step']==step-1 and all(last[k]==sample[k] for k in
+                                ('episode_id','owner_acb','subject','grip_operation_id','session_id'))):
+                            sample['history']=[{k:v for k,v in last.items() if k!='history'}]
+                        current['payload']=sample
+                        current['payload_reoriented']=not sample['source_registered']
+                except (ValueError,KeyError,TypeError,OSError) as exc:
+                    current['metrics']['payload_unavailable']=str(exc)
             if status=='SUSPECTED_LOSS':current['status']='UNKNOWN'
             return current
         if not relation.get('initial_verification_id'):
@@ -863,7 +1050,8 @@ class WorldState:
                 raise ValueError('grasp_identity_conflict')
             params[field]=info['instance_id']
         return dict(grip_operation_id=grip,candidate_id=attempt['candidate'],start_operation_id=last['id'],
-                    before=source.artifact,instance_id=source.instance,contact=attempt['observed_contact'])
+                    before=source.artifact,instance_id=source.instance,contact=attempt['observed_contact'],
+                    payload=self._payload_input(rel))
 
     def _measured_start(self, last):
         """The suffix planner uses the measured frame, never the missed setpoint."""
@@ -965,6 +1153,7 @@ class WorldState:
             conflict=counts[track['track_id']]!=1 or oid in seen or (old and old['category']!=track['category'])
             seen.add(oid)
             state=dict(track,object_id=oid,visible=True,artifact_id=frame['artifact_id'],
+                       first_seen_step=old.get('first_seen_step',old['last_seen_step']) if old else step,
                        last_seen_step=step,updated_at=frame['timestamp'],session_id=self.session_id,
                        status='observed' if track.get('position_m') else 'missing_depth')
             if not conflict and state['status']=='observed' and state.get('instance'):
@@ -1230,7 +1419,7 @@ class WorldState:
         if op.capability!='robot.move_tip' or not self.current_instances(self.robot['artifact_id']):return
         history=self.kernel.acbs.agent.history(op.task_id)
         route=self._active_route(relation,history)
-        if not route or 'contact' not in route:return
+        if not route:return
         with self.store.connection() as db:
             row=db.execute('SELECT body FROM native_inputs WHERE id=?',(op.id,)).fetchone()
         if not row:return
@@ -1247,15 +1436,22 @@ class WorldState:
             prior=self.measurement(obj['object_id'],original.artifact)
             if not prior or self.pose_change(prior,obj['instance'],resolution)['changed']:
                 changed.append(obj['instance']['instance_id'])
-        if not changed:return
+        payload=self._payload_input(relation)
+        if not payload and (relation.get('payload_reoriented') or 'contact' not in route):
+            raise AgenticError('pose_precondition','Remaining path requires current payload geometry')
+        if not changed and not payload:return
         from agentic.kernel.services.physical_evidence import cpu_geometry
         dst=self.measurement(route['destination_id'],original.artifact)
         if not dst:raise AgenticError('pose_precondition','Missing bound destination for scene check')
         args=dict(operation='selected_scene',step=self.latest_device_step,episode=self.episode,
             before=self.robot['artifact_id'],instance=original.instance,object_frame=original.artifact,
             changed_instances=changed,stage=stage,destination_frame=original.artifact,
+            payload=payload,grip_operation_id=relation.get('grip_operation_id'),
             destination=dst['instance_id'],urdf=self.kernel.config.vision['kinematics_urdf'],route=route)
         check=await cpu_geometry(self.kernel.config.vision['geometry_python'],self.root/'var/data/photos',args)
+        if payload and (self.retention(op.task_id,relation['grip_operation_id']) is not relation
+                        or self.robot['artifact_id']!=args['before']):
+            raise AgenticError('pose_precondition','Grip or scene changed during payload check')
         with self.store.transaction() as db:
             self.store.event(db,op.task_id,'sws.obstacle_check',dict(operation=op.id,frame=args['before'],
                 step=args['step'],instances=changed,stage=stage,check=check))

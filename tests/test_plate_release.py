@@ -91,6 +91,15 @@ class PlateArea(unittest.TestCase):
         self.assertEqual(observed['status'],'PASS')
         self.assertTrue(observed['plate_separated'])
 
+    def test_resting_object_can_hide_its_own_plate_pixels(self):
+        partial=dict(area_ok=False,overlap=.63,normal=[0.,0.,1.])
+        with patch.object(planning,'plate_projection',return_value=(partial,None,None)):
+            for z,gap,support,expected in ((.05,0.,True,'PASS'),(.05,0.,False,'FAIL'),
+                                           (.03,0.,True,'UNKNOWN'),(.05,None,True,'UNKNOWN')):
+                result=plate_outcome(self.body,self.floor,np.array([0.,0.,z]),self.receipt,gap,
+                                     observed_support=support)
+                self.assertEqual(result['status'],expected)
+
     def test_open_does_not_prove_support(self):
         for offset,rise,gap in [(.12,.02,None),(0.,0.,0.),(0.,.02,.02)]:
             actual=plate_outcome(self.body+[offset,0.,0.],self.floor,np.array([0.,0.,.03+rise]),self.receipt,gap)

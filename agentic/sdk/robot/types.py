@@ -296,6 +296,7 @@ class MoveTipRequest(Request):
 
 @dataclass(frozen=True,kw_only=True)
 class MoveTipResult(Result):
+    plate_retreat_of: str | None = field(default=None, metadata={"omit_none":True})
     reused: bool | None = field(default=None, metadata={"omit_none":True})
     source_operation_id: str | None = field(default=None, metadata={"omit_none":True})
     step: int | None = field(default=None, metadata={"omit_none":True})

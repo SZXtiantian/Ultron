@@ -145,7 +145,10 @@ class TaskGraph:
         if isinstance(value,dict):
             aperture=contract.get('role')=='aperture' and value.get('command_completed')
             failed={field for field in ('target_reached','effect_verified') if value.get(field) is False}
-            if aperture:
+            retreat=(n.get('capability_id')=='robot.move_tip' and contract.get('device')=='ladder'
+                     and contract.get('role')=='cartesian' and value.get('command_completed')
+                     and value.get('plate_retreat_of'))
+            if aperture or retreat:
                 failed.discard('target_reached')
             if value.get('target_reached') is True and contract.get('role')=='cartesian':
                 self.effect_barriers={k:b for k,b in self.effect_barriers.items() if b['kind']!='pose'}

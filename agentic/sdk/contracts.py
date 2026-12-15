@@ -210,7 +210,7 @@ define('robot.move_tip','Translate the fingertip to an absolute XYZ in base-fram
         'target_position_m':VEC3,'executed_target_position_m':VEC3,'orientation_xyzw':POSE['orientation_xyzw'],'command_completed':BOOL,'command_may_have_been_sent':BOOL,
         'translation_error_m':num(0),'rotation_error_rad':num(0),'elapsed_s':num(0),
         'steps_used':{'type':'integer','minimum':0},'termination_reason':TEXT,
-        'reused':BOOL,'source_operation_id':TOKEN,'step':{'type':'integer','minimum':0}},
+        'reused':BOOL,'source_operation_id':TOKEN,'plate_retreat_of':TOKEN,'step':{'type':'integer','minimum':0}},
        ('simulated','position_m','frame_id','target_reached')),effect='motion')
 
 # Explicit factual memory, isolated by trusted Session identity unless scope is selected.

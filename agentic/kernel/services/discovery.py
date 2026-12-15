@@ -842,7 +842,8 @@ class Discovery:
                              None) if opened is not None else None
                 if (not release['open_confirmed'] or world.latest_device_step<=release['step']
                         or not retreat or retreat['capability']!='robot.move_tip' or retreat['state']!='succeeded'
-                        or not _matching_contacts([release['retreat']],retreat)):
+                        or not ((retreat.get('result') or {}).get('plate_retreat_of')==release['operation']
+                                or _matching_contacts([release['retreat']],retreat))):
                     return answer('UNKNOWN','awaiting_measured_plate_retreat','sensor')
                 refs.append(retreat['id'])
             if source and not instance_id:instance_id=source['result']['instance_id']

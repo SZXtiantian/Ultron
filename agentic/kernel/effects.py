@@ -32,12 +32,15 @@ class EffectState:
         world=self.world
         if not world or contract.get('device')!='ladder':return timeout
         key=op.task_id
+        if getattr(op,'owner',None):
+            op.owner.pop('checked_plate_release',None)
         grip=self.grip_operation(key,'ladder')
         relation=world.retention(key,grip) if grip else None
         if not relation and contract['role']=='cartesian':
             ref=world.pending_plate_retreat(key)
             if ref and ref.get('source_instance'):
                 await world.check_plate_retreat(op,ref)
+                op.owner['checked_plate_release']=ref['operation']
         if not relation or relation['monitor_status']=='LOST':return timeout
         episode=world.episode
         target=relation['subject']
@@ -336,13 +339,27 @@ class EffectState:
     def after(self,op,cap,params,result):
         effect=(cap.metadata or {}).get('physical_contract')
         if not effect:return
-        if effect['device']=='ladder' and effect['role']=='cartesian' and result.get('reused'):
-            return
+        if effect['role']=='cartesian':
+            # Only the Kernel can bind a settled retreat to its confirmed opening.
+            result.pop('plate_retreat_of',None)
+            if effect['device']=='ladder' and result.get('reused'):
+                return
         with self.store.transaction() as db:
             device=self.device_instance(effect['device'])
             state=self.state(db,device)
             if effect['role']=='cartesian':
                 previous=state.get('position')
+                release=(getattr(op,'owner',None) or {}).get('checked_plate_release')
+                if (release and effect['device']=='ladder' and release==state.get('plate_released')
+                        and not state.get('owner') and previous and result.get('command_completed')
+                        and result.get('target_reached') is False and result.get('steps_used',0)>0
+                        and result.get('termination_reason')=='settle_ended'
+                        and result.get('rotation_error_rad',math.inf)<.10
+                        and result.get('target_position_m')==params['position_m']
+                        and math.dist(result['position_m'],params['position_m'])<math.dist(previous,params['position_m'])):
+                    # Keep the measured miss, including pose_unreached. Only the
+                    # post-release observation may proceed without exact arrival.
+                    result['plate_retreat_of']=release
                 requested=state.pop('inspection_request',{})
                 if requested.get('id')==op.id:
                     result['executed_target_position_m']=list(params['position_m'])

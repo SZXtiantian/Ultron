@@ -513,7 +513,7 @@ def check_selected_scene(store,params,load):
                 reason='checked_current_scene' if paths else next(iter(rejected),'path_not_feasible'))
 
 
-def plate_outcome(source,plate,tip,receipt,gap):
+def plate_outcome(source,plate,tip,receipt,gap,*,observed_support=False):
     from transfer_planning import plate_projection
     check,_,_=plate_projection(plate,source,receipt['threshold'],resting=gap is not None,correction=False)
     normal=np.array(check['normal'])
@@ -522,9 +522,12 @@ def plate_outcome(source,plate,tip,receipt,gap):
     # on the support, not raised by the same displacement as the gripper.
     separated=bool(receipt['open_confirmed'] and rise>.005 and gap is not None
                    and abs(gap)<=.006 and rise-gap>.005)
-    status='FAIL' if not check['area_ok'] else 'PASS' if separated else 'UNKNOWN'
+    # The resting object can hide its own footprint from the floor raster.
+    # Keep the existing support fit and separation check independent of release admission.
+    supported=check['area_ok'] or observed_support
+    status='FAIL' if not supported else 'PASS' if separated else 'UNKNOWN'
     return dict(status=status,plate_separated=separated,footprint_overlap=check['overlap'],
-                reason='plate_'+('outside' if not check['area_ok'] else
+                reason='plate_'+('outside' if not supported else
                                  'supported_after_retreat' if separated else 'separation_uncertain'))
 
 
@@ -694,7 +697,8 @@ def plan(store, params, load, segment):
                           source_mask=info['mask_ref'],destination_mask=dst_info['mask_ref'],reason='observed_footprint_and_surface_gap')
             if params.get('_plate_release'):
                 if clearance is None:return dict(status='UNKNOWN',reason='missing_measured_retreat')
-                result.update(plate_outcome(obj.points_m,dst.points_m,tip,params['_plate_release'],gap))
+                result.update(plate_outcome(obj.points_m,dst.points_m,tip,params['_plate_release'],gap,
+                                            observed_support=status=='PASS'))
         elif kind=='placement.plan':
             if params.get('_held'):
                 from transfer_planning import is_plate

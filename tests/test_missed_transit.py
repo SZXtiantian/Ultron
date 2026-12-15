@@ -6,6 +6,9 @@ from unittest.mock import AsyncMock, patch
 import test_immediate_release as direct
 from agentic.sdk.errors import AgenticError
 from agentic.execution.acb.planning import execution_outcome
+from agentic.execution.native_ir import compile_graph
+from agentic.kernel.identity import identity
+from agentic.kernel.taskgraph import TaskGraph
 
 
 class MissedTransit(unittest.IsolatedAsyncioTestCase):
@@ -51,6 +54,104 @@ class MissedTransit(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result.error['code'],'pose_precondition')
         self.assertEqual(self.calls,[])
         self.assertEqual(self.t.monitor()['grip_operation_id'],'grip')
+
+    async def settled_retreat(self, **changes):
+        t=self.t
+        opened=await self.opening()
+        t.step+=1
+        t.frame(opened.id,dict(position_m=t.w.robot['tcp_position_m'],
+                               orientation_xyzw=t.w.robot['tcp_orientation_xyzw']))
+        target=opened.result['plate_retreat']
+        t.k.config.vision['kinematics_urdf']='offline'
+        op=NS(task_id=t.owner,id='retreat',owner={})
+        with patch('agentic.kernel.services.physical_evidence.cpu_geometry',
+                   AsyncMock(return_value=dict(status='PASS'))) as check:
+            await t.e.wait_for_retention(op,t.motion,10.)
+            check.assert_awaited_once()
+        t.e.before(op,t.motion,target)
+        actual=list(target['position_m'])
+        actual[2]-=.005378
+        result=dict(simulated=True,frame_id='base',target_position_m=target['position_m'],
+                    position_m=actual,orientation_xyzw=target['orientation_xyzw'],steps_used=9,
+                    command_completed=True,target_reached=False,rotation_error_rad=.012,
+                    translation_error_m=.005378,termination_reason='settle_ended')
+        result.update(changes)
+        t.step+=1
+        t.frame(op.id,result)
+        t.e.after(op,t.motion,target,result)
+        direct.CONTRACTS['robot.move_tip'].output(result)
+        return opened,result
+
+    async def test_settled_plate_retreat_can_observe_without_faking_arrival(self):
+        opened,result=await self.settled_retreat()
+        t=self.t
+        self.assertEqual(result['plate_retreat_of'],opened.id)
+        self.assertFalse(result['target_reached'])
+        self.assertTrue(t.state()['pose_unreached'])
+        with self.assertRaises(AgenticError):
+            t.aperture('close-again',0.,0.)
+        row=dict(acb_id=t.owner,original_goal='transfer')
+        execution_outcome(row,t.w,[dict(id='retreat',capability='robot.move_tip',
+                                        state='succeeded',result=result)])
+        self.assertNotIn('execution_block',row['grasp_recovery'])
+
+        # Pass the actual retreat receipt through Discovery. The geometry
+        # verdict still decides whether the object stayed on the plate.
+        t.record('retreat','robot.move_tip',result)
+        photo=t.w.robot['artifact_id']
+        history=t.k.acbs.agent.history(t.owner)
+        history.append(dict(id='photo',kind='artifact',capability='robot.snapshot',
+                            state='succeeded',started_at=opened.finished_at+10,
+                            result=dict(artifact_id=photo,image_available=True)))
+        for op in history:op.setdefault('owner',{})
+        self.s.operations['support']=NS(id='support',task_id=t.owner,owner=self.owner)
+        token=identity.set({'operation_id':'support'})
+        try:
+            with patch.object(t.k.acbs.agent,'history',return_value=history), \
+                 patch.object(t.k.acbs.agent,'call',new_callable=AsyncMock) as geometry:
+                for status in ('FAIL','PASS'):
+                    geometry.return_value=dict(status=status,reason='measured',plate_separated=True)
+                    verdict=await t.k.discovery.verify(artifact_id=photo,effect='supported_by',
+                        object_id='item',destination_object_id='plate',methods=['geometry'])
+                    self.assertEqual(verdict['status'],status,verdict)
+                result['plate_retreat_of']='0'*32
+                history[-2]['result']=result
+                verdict=await t.k.discovery.verify(artifact_id=photo,effect='supported_by',
+                    object_id='item',destination_object_id='plate',methods=['geometry'])
+                self.assertEqual(verdict['reason'],'awaiting_measured_plate_retreat')
+                self.assertEqual(geometry.await_count,2)
+        finally:
+            identity.reset(token)
+            self.s.operations.pop('support')
+
+    async def test_no_soft_miss_on_step_limit(self):
+        _,result=await self.settled_retreat(termination_reason='step_limit',plate_retreat_of='0'*32)
+        self.assertNotIn('plate_retreat_of',result)
+
+    async def test_only_checked_retreat_continues_to_support_and_next_plan(self):
+        _,result=await self.settled_retreat()
+        catalog=[dict(name='robot.move_tip',**self.t.motion.metadata),
+                 dict(name='evidence.verify'),dict(name='grasp.plan')]
+        source="""async def main(sdk, apps):
+    await sdk.robot.move_tip(position_m=[0.25,0.,0.12])
+    s = await sdk.evidence.verify(effect="supported_by", object_id="item", destination_object_id="plate")
+    if s["status"] != "PASS":
+        return "unconfirmed"
+    return await sdk.grasp.plan(object_id="next", destination_object_id="plate")
+"""
+        for tag,status,expected in ((True,'PASS',3),(True,'UNKNOWN',2),(True,'FAIL',2),(False,'PASS',1)):
+            graph=TaskGraph(compile_graph(source,catalog))
+            seen=[]
+            async def dispatch(key,node,params):
+                seen.append(node['capability_id'])
+                if len(seen)==1:
+                    receipt=result.copy()
+                    if not tag:receipt.pop('plate_retreat_of')
+                    return receipt
+                return dict(status=status)
+            await graph.run(dispatch,lambda _:None)
+            self.assertEqual(seen,[c['name'] for c in catalog][:expected])
+            if not tag:self.assertEqual(next(iter(graph.errors.values()))['code'],'effect_unconfirmed')
 
     async def test_missing_payload_keeps_closed_even_with_hold_pass(self):
         self.samples=None

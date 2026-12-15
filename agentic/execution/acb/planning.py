@@ -210,7 +210,8 @@ def execution_outcome(row,world,operations):
             return dict(code='perception_blocked',capability=cap,target=target,
                         reason=err['message'],physical=physical,operation=o['id'])
         if o['state']=='succeeded' and v.get('command_completed') and not v.get('reused'):
-            if v.get('target_reached') or (cap=='robot.set_gripper' and v.get('target_opening')==0):
+            if (v.get('target_reached') or (cap=='robot.set_gripper' and v.get('target_opening')==0)
+                    or (cap=='robot.move_tip' and v.get('plate_retreat_of'))):
                 fresh_geometry=True
                 if pending and (physical!=pending['physical'] or cap==pending['capability']):
                     pending=None
@@ -952,7 +953,9 @@ On any blocker return verified IDs, current ID and stage. Never start another pi
 For a plate, the specific plate instructions above override generic release waypoints. Check approach and contact
 before closing, use close_steps and open_steps, check command_completed on close, then verify after lift.
 For a reached transit open directly. Use opened["plate_retreat"] from the opening receipt for retreat.
-Check opening and retreat target_reached, then require supported_by PASS before appending the ID.
+Require target_reached on opening. After a checked plate retreat, also accept a completed
+retreat with plate_retreat_of even if target_reached is false. Take a fresh snapshot and
+require supported_by PASS before appending the ID. Plan the next pickup from the measured pose.
 On revision skip verified objects and resume any active grip first. Recheck the whole goal before COMPLETE."""
                 row['agent_context']=[{'role':'system','content':BOOTSTRAP+'\n'+guidance}]
             state=dict(original_goal=row['original_goal'],goal=row['current_goal'],constraints=row['goal_constraints'],

@@ -184,6 +184,30 @@ class EffectState:
         self.store.event(db,op.task_id,'grasp.reserved',dict(grip=op.id,target=target,
             candidate=candidate['candidate_id'],plan=plan['id'],attempt=len(book['attempts'][target])))
 
+    def _missed_plate_open(self,op,state,monitor):
+        """Only this opening may consume the live check. It cannot authorize any motion."""
+        world=self.world
+        frame=world.robot
+        approval=monitor.get('plate_open') or {}
+        miss=approval.get('missed_transport')
+        if (not miss or state.get('plate_opening') or monitor['status']!='PASS'
+                or approval.get('operation')!=op.id or approval.get('owner_acb')!=op.task_id
+                or approval.get('episode_id')!=world.episode or approval.get('step')!=world.latest_device_step
+                or approval.get('observation_id')!=frame.get('artifact_id')
+                or miss['motion']!=frame.get('operation_id') or miss['source']!=monitor['subject']
+                or miss['grip']!=state['grip_operation'] or miss['destination']!=approval['destination_id']
+                or state['position']!=frame['tcp_position_m']
+                or approval['resume_from']['orientation_xyzw']!=frame['tcp_orientation_xyzw']):
+            return False
+        # permits_segment already checked the measured last motion, grip and bound
+        # payload for this operation. The destination must still be that exact instance.
+        dest=world.measurement(miss['destination'])
+        check=approval['plate_check']
+        threshold=float(world.kernel.config.vision.get('plate_release_overlap',.8))
+        return bool(dest and dest['instance_id']==approval['destination_instance']
+                    and dest['resource_handle']==approval['destination_handle']
+                    and check['area_ok'] and check['overlap']>=threshold)
+
     def before(self,op,cap,params):
         effect=(cap.metadata or {}).get('physical_contract')
         if not effect:return
@@ -238,10 +262,11 @@ class EffectState:
                     if not opening or not self.world.permits_segment(monitor,params,release=True,operation=op.id):
                         raise AgenticError('pose_precondition','Opening requires the checked, reached release pose',
                                            {'command_may_have_been_sent':False})
-                    # The actual tip must still satisfy the device precondition.
                     if state.get('pose_unreached'):
-                        raise AgenticError('pose_precondition','Release pose was not reached',
-                                           {'command_may_have_been_sent':False})
+                        if not self._missed_plate_open(op,state,monitor):
+                            raise AgenticError('pose_precondition','Release pose was not reached',
+                                               {'command_may_have_been_sent':False})
+                        state['plate_opening']=op.id
                     state.update(verified=False)
                     self.save(db,device,state)
                     return

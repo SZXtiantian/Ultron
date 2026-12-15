@@ -1096,6 +1096,23 @@ class WorldState:
                 or route.get('observation_id')!=relation.get('placement_frame')):return
         return route
 
+    def missed_plate_transport(self,relation,history):
+        """Identify a completed, missed carry from its actual receipt, never a requested pose."""
+        route=self._active_route(relation,history)
+        if (not route or not route.get('plate_destination') or route.get('plate_action')
+                or relation['status']!='PASS'
+                or self._grip_fence.get(relation['owner_acb'])!=relation['grip_operation_id']):
+            return
+        last=next((o for o in reversed(history) if o['id']==self.robot.get('operation_id')),None)
+        if (not last or last['task_id']!=relation['owner_acb'] or last['state']!='succeeded'
+                or last['capability']!='robot.move_tip' or not self._measured_start(last)
+                or last['result'].get('target_reached') is not False):
+            return
+        for stage in ('clearance','transit'):
+            if stage in route and last['result'].get('target_position_m')==route[stage]['position_m']:
+                return dict(stage=stage,motion=last['id'],grip=relation['grip_operation_id'],
+                            source=relation['subject'],destination=route['destination_id'])
+
     async def check_plate_open(self,op,relation):
         """Measure only the actual opening request, under the existing device lease."""
         history=self.kernel.acbs.agent.history(op.task_id)
@@ -1144,6 +1161,11 @@ class WorldState:
         permission=dict(operation=op.id,observation_id=frame['artifact_id'],grip_operation_id=grip,
             destination_id=route['destination_id'],plate_check=check,resume_from=origin,retreat=retreat,
             destination_instance=dest['instance_id'],source_instance=sample['members'][0]['instance_id'])
+        missed=self.missed_plate_transport(relation,history)
+        if missed:
+            permission.update(missed_transport=missed,owner_acb=op.task_id,episode_id=self.episode,
+                              step=frame['step'],destination_handle=dest['resource_handle'])
+            op.owner['sws_exposure']=frame['artifact_id']
         key=(relation['subject'],'held_by','gripper')
         self.commit(frame['step'],[('relation',key,dict(relation,plate_open=permission))],op.id)
 

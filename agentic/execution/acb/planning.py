@@ -54,7 +54,15 @@ LADDER_POLICY = """For LADDER use only SDK calls in your own Python Policy. Plan
 Always plan a complete transfer including the destination before picking up. Never omit the destination, even if a request failed. Never close for a transfer without a checked operation_plan. When grasp.plan returns PASS, use its operation_plan immediately. Use position_m, orientation_xyzw, speed_scale of each waypoint with robot.move_tip. Require target_reached before using the next planned waypoint. If inspection completed and actually lifted but missed its setpoint, still verify payload_held. On PASS or UNKNOWN there, use a fresh checked path from the measured pose before any transfer. Never continue the original route from a missed pose. If path.get("approach_via") is present, first execute that exact intermediate robot.move_tip and check target_reached before approach. Never shortcut this path. Follow approach, contact, close with robot.set_gripper(opening=0, settle_steps=path["close_steps"]), then inspection in one policy. Capture robot.snapshot() at contact before closing and again after closure before lifting. These two passive views are automatically joined to the lift verification. No model turn or re-localization between actions. A stable command_completed closure can stop on the object without target_reached. No routine confirm_stationary or intervening re-localization. Do not open an already open gripper.
 Verify payload_held with the post-lift snapshot, original before_artifact_id, source name as target and original instance_id. UNKNOWN is inconclusive. Keep closed and continue checked transport while monitoring, even without a prior PASS. Do not re-query the same scene. Never reopen merely because the target is hidden. On explicit FAIL or a confirmed loss rejection, stop this attempt. If another payload is possible keep closed and report the blocker. After confirmed loss and a safe reset, reobserve and use recovery_from with a different candidate.
 For non-plate destinations after a measured lift, if no failure is confirmed and a checked route is missing or invalid, use sdk.placement.plan(before=current_artifact_id,instance_id=source_id,destination_id=dest_id) for a new operation_plan bound to this grip. Do not repeat pickup.
-On PASS or UNKNOWN follow clearance if present and transit, without repeated semantic checks during normal transport. For path.get("plate_destination"), immediately follow reached transit with robot.set_gripper(opening=1.0, settle_steps=path["open_steps"]) in the same Policy. The Kernel checks live footprint overlap within this call. No separate placement.plan, descent, adjustment, snapshot or model turn before opening. If denied keep closed and report the blocker. After confirmed opening, use only the returned plate_retreat waypoint for robot.move_tip, then verify supported_by. Do not repeat open or retreat. Only for other destinations, move to the checked release waypoint and use robot.set_gripper(opening=1.0, settle_steps=path["open_steps"]), check full release, use retreat, then verify supported_by with the fresh image and that source and destination IDs. Opening alone is not placement. Check the object separated from the fingers and came to rest on the region using fresh world state and supported_by. Allow adjacent or stacked objects if the goal is satisfied. Recheck prior goals on the new view before finishing. If a drop missed, reobserve that object and request a fresh full plan with retry_release=True for another interior site. Preserve verified progress. Never use another object's evidence.
+On PASS or UNKNOWN follow clearance if present and transit, without repeated semantic checks during normal transport. For path.get("plate_destination"), immediately follow reached transit with robot.set_gripper(opening=1.0, settle_steps=path["open_steps"]) in the same Policy. The Kernel checks live footprint overlap within this call. For a reached transit only, skip placement.plan, descent, adjustment, snapshot and model turns. If denied keep closed and report the blocker.
+Always include a missed-carry branch in the SAME plate Policy. If clearance or transit returns command_completed=True and target_reached=False while held_by remains PASS, keep the current grip_operation_id and use the receipt's measured TCP. Never replay the old transit or any missed coordinates, retry pickup, or abort just because the waypoint was missed. On revision resume at this branch. Use the persistent source and plate object IDs:
+current = await sdk.robot.snapshot()
+place = await sdk.placement.plan(before=current["artifact_id"], instance_id=source_id, destination_id=plate_id)
+check = place.get("plate_check") or {}
+if place.get("status") == "PASS" and place.get("reason") == "plate_open" and check.get("area_ok") and check["overlap"] >= 0.80:
+    opened = await sdk.robot.set_gripper(opening=1.0, settle_steps=path["open_steps"])
+Open immediately there without descent or another motion. Otherwise keep closed. Only a NEW checked remaining route bound to this measured TCP and grip may be used. If none is returned, exit with the placement blocker, without retrying the old path.
+After confirmed opening on either plate branch, use only the returned plate_retreat waypoint for robot.move_tip, then verify supported_by. Do not repeat open or retreat. Only for other destinations, move to the checked release waypoint and use robot.set_gripper(opening=1.0, settle_steps=path["open_steps"]), check full release, use retreat, then verify supported_by with the fresh image and that source and destination IDs. Opening alone is not placement. Check the object separated from the fingers and came to rest on the region using fresh world state and supported_by. Allow adjacent or stacked objects if the goal is satisfied. Recheck prior goals on the new view before finishing. If a drop missed, reobserve that object and request a fresh full plan with retry_release=True for another interior site. Preserve verified progress. Never use another object's evidence.
 For plan = grasp_result["operation_plan"], use these required top-level fields exactly at the separate close and release stages:
 close = await sdk.robot.set_gripper(opening=0.0, settle_steps=plan["close_steps"])
 opened = await sdk.robot.set_gripper(opening=1.0, settle_steps=plan["open_steps"])
@@ -230,6 +238,16 @@ def execution_outcome(row,world,operations):
                                category=semantic_category(region.get('name','')),
                                reason=err.get('code') or v.get('reason') or 'repeated_location',turns=0)
             continue
+        if (cap=='placement.plan' and pending and pending['capability']=='robot.move_tip'
+                and pending['reason']=='target_not_reached' and target==pending['target']
+                and (o.get('params') or {}).get('before')==frame.get('artifact_id')
+                and v.get('reason') in ('outside_release_area','no_confirmed_payload_surface')
+                and not v.get('operation_plan')):
+            grip=world._grip_fence.get(row['acb_id'])
+            relation=world.retention(row['acb_id'],grip) if grip else None
+            if relation and world.missed_plate_transport(relation,world.kernel.acbs.agent.history(row['acb_id'])):
+                return dict(code='no_checked_remaining_route',reason=v['reason'],physical=physical,
+                            grip_operation_id=grip,operation=o['id'],plate_check=v.get('plate_check'))
         if (cap=='grasp.plan' and target and v.get('status')=='PASS' and v.get('operation_plan')
                 and (o.get('owner') or {}).get('source')=='dag_node'):
             fresh_geometry |= milestone('executable_objects',target)
@@ -239,7 +257,9 @@ def execution_outcome(row,world,operations):
             if pending and (not pending['target'] or target==pending['target'] or
                             (cap=='perception.locate' and name==pending['target'])) and (
                     cap==pending['capability'] or
-                    (cap=='placement.plan' and pending['capability']=='robot.move_tip' and v.get('operation_plan'))):
+                    (cap=='placement.plan' and pending['capability']=='robot.move_tip' and
+                     (v.get('operation_plan') or (v.get('reason')=='plate_open'
+                      and (v.get('plate_check') or {}).get('area_ok'))))):
                 pending=None
             continue
         if pending:continue
@@ -547,10 +567,24 @@ class PlanningAgent:
                 current.update(status='RUNNING',agent_phase='PLANNING',
                                error={'code':'evidence_pending','nodes':list(graph.evidence_wait)})
                 self.store.event(db,key,'evidence.suspended',dict(nodes=list(graph.evidence_wait),revision=graph.revision))
-        ops=[op for op in self.history(key) if op['owner'].get('graph_revision')==graph.revision]
+        history=self.history(key)
+        ops=[op for op in history if op['owner'].get('graph_revision')==graph.revision]
         snapshot=graph.snapshot()
         payload=dict(result=result,graph_revision=graph.revision,operations=[
             {'id':o['id'],'capability':o['capability'],'state':o['state']} for o in ops])
+        # A policy may have returned early on target_reached=False. Give a revision
+        # the live grip and destination instead of pointing it back to the old plan.
+        world=getattr(self.kernel,'world',None)
+        if (world and not any(o['capability']=='placement.plan' for o in ops)
+                and any(o['capability']=='robot.move_tip' and o['id']==world.robot.get('operation_id')
+                        and (o.get('result') or {}).get('target_reached') is False for o in ops)):
+            grip=world._grip_fence.get(key)
+            relation=world.retention(key,grip) if grip else None
+            if relation:
+                missed=world.missed_plate_transport(relation,history)
+                if missed:
+                    payload['missed_plate_transport']=dict(missed,measured_tcp=world.robot['tcp_position_m'],
+                        instruction='Keep this grip. Resume with snapshot and placement.plan from the measured TCP. Never replay the missed motion.')
         if graph.evidence_wait or any(s in STOP for s in graph.states.values()):
             payload['snapshot']=self.kernel.get_execution_snapshot(key)
             # The detailed public snapshot stays queryable in the ACB. Keep the model input bounded.

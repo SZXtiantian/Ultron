@@ -166,8 +166,9 @@ def plate_reference(store,args,dst,*,planning=False):
     spans_rim=(np.all(b[:,:2].min(0)<=a[:,:2].min(0)+tol)
                and np.all(b[:,:2].max(0)>=a[:,:2].max(0)-tol))
     if spans_rim and abs(radius-r)<=tol and np.linalg.norm(center-current)<=tol:
-        return center if planning else a
-    if planning and r<radius and abs(np.linalg.norm(b[:,:2]-center,axis=1).max()-radius)<=tol:
+        # Leave the normal measured aim intact when the full rim is visible.
+        return None if planning else a
+    if planning and not spans_rim and r<=radius+tol and abs(np.linalg.norm(b[:,:2]-center,axis=1).max()-radius)<=tol:
         # A partial rim can guide aim inside the live hull, never authorize opening.
         return center
 

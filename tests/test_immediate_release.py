@@ -82,10 +82,12 @@ class FootprintOnly(unittest.TestCase):
         with patch('instance_geometry.detection',return_value=(plate,{})):
             match=tp.plate_reference(None,args,live)
             self.assertIs(match,plate.points_m)
+            self.assertIsNone(tp.plate_reference(None,args,live,planning=True))
             for offset in ([.02,0.,0.],[0.,0.,.016]):
                 self.assertIsNone(tp.plate_reference(None,args,NS(name='plate',points_m=covered+offset)))
             partial=NS(name='plate',points_m=covered[covered[:,0]<.01])
             self.assertIsNone(tp.plate_reference(None,args,partial))
+            np.testing.assert_allclose(tp.plate_reference(None,args,partial,planning=True),[0,0],atol=.001)
         held=dict(grip_operation_id='g',payload={'step':2})
         target=NS(points_m=plates.grid(range(-25,26),range(-4,5),.06))
         scene=NS(payload_stats=dict(grip='g'))

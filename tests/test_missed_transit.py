@@ -128,6 +128,28 @@ class MissedTransit(unittest.IsolatedAsyncioTestCase):
         _,result=await self.settled_retreat(termination_reason='step_limit',plate_retreat_of='0'*32)
         self.assertNotIn('plate_retreat_of',result)
 
+    async def test_handled_carry_miss_does_not_block_next_pickup(self):
+        opened,retreat=await self.settled_retreat()
+        source="""async def main(sdk, apps):
+    moved = await sdk.robot.move_tip(position_m=[0.25,0.,0.10])
+    if not moved["target_reached"]:
+        opened = await sdk.robot.set_gripper(opening=1.)
+        await sdk.robot.move_tip(position_m=opened["plate_retreat"]["position_m"])
+        result = await sdk.evidence.verify(effect="supported_by", object_id="item", destination_object_id="plate")
+        if result["status"] != "PASS":
+            return "blocked"
+    return await sdk.robot.move_tip(position_m=[0.1,0.,0.1])
+"""
+        catalog=[dict(name='robot.move_tip',**self.t.motion.metadata),
+                 dict(name='robot.set_gripper',**self.t.gripper.metadata),dict(name='evidence.verify')]
+        graph=TaskGraph(compile_graph(source,catalog))
+        replies=iter([dict(command_completed=True,target_reached=False),opened.result,retreat,
+                      dict(status='PASS'),dict(target_reached=True)])
+        async def dispatch(*args):return next(replies)
+        result=await graph.run(dispatch,lambda _:None)
+        self.assertEqual(graph.errors,{})
+        self.assertEqual(result,dict(target_reached=True))
+
     async def test_only_checked_retreat_continues_to_support_and_next_plan(self):
         _,result=await self.settled_retreat()
         catalog=[dict(name='robot.move_tip',**self.t.motion.metadata),

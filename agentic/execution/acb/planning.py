@@ -370,7 +370,6 @@ class PlanningAgent:
         limit=float(self.kernel.config.kernel.get('perception_wait_s',40.))
         book=row.get('grasp_recovery') or {}
         if book.get('active'):limit=min(limit,recovery_remaining(book))
-        deadline=min(row['deadline'],time.time()+limit)
         def left():
             if time.time()>=deadline:raise AgenticError('perception_blocked','Candidate refresh timed out')
             return deadline-time.time()
@@ -388,6 +387,9 @@ class PlanningAgent:
             return op,await self.wait_op(key,op)
 
         while True:
+            # A replacement approach advances the device. Its new exposure has
+            # its own perception wait, still inside the ACB and retry limits.
+            deadline=min(row['deadline'],time.time()+limit)
             frame=await asyncio.wait_for(world.require_current(row,'grasp.contact'),left())
             if not frame:raise AgenticError('perception_blocked','Missing registered scene')
             fid=frame['artifact_id']
@@ -419,6 +421,9 @@ class PlanningAgent:
             original=json.loads(raw[0]) if raw else {}
             options={k:original[k] for k in ('release_strategy','top_k','backend','section','exclude_sections',
                                               'later_goals','retry_release','next_instance_id') if k in original}
+            # Planning has a separate registered timeout. Do not bill it to SWS.
+            from agentic.sdk.spatial import CONTRACTS
+            deadline=min(row['deadline'],time.time()+CONTRACTS['grasp.plan'].timeout_s)
             replacement,reply=await child('grasp.plan',dict(before=fid,object_id=target,destination_object_id=dest,**options))
             updated=reply.get('operation_plan')
             if (reply.get('status')!='PASS' or not updated or replacement not in world.bindings or
@@ -439,8 +444,6 @@ class PlanningAgent:
                     if not receipt.get('target_reached'):
                         raise AgenticError('pose_precondition','Updated approach was not reached')
             if world.robot['artifact_id']==fid:return dict(owner,sws_exposure=fid),params
-            # A new approach advanced the scene. Check its endpoint before descent, within
-            # the same deadline and persistent allowance.
 
     async def call(self,row,owner,name,params,timeout=None):
         key=row['acb_id']

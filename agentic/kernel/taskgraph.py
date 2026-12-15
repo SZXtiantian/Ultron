@@ -152,6 +152,15 @@ class TaskGraph:
                 failed.discard('target_reached')
             if value.get('target_reached') is True and contract.get('role')=='cartesian':
                 self.effect_barriers={k:b for k,b in self.effect_barriers.items() if b['kind']!='pose'}
+            elif retreat:
+                # A missed carry was handled by opening at the measured pose.
+                # Retire only its handled arrival guard, never an evidence failure.
+                active={g for g,_ in n['guard']}
+                for prior,b in list(self.effect_barriers.items()):
+                    if (b['kind']=='pose' and b['fields']==['target_reached']
+                            and self.nodes[prior].get('capability_id')=='robot.move_tip'
+                            and active.intersection(self.verdict_conditions(prior,b['fields']))):
+                        del self.effect_barriers[prior]
             if failed and self.verdict_conditions(key,failed):
                 self.effect_barriers[key]=dict(kind='pose',fields=sorted(failed))
             elif failed:

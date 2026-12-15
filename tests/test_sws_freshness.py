@@ -169,6 +169,36 @@ class SWSFreshness(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(calls,['grasp.plan'])
         self.assertEqual(self.store.read(self.key)['spent']['model_calls'],0)
 
+    async def test_replacement_motion_does_not_spend_next_exposures_wait(self):
+        agent=self.k.acbs.agent
+        old=dict(self.r.plan,object_id='item',approach=checked.waypoint(.1,.12))
+        new=dict(old,candidate_id='new',contact=checked.waypoint(.12,.02))
+        clock=NS(now=time.time())
+        clock.time=lambda:clock.now
+        self.w.bindings['grasp.plan']={}
+        async def reply(key,op):
+            if op=='grasp.plan':
+                clock.now+=35
+                return dict(status='PASS',operation_plan=new)
+            self.assertEqual(op,'robot.move_tip')
+            clock.now+=10
+            self.w.robot=dict(self.w.robot,artifact_id='after-approach')
+            return dict(target_reached=True)
+        def submit(key,name,args,**kw):return name
+        check=AsyncMock(side_effect=[dict(status='STALE'),dict(status='PASS')])
+        with (patch('agentic.execution.acb.planning.time',clock),
+              patch.object(self.k.effects,'grip_operation',return_value=None),
+              patch.object(self.w,'selected_waypoint',return_value=('plan',old,'contact')),
+              patch.object(self.w,'require_current',AsyncMock(side_effect=lambda *_:self.w.robot)),
+              patch.object(self.w,'_owns_frame',return_value=True),
+              patch.object(self.w,'measurement',return_value=dict(instance_id='item')),
+              patch.object(self.w,'check_pickup',check),
+              patch.object(self.k.scheduler,'submit',submit),
+              patch.object(agent,'wait_op',reply)):
+            owner,params=await agent._fresh_pick(self.row,self.owner,old['contact'])
+        self.assertEqual((owner['sws_exposure'],params),('after-approach',new['contact']))
+        self.assertEqual(check.await_count,2)
+
     async def test_commit_time_does_not_refresh_earlier_capture(self):
         self.expose(5)
         self.commit_sample(3)

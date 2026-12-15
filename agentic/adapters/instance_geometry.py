@@ -385,11 +385,12 @@ def _point_keys(points):
     return np.ascontiguousarray(points,dtype='<f4').view('V12').reshape(-1)
 
 
-def payload_scene(store,frame,xyz,stamp,sample,grip):
+def payload_scene(store,frame,xyz,stamp,sample,grip,*,plate=False):
     """Partition exact observations before voxelization. Never carve a box or a radius."""
     from scipy.spatial import cKDTree
     from scipy.spatial.transform import Rotation
-    if (not sample or sample['episode_id']!=stamp['episode_id'] or sample['step']!=stamp['step']
+    if (not sample or (sample.get('projection_only') and not plate)
+            or sample['episode_id']!=stamp['episode_id'] or sample['step']!=stamp['step']
             or sample['artifact']!=frame or sample['grip_operation_id']!=grip):
         raise ValueError('payload_binding_mismatch')
 
@@ -536,10 +537,13 @@ def plan(store, params, load, segment):
         if not held.get('payload'):
             return dict(status='UNKNOWN',reason='no_confirmed_payload_surface')
         _,xyz=load(store/key)
-        target,scene=payload_scene(store,key,xyz,stamp,held['payload'],held['grip_operation_id'])
+        target,scene=payload_scene(store,key,xyz,stamp,held['payload'],held['grip_operation_id'],plate=True)
         dst,info=detection(store,key,params['destination_id'])
         if info['observation_id']!=key or info['step']!=stamp['step']:
             raise ValueError('plate_observation_mismatch')
+        if held['payload'].get('projection_only'):
+            scene.payload_stats.update(projection_only=True,
+                source_error_m=held['payload']['source_error_m'],jaw_distance_m=held['payload']['jaw_distance_m'])
         return immediate_plate(held,target,dst,scene)
     if params['operation']=='selected_scene':
         return check_selected_scene(store,params,load)

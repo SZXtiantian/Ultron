@@ -157,6 +157,52 @@ class PayloadTests(unittest.TestCase):
         self.w._grip_fence['owner']='other'
         self.assertIsNone(self.sample())
 
+    def partial_view(self):
+        # Same measured motion and camera returns, but only the distal end
+        # is visible. The TCP is 30 mm from this patch in every frame.
+        anchor=self.item(1,'a',0)
+        self.rel['anchor_point_cloud_ref']=anchor['instance']['point_cloud_ref']
+        for f in self.w.frames.values():
+            f['tcp_position_m'][0]-=.030
+        return self.w._retention_sample(self.rel,3,[self.core,self.part])
+
+    def test_registered_partial_view_is_plate_only(self):
+        live=self.partial_view()
+        self.assertIsNone(self.sample())
+        self.assertIsNone(live['payload'])
+        self.assertIsNone(self.w._payload_input(live))
+        projected=self.w._payload_input(live,plate=True)
+        self.assertTrue(projected['source_registered'])
+        self.assertTrue(projected['projection_only'])
+        self.assertGreater(projected['jaw_distance_m'],.0211)
+        self.assertEqual(len(projected['members']),2)
+        xyz=np.vstack([self.w._array('3',a['instance']['point_cloud_ref'])
+                       for a in [self.core,self.part]]).reshape(-1,1,3)
+        with self.assertRaisesRegex(ValueError,'payload_binding_mismatch'):
+            payload_scene(self.store,'3',xyz,self.w.robot,projected,'g')
+        _,scene=payload_scene(self.store,'3',xyz,self.w.robot,projected,'g',plate=True)
+        self.assertEqual(scene.payload_stats['live'],72)
+        self.assertEqual(scene.payload_stats['historical'],36)
+
+    def test_partial_view_without_source_registration_cannot_open(self):
+        self.item(0,'a',.06)
+        live=self.partial_view()
+        self.assertEqual(live['monitor_status'],'CONSISTENT')
+        self.assertIsNone(self.w._payload_input(live,plate=True))
+
+    def test_plate_projection_does_not_survive_lost_or_stale_evidence(self):
+        live=self.partial_view()
+        self.assertIsNotNone(self.w._payload_input(live,plate=True))
+        for key,value in [('monitor_status','LOST'),('grip_operation_id','other'),
+                          ('status','FAIL'),('owner_acb','other')]:
+            with self.subTest(field=key),self.assertRaises(ValueError):
+                self.w._payload_input(dict(live,**{key:value}),plate=True)
+        self.w.robot=self.w.frames[4]=dict(self.w.robot,step=4,artifact_id='4')
+        self.w.latest_device_step=self.w.latest_perception_step=4
+        with self.assertRaises(ValueError):self.w._payload_input(live,plate=True)
+        unavailable=self.w._retention_sample(live,4,[])
+        self.assertIsNone(self.w._payload_input(unavailable,plate=True))
+
     def test_release_discards_membership(self):
         r=checked.CheckedTransport()
         r.setUp()

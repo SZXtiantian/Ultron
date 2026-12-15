@@ -694,7 +694,7 @@ class WorldState:
         return Rotation.from_quat(robot['tcp_orientation_xyzw']).inv().apply(
             points-np.asarray(robot['tcp_position_m']))
 
-    def _payload_geometry(self,rel,frame,peers,primary):
+    def _payload_geometry(self,rel,frame,peers,primary,*,allow_projection=False):
         """Per-exposure membership, never an alias. Raw depth can predate a new track."""
         import numpy as np
         from scipy.spatial import cKDTree
@@ -788,8 +788,11 @@ class WorldState:
         own=ownership(points,primary['instance'])
         if own.sum()<max(24,math.ceil(.20*len(points))):return
         core=cKDTree(local[own])
-        # The primary surface itself must still reach the actual jaw region.
-        if core.query([0,0,0])[0]>.5*.074*frame['gripper_opening']+2*error:return
+        # The fingers can hide the contact patch. A registered, co-moving tip can
+        # still locate the footprint for a stationary opening, never carve obstacles.
+        jaw_distance=float(core.query([0,0,0])[0])
+        projection_only=jaw_distance>.5*.074*frame['gripper_opening']+2*error
+        if projection_only and not allow_projection:return
         members=[entry(primary,own)]
         surfaces=[local[own]]
         for item in peers:
@@ -826,7 +829,10 @@ class WorldState:
         original=self.gripper_frame(self._array(source.artifact,source.cloud),close)
         source_tree=cKDTree(original)
         source_error=float(max(np.median(source_tree.query(part)[0]) for part in [local,*surfaces[1:]]))
-        return dict(source_error_m=source_error,source_registered=source_error<=2*error,
+        registered=source_error<=2*error
+        if projection_only and not registered:return
+        return dict(source_error_m=source_error,source_registered=registered,
+                    projection_only=projection_only,jaw_distance_m=jaw_distance,
                     source=dict(artifact=source.artifact,instance=source.instance,
                         position=close['tcp_position_m'],orientation=close['tcp_orientation_xyzw']),
                     episode_id=self.episode,owner_acb=rel['owner_acb'],subject=rel['subject'],
@@ -836,9 +842,12 @@ class WorldState:
                     reference_steps=[v[0] for v in views],members=members,
                     extent_tcp_m=np.ptp(np.vstack(surfaces),axis=0).tolist())
 
-    def _payload_input(self,rel):
-        """Export only the active grip's immutable selections, not caller-supplied masks."""
+    def _payload_input(self,rel,*,plate=False):
+        """Only a stationary plate release may use a registered partial view."""
         sample=rel.get('payload')
+        if not sample and plate:
+            sample=rel.get('plate_projection')
+            if not sample or not sample.get('source_registered'):return
         if not sample:return
         source=self.resources.get(rel.get('source_handle'))
         if (not source or sample['source']['instance']!=source.instance or sample['source']['artifact']!=source.artifact
@@ -867,6 +876,7 @@ class WorldState:
         start=time.thread_time_ns()
         frame=self.frames[step]
         current=dict(relation,observed_step=step,last_processed_step=step,metrics={},payload=None)
+        current.pop('plate_projection',None)
         oid=relation['subject']
         samples=[s for s in peers if self.canonical(s['object_id'])==oid]
         def finish(status,reason):
@@ -874,8 +884,10 @@ class WorldState:
             if status=='CONSISTENT':
                 current['last_positive_step']=step
                 try:
-                    sample=self._payload_geometry(current,frame,peers,samples[0])
-                    if sample:
+                    sample=self._payload_geometry(current,frame,peers,samples[0],allow_projection=True)
+                    if sample and sample['projection_only']:
+                        current['plate_projection']=sample
+                    elif sample:
                         last=relation.get('payload')
                         if (last and last['step']==step-1 and all(last[k]==sample[k] for k in
                                 ('episode_id','owner_acb','subject','grip_operation_id','session_id'))):
@@ -1055,7 +1067,7 @@ class WorldState:
         return dict(plate_overlap=float(self.kernel.config.vision.get('plate_release_overlap',.8)),
                     plate_moves=rel.get('plate_moves',[]),grip_operation_id=grip,candidate_id=attempt['candidate'],start_operation_id=last['id'],
                     before=source.artifact,instance_id=source.instance,contact=attempt['observed_contact'],
-                    payload=self._payload_input(rel))
+                    payload=self._payload_input(rel,plate=bool(active and active.get('plate_destination'))))
 
     def plate_receipt(self,owner,subject,destination):
         rel=self.relations.get((subject,'held_by','gripper')) or {}
@@ -1135,7 +1147,7 @@ class WorldState:
                     or record.instance!=dest['instance_id']
                     or self._instance_data(record.artifact,record.instance)[1]!=record.metadata_digest):
                 raise AgenticError('unauthorized','Unbound destination exposure')
-        sample=self._payload_input(relation)
+        sample=self._payload_input(relation,plate=True)
         if not sample:raise AgenticError('pose_precondition','Missing current payload geometry')
         from agentic.kernel.services.physical_evidence import cpu_geometry
         threshold=float(self.kernel.config.vision.get('plate_release_overlap',.8))
@@ -1144,7 +1156,7 @@ class WorldState:
         result=await cpu_geometry(self.kernel.config.vision['geometry_python'],self.root/'var/data/photos',args)
         self.refresh()
         if (self.robot is not frame or self.retention(op.task_id,grip) is not relation
-                or self._payload_input(relation) is not sample):
+                or self._payload_input(relation,plate=True) is not sample):
             raise AgenticError('pose_precondition','Grip or frame changed before plate opening')
         check=result.get('plate_check') or {}
         with self.store.transaction() as db:
@@ -1221,7 +1233,7 @@ class WorldState:
             return bool(operation and approved.get('operation')==operation
                         and approved['grip_operation_id']==relation['grip_operation_id']
                         and approved['observation_id']==self.robot['artifact_id']
-                        and self._payload_input(relation))
+                        and self._payload_input(relation,plate=True))
         if route.get('plate_destination') and params.get('position_m')==route['release']['position_m']:
             return False
         if release:

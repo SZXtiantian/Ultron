@@ -32,6 +32,21 @@ def text_arg(value):
     return isinstance(value,str) and len(value)<=2048
 
 
+async def _occupancy_conflict(world,row,oid,metrics,result):
+    """A nonempty region cannot identify a tracked target that rose during lift."""
+    if (result.get('status')!='FAIL' or result.get('reason')!='source_still_occupied'
+            or (metrics.get('opening_after_lift') or 0)<=.05):
+        return False
+    await world.require_current(row,'payload_held')
+    before=world.measurement(oid,metrics['before_artifact_id'])
+    after=world.measurement(oid)
+    if (not before or not after or after['observation_id']!=metrics['after_artifact_id']
+            or before['canonical_object_id']!=oid or after['canonical_object_id']!=oid):
+        return False
+    resolution=world.kernel.catalog.get('robot.move_tip').metadata['physical_contract']['position_resolution_m']
+    return after['center_m'][2]-before['center_m'][2]>2*resolution
+
+
 def _visual_result(reply,held):
     """A broken verifier response is not a physical observation."""
     import json
@@ -1025,6 +1040,13 @@ class Discovery:
                     values=result.get('measurements',{})
                     receipt_context.update(values)
                     if values.get('empty_segment_clear') is True:next_view=segment
+                    try:
+                        if await _occupancy_conflict(world,row,receipt_context['object_id'],metrics,result):
+                            # Keep the raw depth verdict in checks. Resolve the conflict
+                            # through the existing, once-per-view visual supplement.
+                            result=dict(status='UNKNOWN',reason='target_rise_conflicts_with_occupancy')
+                    except AgenticError as exc:
+                        return answer('UNKNOWN',exc.code,'provenance')
                     if result['status']!='UNKNOWN':
                         return answer(result['status'],result['reason'],'geometry')
                     if 'vlm' not in methods:

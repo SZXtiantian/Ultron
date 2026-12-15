@@ -140,6 +140,34 @@ class DepthVerificationTests(unittest.TestCase):
 
 
 class EvidenceTests(unittest.IsolatedAsyncioTestCase):
+    async def test_occupancy_does_not_identify_a_lifted_target(self):
+        from types import SimpleNamespace as NS
+        from unittest.mock import AsyncMock
+        from agentic.kernel.services.discovery import _occupancy_conflict
+        cap=NS(metadata=dict(physical_contract=dict(position_resolution_m=.005)))
+        src=dict(center_m=[.20,.11,.019],canonical_object_id='item',observation_id='before')
+        dst=dict(src,center_m=[.19,.11,.040],observation_id='after')
+        world=NS(kernel=NS(catalog={'robot.move_tip':cap}),require_current=AsyncMock(),
+                 measurement=lambda oid,frame=None:src if frame else dst)
+        m=dict(opening_after_lift=.0898,before_artifact_id='before',after_artifact_id='after')
+        fail=dict(status='FAIL',reason='source_still_occupied')
+        async def conflict(result=fail):
+            return await _occupancy_conflict(world,{},'item',m,result)
+        self.assertFalse(await conflict(dict(fail,reason='confirmed_loss')))
+        self.assertFalse(await conflict(dict(fail,status='PASS')))
+        world.require_current.assert_not_awaited()
+        self.assertTrue(await conflict())
+        self.assertEqual(fail['status'],'FAIL')
+        dst['canonical_object_id']='other'
+        self.assertFalse(await conflict())
+        dst.update(canonical_object_id='item',observation_id='old')
+        self.assertFalse(await conflict())
+        dst.update(observation_id='after',center_m=[.19,.11,.019])
+        self.assertFalse(await conflict())
+        m['opening_after_lift']=0.
+        dst['center_m'][2]=.04
+        self.assertFalse(await conflict())
+
     async def test_native_geometry_can_scale_measured_coordinates(self):
         from agentic.execution.policy import validate
         from agentic.sdk.errors import AgenticError

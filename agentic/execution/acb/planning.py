@@ -452,7 +452,11 @@ class PlanningAgent:
         world=getattr(self.kernel,'world',None)
         if world and world.episode:
             try:
-                if (name in ('world.read','perception.locate','grasp.plan','placement.plan')
+                # A just-captured release frame can precede its stream instances.
+                support=(name=='evidence.verify' and params.get('effect')=='supported_by'
+                         and not world._ended and not params.get('observation_id')
+                         and params.get('artifact_id',world.robot.get('artifact_id'))==world.robot.get('artifact_id'))
+                if ((support or name in ('world.read','perception.locate','grasp.plan','placement.plan'))
                         and not params.get('at_artifact_id')
                         and params.get('before',world.robot.get('artifact_id'))==world.robot.get('artifact_id')):
                     await world.require_current(row,name)

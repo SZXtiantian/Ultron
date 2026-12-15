@@ -699,6 +699,8 @@ def plan(store, params, load, segment):
                 if clearance is None:return dict(status='UNKNOWN',reason='missing_measured_retreat')
                 result.update(plate_outcome(obj.points_m,dst.points_m,tip,params['_plate_release'],gap,
                                             observed_support=status=='PASS'))
+                if overlap>.9 and result['status']=='FAIL':
+                    result.update(status='UNKNOWN',reason='plate_support_uncertain')
         elif kind=='placement.plan':
             if params.get('_held'):
                 from transfer_planning import is_plate

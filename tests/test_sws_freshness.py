@@ -80,6 +80,21 @@ class SWSFreshness(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([x['step'] for x in await asyncio.gather(*waits)],[6,6])
         self.assertEqual(self.store.read(self.key)['spent']['model_calls'],0)
 
+    async def test_support_waits_for_current_instances_before_dispatch(self):
+        self.expose(6)
+        agent=self.k.acbs.agent
+        with (patch.object(self.k.scheduler,'submit',return_value='verify') as submit,
+              patch.object(agent,'wait_op',AsyncMock(return_value={'status':'PASS'}))):
+            request=asyncio.create_task(agent.call(self.row,self.owner,'evidence.verify',
+                dict(effect='supported_by',artifact_id=self.w.robot['artifact_id'])))
+            await asyncio.sleep(0)
+            submit.assert_not_called()
+            self.assertIn(6,self.w._demands)
+            self.w._inflight=('scene',6,2)
+            self.commit_sample(6)
+            self.assertEqual(await request,{'status':'PASS'})
+            submit.assert_called_once()
+
     async def test_new_exposure_invalidates_reader(self):
         self.expose(3)
         task=asyncio.create_task(self.w.require_current(self.row,'grasp.plan'))

@@ -58,12 +58,14 @@ def prefer_short_turn(ranked, candidate, start_rot):
     return chosen
 
 
-def _natural_sites(dst, target, obstacle):
+def _natural_sites(dst, target, obstacle,center_hint=None):
     """Five interior drop centres. Rank by edge clearance and observed relief."""
     hull=cv2.convexHull(dst.points_m[:,:2].astype('float32'))
     moments=cv2.moments(hull)
     if not moments['m00']:return []
     mid=np.array([moments['m10'],moments['m01']])/moments['m00']
+    if center_hint is not None and cv2.pointPolygonTest(hull,tuple(center_hint),False)>0:
+        mid=center_hint
     radius=cv2.pointPolygonTest(hull,tuple(mid),True)
     if radius<=0:return []
     basis=Rotation.from_euler('z',target.yaw_rad).as_matrix()[:2,:2]
@@ -85,13 +87,13 @@ def _natural_sites(dst, target, obstacle):
 
 
 def _natural_paths(result,info,target,dst,dst_info,scene,model,stamp,control,start,start_rot,
-                   next_obj,motion_audit,held=None,retry=False):
+                   next_obj,motion_audit,held=None,retry=False,center_hint=None):
     from observed_collision import ObservedCollision
     from transfer_routes import refine_paths
     from collections import Counter
     collision=ObservedCollision(model.urdf,model,scene,
         scene.held_points if held else target.points_m,protected=scene.protected if held else None)
-    sites=_natural_sites(dst,target,collision)
+    sites=_natural_sites(dst,target,collision,center_hint)
     if retry and len(sites)>1:sites=sites[1:]
     frame=info['observation_id']
     # Finger vertices in TCP coordinates at the limits of the prismatic sweep.
@@ -145,6 +147,29 @@ def _natural_paths(result,info,target,dst,dst_info,scene,model,stamp,control,sta
 
 def is_plate(name):
     return 'plate' in name.lower().split()
+
+
+def plate_reference(store,args,dst,*,planning=False):
+    """Only reuse a measured footprint with the same rim and support elevation."""
+    from instance_geometry import detection
+    ref=args.get('_plate_reference')
+    if not ref or not is_plate(dst.name) or ref['frame']==args['before']:return
+    prior,_=detection(store,ref['frame'],ref['instance'])
+    tol=ref['resolution']
+    a,b=prior.points_m,dst.points_m
+    if abs(np.quantile(a[:,2],.1)-np.quantile(b[:,2],.1))>tol:return
+    def rim(points):
+        xy,r=cv2.minEnclosingCircle(points[:,:2].astype('float32'))
+        return np.array(xy),r
+    center,radius=rim(a)
+    current,r=rim(b)
+    spans_rim=(np.all(b[:,:2].min(0)<=a[:,:2].min(0)+tol)
+               and np.all(b[:,:2].max(0)>=a[:,:2].max(0)-tol))
+    if spans_rim and abs(radius-r)<=tol and np.linalg.norm(center-current)<=tol:
+        return center if planning else a
+    if planning and r<radius and abs(np.linalg.norm(b[:,:2]-center,axis=1).max()-radius)<=tol:
+        # A partial rim can guide aim inside the live hull, never authorize opening.
+        return center
 
 
 def area_admitted(inside,total,threshold):
@@ -323,12 +348,16 @@ def _plate_plan(held,info,target,dst,dst_info,scene,model,stamp,start,rot):
                 observation_id=info['observation_id'],object_id=info['object_id'],instance_id=info['instance_id'])
 
 
-def immediate_plate(held,target,dst,scene):
+def immediate_plate(held,target,dst,scene,reference=None):
     """One measured footprint, no commanded pose or motion feasibility prediction."""
     sample=held['payload']
     if not sample or scene.payload_stats['grip']!=held['grip_operation_id']:
         raise ValueError('payload_binding_mismatch')
     check,_,_=plate_projection(dst.points_m,target.points_m,held.get('plate_overlap',.8),correction=False)
+    if not check['area_ok'] and reference is not None:
+        prior,_,_=plate_projection(reference,target.points_m,check['threshold'],correction=False)
+        if prior['area_ok']:
+            check=dict(prior,visible_overlap=check['overlap'],surface_source='registered_plate')
     check.update(payload=scene.payload_stats,action='open' if check['area_ok'] else 'hold')
     if not check['area_ok']:
         return dict(status='UNKNOWN',reason='outside_release_area',plate_check=check)
@@ -377,7 +406,8 @@ def complete_plans(store,args,info,target,scene,model,stamp,result,*,expanded=Fa
     start_rot=Rotation.from_matrix(flange[:3,:3])
     if args.get("release_strategy","natural")=="natural":
         paths,search=_natural_paths(result,info,target,dst,dst_info,scene,model,stamp,control,
-                                    start,start_rot,next_obj,motion_audit,retry=args.get('retry_release',False))
+                                    start,start_rot,next_obj,motion_audit,retry=args.get('retry_release',False),
+                                    center_hint=plate_reference(store,args,dst,planning=True))
         if not paths:
             return dict(status="UNKNOWN",reason="no_feasible_observed_transfer",observation_id=frame,
                         instance_id=info["instance_id"],candidates=[],placement_search=search,

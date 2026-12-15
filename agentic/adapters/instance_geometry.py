@@ -533,7 +533,7 @@ def plate_outcome(source,plate,tip,receipt,gap,*,observed_support=False):
 
 def plan(store, params, load, segment):
     if params['operation']=='plate_overlap':
-        from transfer_planning import immediate_plate
+        from transfer_planning import immediate_plate,plate_reference
         key=params['before']
         stamp=json.loads((store/key/'metadata.json').read_bytes())
         held=params['_held']
@@ -547,7 +547,7 @@ def plan(store, params, load, segment):
         if held['payload'].get('projection_only'):
             scene.payload_stats.update(projection_only=True,
                 source_error_m=held['payload']['source_error_m'],jaw_distance_m=held['payload']['jaw_distance_m'])
-        return immediate_plate(held,target,dst,scene)
+        return immediate_plate(held,target,dst,scene,plate_reference(store,params,dst))
     if params['operation']=='selected_scene':
         return check_selected_scene(store,params,load)
     if params['operation']=='local_retreat':

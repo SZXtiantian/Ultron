@@ -86,7 +86,10 @@ def refine_paths(paths,candidates,target,scene,model,stamp,control,start,start_r
                         mid=c['approach_via']
                         coords.insert(0,('approach_via',np.asarray(mid['position_m']),Rotation.from_quat(mid['orientation_xyzw'])))
                     if via is not None:coords.append(('clearance',via,rot))
-                    coords.extend([('transit',transit,end),('release',release,end),('retreat',release+retreat_dir,end)])
+                    # Immediate plate opening occurs at transit. Check the actual
+                    # finger sweep and retreat there, without a fictitious descent.
+                    opening_at=transit if natural and plan.get('plate_destination') and not plan.get('plate_action') else release
+                    coords.extend([('transit',transit,end),('release',opening_at,end),('retreat',opening_at+retreat_dir,end)])
                     pos=start;q=start_rot.as_quat();route={}
                     for name,pt,r in coords:
                         speed=plan.get(name,plan['transit'])['speed_scale'];quat=r.as_quat()
@@ -156,6 +159,11 @@ def refine_paths(paths,candidates,target,scene,model,stamp,control,start,start_r
             if natural:best['opening_samples']=17
             best.pop('clearance',None)
             best.update(route,trajectory_check='sampled_urdf_depth',self_filter=collision.removed)
+            if 'drop' in plan and 'release' in route:
+                dz=route['release']['position_m'][2]-float(release[2])
+                best['drop']=dict(plan['drop'])
+                for key in ('bottom_z_m','finger_z_m','bottom_gap_m'):
+                    if key in best['drop']:best['drop'][key]+=dz
             pos=start;orientation=start_rot
             turn=travel=0.
             for _,p,r in coords:

@@ -273,14 +273,14 @@ class ContactSearch(unittest.TestCase):
                          contact_rank_key(dict(values[0],estimated_steps=1,retry_fits_budget=True)))
         self.assertEqual(contact_rank_key({'candidate_id':'x'}),(0.,0.,0.,'x'))
 
-    def inspection_paths(self,lift,ceiling=1.):
+    def inspection_paths(self,lift,ceiling=1.,plate=False):
         from types import SimpleNamespace as NS
         from scipy.spatial.transform import Rotation
         from transfer_routes import refine_paths
         np=self.np
         def point(x,z):
             return dict(position_m=[x,0.,z],orientation_xyzw=[0.,0.,0.,1.],speed_scale=1.)
-        path=dict(candidate_index=0,strategy='natural',approach=point(.2,.08),contact=point(.2,.021),
+        path=dict(candidate_index=0,strategy='natural',plate_destination=plate,approach=point(.2,.08),contact=point(.2,.021),
                   inspection=point(.2,.021+lift),transit=point(.3,.06),
                   release=point(.3,.04),retreat=point(.3,.06))
         target=NS(points_m=self.cloud,center_m=self.cloud.mean(0),extent_m=np.ptp(self.cloud,axis=0),yaw_rad=0.)
@@ -291,6 +291,15 @@ class ContactSearch(unittest.TestCase):
         stamp=dict(proprioception=dict(workspace_min_m=[-1.]*3,workspace_max_m=[1.]*3))
         return refine_paths([path],[{}],target,None,model,stamp,dict(max_step_m=.04),
                             np.array([.2,0.,.08]),Rotation.identity(),None,target,obstacle=obstacle)
+
+    def test_plate_checks_the_actual_open_and_retreat_height(self):
+        plan,=self.inspection_paths(.075,plate=True)
+        self.assertEqual(plan['transit'],plan['release'])
+        self.assertAlmostEqual(plan['retreat']['position_m'][2],.116)
+        self.assertEqual(plan['opening_samples'],17)
+        self.assertEqual(self.inspection_paths(.075,ceiling=.11,plate=True),[])
+        ordinary,=self.inspection_paths(.075,ceiling=.11)
+        self.assertEqual(ordinary['release']['position_m'][2],.04)
 
     def test_preserve_original_inspection_lift(self):
         for lift in (.075,.061):

@@ -143,6 +143,18 @@ class SWSFreshness(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(change(.005,0))
         self.assertTrue(change(.001,.105))
 
+    def test_small_centroid_drift_still_requires_current_scene_check(self):
+        def obj(x,width=.026):
+            return dict(center_m=[x,0.,0.],extent_m=[.104,width,.03],yaw_rad=0.)
+        a,b=obj(0.),obj(.0096)
+        limit=self.w.contact_resolution(a,b,.005)
+        self.assertTrue(self.w.pose_change(a,b,.005)['changed'])
+        self.assertFalse(self.w.pose_change(a,b,limit)['changed'])
+        self.assertTrue(self.w.pose_change(a,obj(.013),limit)['changed'])
+        self.assertTrue(self.w.pose_change(a,dict(b,yaw_rad=.11),limit)['changed'])
+        self.assertEqual(self.w.contact_resolution(a,obj(.01,.008),.005),.005)
+        self.assertEqual(self.w.contact_resolution(a,{},.005),.005)
+
     def test_new_geometry_once_not_new_handle(self):
         missing=dict(id='1',capability='perception.locate',state='succeeded',
                      params=dict(target=dict(name='a')),result=dict(status='UNKNOWN',reason='not_found'))

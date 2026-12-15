@@ -72,6 +72,28 @@ class FootprintOnly(unittest.TestCase):
         self.assertEqual(self.evaluate(self.body+[.03,0.,0.])['status'],'UNKNOWN')
         self.assertEqual(self.evaluate(self.body[:,[1,0,2]]+[.03,0.,0.])['status'],'PASS')
 
+    def test_occluded_interior_reuses_measured_floor_only_on_matched_rim(self):
+        ref=dict(frame='before',instance='plate',resolution=.005)
+        args=dict(before='now',_plate_reference=ref)
+        xy=self.floor[:,:2]
+        plate=NS(name='plate',points_m=self.floor[np.linalg.norm(xy,axis=1)<=.05])
+        covered=plate.points_m[abs(plate.points_m[:,1])>.009]
+        live=NS(name='plate',points_m=covered)
+        with patch('instance_geometry.detection',return_value=(plate,{})):
+            match=tp.plate_reference(None,args,live)
+            self.assertIs(match,plate.points_m)
+            for offset in ([.02,0.,0.],[0.,0.,.016]):
+                self.assertIsNone(tp.plate_reference(None,args,NS(name='plate',points_m=covered+offset)))
+            partial=NS(name='plate',points_m=covered[covered[:,0]<.01])
+            self.assertIsNone(tp.plate_reference(None,args,partial))
+        held=dict(grip_operation_id='g',payload={'step':2})
+        target=NS(points_m=plates.grid(range(-25,26),range(-4,5),.06))
+        scene=NS(payload_stats=dict(grip='g'))
+        self.assertEqual(tp.immediate_plate(held,target,live,scene)['status'],'UNKNOWN')
+        self.assertEqual(tp.immediate_plate(held,target,live,scene,match)['status'],'PASS')
+        target.points_m+=np.array([.09,0.,0.])
+        self.assertEqual(tp.immediate_plate(held,target,live,scene,match)['status'],'UNKNOWN')
+
     def test_open_is_not_success(self):
         result=plate_outcome(self.body+[.16,0.,0.],self.floor,np.array([0.,0.,.15]),
             dict(threshold=.8,open_confirmed=True,origin=dict(position_m=[0.,0.,.11])),None)

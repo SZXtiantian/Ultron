@@ -1125,6 +1125,19 @@ class WorldState:
                 return dict(stage=stage,motion=last['id'],grip=relation['grip_operation_id'],
                             source=relation['subject'],destination=route['destination_id'])
 
+    def plate_reference(self,owner,key):
+        """Optional unobstructed reference for the same live track, never a pickup mask."""
+        first=self.frames.get(0)
+        oid=self.resolve_id(key) if first else None
+        if not oid or self._current(oid).get('track_id') is None:return
+        ref=self.measurement(oid,first['artifact_id'])
+        if not ref or 'plate' not in ref.get('name','').lower().split():return
+        try:
+            record,_=self.resource(ref['resource_handle'],owner)
+        except (ValueError,OSError):return
+        return dict(frame=record.artifact,instance=record.instance,
+                    resolution=self.kernel.catalog.get('robot.move_tip').metadata['physical_contract']['position_resolution_m'])
+
     async def check_plate_open(self,op,relation):
         """Measure only the actual opening request, under the existing device lease."""
         history=self.kernel.acbs.agent.history(op.task_id)
@@ -1152,6 +1165,7 @@ class WorldState:
         from agentic.kernel.services.physical_evidence import cpu_geometry
         threshold=float(self.kernel.config.vision.get('plate_release_overlap',.8))
         args=dict(operation='plate_overlap',before=frame['artifact_id'],destination_id=dest['instance_id'],
+                  _plate_reference=self.plate_reference(op.task_id,route['destination_id']),
                   _held=dict(grip_operation_id=grip,payload=sample,plate_overlap=threshold))
         result=await cpu_geometry(self.kernel.config.vision['geometry_python'],self.root/'var/data/photos',args)
         self.refresh()
@@ -1234,13 +1248,13 @@ class WorldState:
                         and approved['grip_operation_id']==relation['grip_operation_id']
                         and approved['observation_id']==self.robot['artifact_id']
                         and self._payload_input(relation,plate=True))
-        if route.get('plate_destination') and params.get('position_m')==route['release']['position_m']:
-            return False
         if release:
             end=route['release']
             return (last['result'].get('target_position_m')==end['position_m']
                     and bool(_matching_contacts([end],last)))
-        path=[route[k] for k in ('resume_from','inspection','clearance','transit','release') if k in route]
+        # Plate release is an aperture action at transit, never an arm segment.
+        path=[route[k] for k in ('resume_from','inspection','clearance','transit') if k in route]
+        if not route.get('plate_destination'):path.append(route['release'])
         # A repeated waypoint is eligible only for a state read. The adapter
         # must refuse it if any physical intervention or pose drift occurred.
         for waypoint in path:
@@ -1524,6 +1538,15 @@ class WorldState:
         if not math.isfinite(shift+yaw):raise AgenticError('evidence','Invalid target geometry')
         return dict(shift_m=shift,yaw_change_rad=yaw,changed=shift>=resolution or yaw>=.10)
 
+    @staticmethod
+    def contact_resolution(source,current,resolution):
+        # A partially covered target can shift its measured centroid at approach.
+        # Keep the contact only within both observed half-widths, capped at 3 TCP
+        # resolutions. The selected path must still pass the current depth check.
+        widths=[x for view in (source,current) for x in (view.get('extent_m') or [])[:2]]
+        if len(widths)!=4 or not all(math.isfinite(x) and x>0 for x in widths):return resolution
+        return max(resolution,min(3*resolution,min(widths)/2))
+
     def selected_waypoint(self,owner,params):
         """Only an exact, owned, checked waypoint identifies a pre-grip dependency."""
         for ident,b in reversed(self.bindings.items()):
@@ -1549,6 +1572,8 @@ class WorldState:
             raise AgenticError('evidence','Unbound current measurement')
         _,current=self.resource(latest['resource_handle'],owner)
         resolution=self.kernel.catalog.get('robot.move_tip').metadata['physical_contract']['position_resolution_m']
+        if stage=='contact':
+            resolution=self.contact_resolution(source,current,resolution)
         delta=self.pose_change(source,current,resolution)
         if delta['changed']:return dict(delta,status='STALE',reason='target_pose_changed')
         # Keep this exact candidate for background drift. Re-run its existing path checks,

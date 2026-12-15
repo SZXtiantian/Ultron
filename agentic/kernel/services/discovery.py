@@ -373,6 +373,9 @@ class Discovery:
                                         cached=local_retry_context(journal,event_id,params,op.scope_id,photo['started_at'],foreign)
                                         if cached:feedback['_fast']=cached
                                 else:rejected=[]
+                        if world and _name in ('grasp.plan','placement.plan') and params.get('destination_id'):
+                            ref=world.plate_reference(op.task_id,params['destination_id'])
+                            if ref:feedback['_plate_reference']=ref
                         if _name=='placement.plan' and world:
                             try:
                                 feedback['_held']=world.remaining_inputs(op.task_id,params)

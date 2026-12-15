@@ -16,6 +16,7 @@ ALLOWED = (ast.Module, ast.AsyncFunctionDef, ast.arguments, ast.arg, ast.Return,
            ast.Lt, ast.LtE, ast.Gt, ast.GtE, ast.In, ast.NotIn, ast.Is, ast.IsNot, ast.BoolOp, ast.And, ast.Or,
            ast.UnaryOp, ast.Not, ast.USub, ast.UAdd, ast.BinOp, ast.Add, ast.Sub)
 RESERVED = {"sdk", "apps", "len", "str", "int", "float", "main"}
+MAX_TARGETS = 32
 
 
 def local_target(node):
@@ -51,7 +52,13 @@ def validate_bindings(function):
     def block(statements,bound):
         bound=set(bound)
         for statement in statements:
-            if isinstance(statement,ast.Assign):
+            if isinstance(statement, ast.For):
+                reads(statement.iter, bound)
+                # The native compiler accepts only nonempty, statically known ID lists.
+                bound, live = block(statement.body, bound | {statement.target.id})
+                if not live:
+                    return bound, False
+            elif isinstance(statement,ast.Assign):
                 reads(statement.value,bound)
                 for target in statement.targets:
                     reads(target,bound)
@@ -100,12 +107,35 @@ def validate(source,registered=(),*,native_dag=False):
         raise AgenticError("policy", "Policy must explicitly return its result")
     if len(nodes) > 4096:
         raise AgenticError("policy", "Policy is too complex")
-    allowed = ALLOWED + (ast.Mult,) if native_dag else ALLOWED
+    allowed = ALLOWED + (ast.Mult, ast.For) if native_dag else ALLOWED
     for node in nodes:
         if not isinstance(node, allowed) or (isinstance(node, ast.AsyncFunctionDef) and node is not function):
             raise AgenticError("policy", f"Unsupported policy syntax: {type(node).__name__}")
         if isinstance(node, ast.Name) and node.id.startswith("_"):
             raise AgenticError("policy", "Private names are not allowed")
+        if isinstance(node, ast.For):
+            if (node not in function.body or node.orelse or not isinstance(node.target, ast.Name)
+                    or not local_target(node.target)):
+                raise AgenticError('policy', 'Use a top-level for with one local target and no else')
+            items = node.iter
+            if isinstance(items, ast.Name):
+                # Accept a direct list binding only. Avoid aliases or mutations changing its contents.
+                prior = function.body[:function.body.index(node)]
+                uses = [s for s in prior if any(isinstance(n, ast.Name) and n.id == items.id
+                                                for n in ast.walk(s))]
+                if (not uses or not isinstance(uses[-1], ast.Assign) or len(uses[-1].targets) != 1
+                        or not isinstance(uses[-1].targets[0], ast.Name)
+                        or uses[-1].targets[0].id != items.id or node.target.id == items.id
+                        or any(isinstance(n, ast.Name) and n.id == items.id
+                               for s in node.body for n in ast.walk(s))):
+                    raise AgenticError('policy', 'Use an unchanged literal list of target IDs')
+                items = uses[-1].value
+            if (not isinstance(items, (ast.List, ast.Tuple)) or not 1 <= len(items.elts) <= MAX_TARGETS
+                    or not all(isinstance(x, ast.Constant) and isinstance(x.value, str)
+                               and x.value.strip() for x in items.elts)):
+                raise AgenticError('policy', f'Use 1 to {MAX_TARGETS} literal target IDs')
+            if len({x.value for x in items.elts}) != len(items.elts):
+                raise AgenticError('policy', 'Target IDs must be distinct')
         if isinstance(node, ast.Attribute):
             path = dotted(node)
             base=node

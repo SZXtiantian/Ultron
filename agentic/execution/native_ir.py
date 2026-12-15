@@ -170,7 +170,17 @@ def compile_graph(source, catalog, apps=()):
                 assign(target.value,emit(statement,'set',[base,index,value],guards,order),statement)
 
         for s in statements:
-            if isinstance(s,ast.If):
+            if isinstance(s, ast.For):
+                # Only the IDs are static. Each awaited SDK call resolves live inputs
+                # in order, under every surviving guard from preceding iterations.
+                sequence = nodes[expr(s.iter, env, guards, order)]
+                for item in sequence['inputs']:
+                    env[s.target.id] = item
+                    live = block(s.body, env, guards, order)
+                    if live is None:
+                        return None
+                    env, guards, order = live
+            elif isinstance(s,ast.If):
                 test=expr(s.test,env,guards,order)
                 sides=[block(side,env.copy(),[*guards,(test,flag)],order.copy())
                        for side,flag in ((s.body,True),(s.orelse,False))]

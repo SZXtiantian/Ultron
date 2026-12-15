@@ -19,8 +19,9 @@ planning turn. You can inspect it directly. Budget includes all explicit vision 
 POLICY_SUBMIT or POLICY_REVISE: include "source" with complete Python async def main(sdk, apps).
 Use await sdk.<domain>.<method>(...), await sdk.invoke("registered.name", keyword=value), explicit sdk.submit/after/wait, assignments,
 lists, dicts, if and return. Native local scalar arithmetic supports +, - and bounded numeric multiplication.
-Use dictionary keys from returns in the registered SDK metadata. No imports,
-loops or arbitrary Python methods. Camera images in llm.chat use {"type":"image_artifact","artifact_id":id}.
+Use dictionary keys from returns in the registered SDK metadata. No imports, while, unbounded loops or arbitrary Python methods.
+Native Policies may use a top-level for over 1-32 distinct literal string IDs, inline or in an unchanged local list.
+No nested loops, break, continue, for-else, comprehensions, range or helper functions. Early return exits the whole Policy. Camera images in llm.chat use {"type":"image_artifact","artifact_id":id}.
 A short observation policy may return an image to your next planning turn. Independent model calls count
 against the same budget. Follow the input schemas and physical contracts of the capabilities you use.
 Use measured geometry, validate target identity and guard dependent physical
@@ -50,7 +51,7 @@ if a post-command frame is available, request evidence.verify on that artifact w
 All inference and effects go through Kernel operations. Do not invent devices, operations, measurements or facts."""
 
 
-LADDER_POLICY = """For LADDER use only SDK calls in your own Python Policy. Plan the current transfer from one snapshot and its source and destination instance IDs.
+LADDER_POLICY = """For LADDER use only SDK calls in your own Python Policy. Plan each transfer from a fresh snapshot and its source and destination instance IDs.
 Always plan a complete transfer including the destination before picking up. Never omit the destination, even if a request failed. Never close for a transfer without a checked operation_plan. When grasp.plan returns PASS, use its operation_plan immediately. Use position_m, orientation_xyzw, speed_scale of each waypoint with robot.move_tip. Require target_reached before using the next planned waypoint. If inspection completed and actually lifted but missed its setpoint, still verify payload_held. On PASS or UNKNOWN there, use a fresh checked path from the measured pose before any transfer. Never continue the original route from a missed pose. If path.get("approach_via") is present, first execute that exact intermediate robot.move_tip and check target_reached before approach. Never shortcut this path. Follow approach, contact, close with robot.set_gripper(opening=0, settle_steps=path["close_steps"]), then inspection in one policy. Capture robot.snapshot() at contact before closing and again after closure before lifting. These two passive views are automatically joined to the lift verification. No model turn or re-localization between actions. A stable command_completed closure can stop on the object without target_reached. No routine confirm_stationary or intervening re-localization. Do not open an already open gripper.
 Verify payload_held with the post-lift snapshot, original before_artifact_id, source name as target and original instance_id. UNKNOWN is inconclusive. Keep closed and continue checked transport while monitoring, even without a prior PASS. Do not re-query the same scene. Never reopen merely because the target is hidden. On explicit FAIL or a confirmed loss rejection, stop this attempt. If another payload is possible keep closed and report the blocker. After confirmed loss and a safe reset, reobserve and use recovery_from with a different candidate.
 For non-plate destinations after a measured lift, if no failure is confirmed and a checked route is missing or invalid, use sdk.placement.plan(before=current_artifact_id,instance_id=source_id,destination_id=dest_id) for a new operation_plan bound to this grip. Do not repeat pickup.
@@ -918,8 +919,8 @@ class PlanningAgent:
                 guidance=(LADDER_POLICY if self.kernel.config.robot.get('backend')=='ladder'
                           else 'For registered Apps you may also use await apps.run(...) and cite verified receipts.')
                 if getattr(self.kernel,'world',None):
-                    guidance=guidance.replace('Plan the current transfer from one snapshot and its source and destination instance IDs.',
-                        'Plan the current transfer by persistent object_id and destination_object_id.').replace(
+                    guidance=guidance.replace('Plan each transfer from a fresh snapshot and its source and destination instance IDs.',
+                        'Plan each transfer by persistent object_id and destination_object_id.').replace(
                         'with the post-lift snapshot, original before_artifact_id, source name as target and original instance_id.',
                         'using await sdk.evidence.verify(effect="payload_held", object_id=source_id).')
                     guidance+="""
@@ -932,7 +933,27 @@ Use perception.locate for ambiguous or missing measurements. If destination_supp
 the destination via perception.locate(backend="grabcut",before=current_frame,target=...) using a tight
 visible box and a seed on the support, excluding other objects. Use the returned ID only after checking identity.
 Do not retry unchanged failures. For perception_pending read the updated state before planning.
-Never issue more physical commands after episode_ended. The kernel will assess the final public view."""
+Never issue more physical commands after episode_ended. The kernel will assess the final public view.
+For a multi-object transfer to one destination, submit ONE Policy covering ALL resolved unfinished objects.
+After world.read, use every required source's exact persistent object_id once. Keep the destination separate.
+Do not request individual grasp plans in planning turns or read a single archived operation. Plan INSIDE the loop:
+    done = []
+    for source_id in ["<first real ID>", "<next real ID>"]:
+        result = await sdk.grasp.plan(object_id=source_id, destination_object_id=dest_id)
+        if result["status"] != "PASS":
+            return {"done": done, "blocked": source_id, "reason": result.get("reason")}
+        path = result["operation_plan"]
+        # Write the entire guarded transfer here, using live results for this ID.
+        # Only after verified placement:
+        done.append(source_id)
+    return {"done": done}
+Replace placeholders with actual IDs. Never precompute later geometry. No return on success inside the loop.
+On any blocker return verified IDs, current ID and stage. Never start another pickup with unresolved payload.
+For a plate, the specific plate instructions above override generic release waypoints. Check approach and contact
+before closing, use close_steps and open_steps, check command_completed on close, then verify after lift.
+For a reached transit open directly. Use opened["plate_retreat"] from the opening receipt for retreat.
+Check opening and retreat target_reached, then require supported_by PASS before appending the ID.
+On revision skip verified objects and resume any active grip first. Recheck the whole goal before COMPLETE."""
                 row['agent_context']=[{'role':'system','content':BOOTSTRAP+'\n'+guidance}]
             state=dict(original_goal=row['original_goal'],goal=row['current_goal'],constraints=row['goal_constraints'],
                        criteria=row['acceptance_criteria'],remaining={k:remaining(row,k) for k in row['budget']},

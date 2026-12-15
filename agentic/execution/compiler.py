@@ -10,12 +10,15 @@ def compile_policy(source,registered=(),*,native_dag=False):
         ends=[previous] if previous else []
         for statement in statements:
             key='n'+str(len(nodes)+1)
-            calls=[dotted(n.func) for n in ast.walk(statement) if isinstance(n,ast.Call)] if not isinstance(statement,ast.If) else []
+            calls=[dotted(n.func) for n in ast.walk(statement) if isinstance(n,ast.Call)] if not isinstance(statement,(ast.If,ast.For)) else []
             nodes.append({'id':key,'line':statement.lineno,'column':statement.col_offset,'kind':type(statement).__name__,
                 'calls':calls,'guards':list(guards),'state':'pending','ir':ast.dump(statement,include_attributes=False)[:8192]})
             statement._graph_id=key
             for before in ends:edges.append({'from':before,'to':key,'kind':'control'})
-            if isinstance(statement,ast.If):
+            if isinstance(statement,ast.For):
+                # Source graph describes the body once. Native IR lowers each iteration.
+                ends=block(statement.body,key,guards)
+            elif isinstance(statement,ast.If):
                 left=block(statement.body,key,(*guards,{'node':key,'value':True}))
                 right=block(statement.orelse,key,(*guards,{'node':key,'value':False})) if statement.orelse else [key]
                 ends=left+right
@@ -29,10 +32,12 @@ def compile_policy(source,registered=(),*,native_dag=False):
     definitions={}
     for node in nodes:
         statement=next(n for n in ast.walk(tree) if isinstance(n,ast.stmt) and getattr(n,'_graph_id',None)==node['id'])
-        expression=statement.test if isinstance(statement,ast.If) else statement
+        expression=statement.test if isinstance(statement,ast.If) else statement.iter if isinstance(statement,ast.For) else statement
         for name in {n.id for n in ast.walk(expression) if isinstance(n,ast.Name) and isinstance(n.ctx,ast.Load)}:
             for producer in definitions.get(name,[]):
                 edges.append({'from':producer,'to':node['id'],'kind':'data','name':name,'guarded':True})
+        if isinstance(statement,ast.For):
+            definitions[statement.target.id]=[node['id']]
         if isinstance(statement,ast.Assign):
             for target in statement.targets:
                 for name in ast.walk(target):

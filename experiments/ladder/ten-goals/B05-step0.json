@@ -1,0 +1,202 @@
+{
+  "task": "put the four carrots, the three spoons and the three eggplants on the plate",
+  "budget": {
+    "attempts": null,
+    "model_calls": null,
+    "recoveries": null,
+    "revisions": null,
+    "seconds": 1800,
+    "tokens": 1000000
+  },
+  "episode_id": "20261215T061319Z-all10_plate-0f9433",
+  "step": 0,
+  "objects": [
+    {
+      "category": "carrot",
+      "track_id": 0,
+      "object_id": "199495406c9e53b8b516663ba923796a",
+      "visible": true,
+      "position_m": [
+        0.2137800943802945,
+        0.11599506085711515,
+        0.015904673925676675
+      ],
+      "bbox": [
+        76.0,
+        215.0,
+        186.0,
+        327.0
+      ]
+    },
+    {
+      "category": "carrot",
+      "track_id": 1,
+      "object_id": "5bdb6313d84657e2b3a816275f54a460",
+      "visible": true,
+      "position_m": [
+        0.22007900467057284,
+        0.06503727490358299,
+        0.01592973900700641
+      ],
+      "bbox": [
+        138.0,
+        231.0,
+        246.0,
+        350.0
+      ]
+    },
+    {
+      "category": "carrot",
+      "track_id": 2,
+      "object_id": "5b169acf14e15ac4a9e2312275095793",
+      "visible": true,
+      "position_m": [
+        0.4308188878174287,
+        -0.1261593252993181,
+        0.016082088802750652
+      ],
+      "bbox": [
+        511.0,
+        159.0,
+        563.0,
+        255.0
+      ]
+    },
+    {
+      "category": "carrot",
+      "track_id": 3,
+      "object_id": "e3ebccb0b4405edbb7acb01e94e5fa44",
+      "visible": true,
+      "position_m": [
+        0.22716997530695832,
+        -0.06143200680055478,
+        0.015915041553893113
+      ],
+      "bbox": [
+        310.0,
+        284.0,
+        401.0,
+        424.0
+      ]
+    },
+    {
+      "category": "spoon",
+      "track_id": 4,
+      "object_id": "f2320d3ac64f52c48cebeb99e2f9d861",
+      "visible": true,
+      "position_m": [
+        0.3858669923678653,
+        -0.06565753413646351,
+        0.011919796273624272
+      ],
+      "bbox": [
+        404.0,
+        171.0,
+        481.0,
+        280.0
+      ]
+    },
+    {
+      "category": "spoon",
+      "track_id": 5,
+      "object_id": "6d219813eb135a519926a68f9e29a541",
+      "visible": true,
+      "position_m": [
+        0.21118406411393786,
+        0.1873777850059174,
+        0.011880082668785236
+      ],
+      "bbox": [
+        0.0,
+        193.0,
+        122.0,
+        310.0
+      ]
+    },
+    {
+      "category": "spoon",
+      "track_id": 6,
+      "object_id": "c28240a10a9d5a59a7a23823fd01fe6d",
+      "visible": true,
+      "position_m": [
+        0.2732428038243865,
+        -0.004605016885539858,
+        0.012069798984028334
+      ],
+      "bbox": [
+        257.0,
+        223.0,
+        362.0,
+        352.0
+      ]
+    },
+    {
+      "category": "eggplant",
+      "track_id": 7,
+      "object_id": "f331f06e98a0531b8d24611751b6117a",
+      "visible": true,
+      "position_m": [
+        0.331301254743302,
+        -0.1208881813070915,
+        0.018419201171898103
+      ],
+      "bbox": [
+        459.0,
+        246.0,
+        515.0,
+        324.0
+      ]
+    },
+    {
+      "category": "eggplant",
+      "track_id": 8,
+      "object_id": "467e2651b53b51c3bf26401bd4b60216",
+      "visible": true,
+      "position_m": [
+        0.23235787002839758,
+        -0.11409764213026205,
+        0.018474453491820256
+      ],
+      "bbox": [
+        393.0,
+        332.0,
+        463.0,
+        430.0
+      ]
+    },
+    {
+      "category": "eggplant",
+      "track_id": 9,
+      "object_id": "95ddd1b7f60554b1873eba02b3816e79",
+      "visible": true,
+      "position_m": [
+        0.4440017954019289,
+        -0.01581235246264489,
+        0.018322226737154824
+      ],
+      "bbox": [
+        388.0,
+        137.0,
+        436.0,
+        190.0
+      ]
+    },
+    {
+      "category": "plate",
+      "track_id": 10,
+      "object_id": "f4cd78cb1f3b541d81aacefe12faf0a6",
+      "visible": true,
+      "position_m": [
+        0.4090166328403289,
+        0.17056291665386025,
+        0.0035775498699207433
+      ],
+      "bbox": [
+        108.0,
+        67.0,
+        360.0,
+        214.0
+      ]
+    }
+  ]
+}

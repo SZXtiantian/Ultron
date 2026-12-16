@@ -64,18 +64,21 @@ def _natural_sites(dst, target, obstacle,center_hint=None):
     moments=cv2.moments(hull)
     if not moments['m00']:return []
     mid=np.array([moments['m10'],moments['m01']])/moments['m00']
-    if center_hint is not None and cv2.pointPolygonTest(hull,tuple(center_hint),False)>0:
-        mid=center_hint
+    if center_hint is not None:mid=center_hint
     radius=cv2.pointPolygonTest(hull,tuple(mid),True)
-    if radius<=0:return []
+    # A rim fragment can exclude the real centre. Aim once at the matched
+    # centre, keep measured obstacles and remeasure the plate before opening.
+    partial=radius<=0 and center_hint is not None
+    if radius<=0 and not partial:return []
     basis=Rotation.from_euler('z',target.yaw_rad).as_matrix()[:2,:2]
     footprint=(target.points_m[:,:2]-target.center_m[:2])@basis
     lo,hi=footprint.min(axis=0),footprint.max(axis=0)
     sites=[]
-    for direction in ([0,0],[1,0],[-1,0],[0,1],[0,-1]):
+    directions=([0,0],) if partial else ([0,0],[1,0],[-1,0],[0,1],[0,-1])
+    for direction in directions:
         xy=mid+.36*radius*np.asarray(direction)
-        edge=cv2.pointPolygonTest(hull,tuple(xy),True)
-        if edge<=0:continue
+        edge=0. if partial else cv2.pointPolygonTest(hull,tuple(xy),True)
+        if edge<=0 and not partial:continue
         # Use the full observed payload box, including overhang. An occupied
         # destination raises the release floor instead of invalidating the site.
         uv=(obstacle.points[:,:2]-xy)@basis
@@ -165,11 +168,17 @@ def plate_reference(store,args,dst,*,planning=False):
     current,r=rim(b)
     spans_rim=(np.all(b[:,:2].min(0)<=a[:,:2].min(0)+tol)
                and np.all(b[:,:2].max(0)>=a[:,:2].max(0)-tol))
-    if spans_rim and abs(radius-r)<=tol and np.linalg.norm(center-current)<=tol:
+    # A utensil can cover an extremum without moving the plate. Require
+    # measured rim points on opposing sides in both axes, not just a circle fit.
+    delta=b[:,:2]-center
+    edge=delta[abs(np.linalg.norm(delta,axis=1)-radius)<=tol]
+    sectors=np.argmax(np.column_stack((edge,-edge)),axis=1)
+    surrounded=len(np.unique(sectors))==4
+    if (spans_rim or (not planning and surrounded)) and abs(radius-r)<=tol and np.linalg.norm(center-current)<=tol:
         # Leave the normal measured aim intact when the full rim is visible.
         return None if planning else a
     if planning and not spans_rim and r<=radius+tol and abs(np.linalg.norm(b[:,:2]-center,axis=1).max()-radius)<=tol:
-        # A partial rim can guide aim inside the live hull, never authorize opening.
+        # A matching partial rim can guide aim, never authorize opening.
         return center
 
 
@@ -431,9 +440,28 @@ def complete_plans(store,args,info,target,scene,model,stamp,result,*,expanded=Fa
     start=flange[:3,3]+flange[:3,:3]@np.asarray(telemetry["flange_tip_offset"])
     start_rot=Rotation.from_matrix(flange[:3,:3])
     if args.get("release_strategy","natural")=="natural":
+        from instance_geometry import pickup_body
+        target=pickup_body(target,info)
+        hint=plate_reference(store,args,dst,planning=True)
+        recent=(args.get('_plate_reference') or {}).get('recent')
+        if (hint is not None and recent and cv2.pointPolygonTest(
+                cv2.convexHull(dst.points_m[:,:2].astype('float32')),tuple(hint),False)<0):
+            # The centre itself is invisible. Add the last unobstructed
+            # column to the live collision scene, never erase live depth.
+            from rgbd_evidence import load_frame
+            from copy import copy
+            old,_=detection(store,recent['frame'],recent['instance'])
+            hull=cv2.convexHull(old.points_m[:,:2].astype('float32'))
+            if cv2.pointPolygonTest(hull,tuple(hint),False)>0:
+                _,depth=load_frame(store/recent['frame'])
+                xy,r=cv2.minEnclosingCircle(hull)
+                pts=depth.reshape(-1,3)
+                keep=np.isfinite(pts).all(1)&(np.linalg.norm(pts[:,:2]-xy,axis=1)<=r)
+                scene=copy(scene)
+                scene.points=np.vstack([scene.points,pts[keep]])
         paths,search=_natural_paths(result,info,target,dst,dst_info,scene,model,stamp,control,
                                     start,start_rot,next_obj,motion_audit,retry=args.get('retry_release',False),
-                                    center_hint=plate_reference(store,args,dst,planning=True))
+                                    center_hint=hint)
         if not paths:
             return dict(status="UNKNOWN",reason="no_feasible_observed_transfer",observation_id=frame,
                         instance_id=info["instance_id"],candidates=[],placement_search=search,

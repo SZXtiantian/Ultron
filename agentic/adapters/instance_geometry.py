@@ -164,6 +164,32 @@ def resolve_instance(store, frame, key, tracks, image, xyz, load, segment):
     return detection(store,frame,info['instance_id'])
 
 
+def pickup_body(item,info):
+    """Don't extrude a tabletop load down the far side of the table.
+
+    Only separate disconnected depth returns at pickup. Raw detections, the
+    stationary scene, and measured in-hand surfaces remain untouched.
+    """
+    from dataclasses import replace
+    support=info.get('support_z_m')
+    if support is None:return item
+    z=item.points_m[:,2]
+    tol=.005  # measured TCP resolution, metres
+    low=support-tol
+    # A few pixels of a distant foreground occluder can sit in the mask.
+    # Never clip continuous peaks, large components, or an uncertain support.
+    heights=np.sort(z)
+    high=np.inf
+    for i in np.flatnonzero(np.diff(heights)>max(2*tol,item.extent_m[2])):
+        if heights[i]>=item.top_m and len(z)-i-1<24:
+            high=heights[i]
+            break
+    keep=(z>=low)&(z<=high)
+    if keep.all() or keep.sum()<24 or (~keep).sum()>=24:return item
+    if (z<low).any() and z[z>=low].min()-z[z<low].max()<tol:return item
+    return replace(item,points_m=item.points_m[keep])
+
+
 def detection(store, frame, key):
     if len(key)!=32 or any(c not in '0123456789abcdef' for c in key):
         raise ValueError('invalid_instance_id')
@@ -445,7 +471,7 @@ def payload_scene(store,frame,xyz,stamp,sample,grip,*,plate=False):
             fused.append(prior[distance<=sample['error_m']])
     if sample.get('source_registered'):
         source=sample['source']
-        original,_=detection(store,source['artifact'],source['instance'])
+        original=pickup_body(*detection(store,source['artifact'],source['instance']))
         pickup=Rotation.from_quat(source['orientation']).inv().apply(original.points_m-source['position'])
         if plate:
             scene.pickup_residual=float(np.median(measured.query(pickup)[0]))
@@ -500,7 +526,7 @@ def check_selected_scene(store,params,load):
     rot=Rotation.from_matrix(flange[:3,:3])
     _,xyz=load(folder)
     if xyz is None:raise ValueError('missing_scene_depth')
-    current,_=detection(store,params.get('object_frame',folder.name),params['instance'])
+    current=pickup_body(*detection(store,params.get('object_frame',folder.name),params['instance']))
     route=dict(params['route'],candidate_index=0)
     dst,_=detection(store,params['destination_frame'],params['destination'])
     rejected=Counter()
@@ -575,7 +601,7 @@ def check_selected_scene(store,params,load):
         _,data=load(original_frame)
         initial_scene=Scene(data)
         initial_obstacle=ObservedCollision(prev.urdf,prev,initial_scene,
-                   detection(store,params['object_frame'],params['instance'])[0].points_m,
+                   pickup_body(*detection(store,params['object_frame'],params['instance'])).points_m,
                    protected=protected_points(original_frame,data,exclude=params['instance']))
         obstacles.append(initial_obstacle)
     def checked(path,stage):
@@ -696,7 +722,34 @@ def plan(store, params, load, segment):
         if held['payload'].get('projection_only'):
             scene.payload_stats.update(projection_only=True,
                 source_error_m=held['payload']['source_error_m'],jaw_distance_m=held['payload']['jaw_distance_m'])
-        return immediate_plate(held,target,dst,scene,plate_reference(store,params,dst))
+        reference=plate_reference(store,params,dst)
+        result=immediate_plate(held,target,dst,scene,reference)
+        # A refused stationary open can yield one independently checked
+        # continuation. Never dispatch here and never plan from an old mask.
+        if (result['reason']=='outside_release_area' and params.get('correct_transit')
+                and not held['payload'].get('projection_only')):
+            from transfer_planning import plate_projection
+            frame=held['payload']
+            floor=reference if reference is not None else dst.points_m
+            _,_,offset=plate_projection(floor,target.points_m,held['plate_overlap'])
+            if offset is not None and np.linalg.norm(offset)>0:
+                tcp=np.array(frame['position'])
+                # Keep height. Require the new aim to pass the projection check
+                # as well as the full path check. Recheck on arrival.
+                aim=tcp+offset
+                aim[2]=tcp[2]
+                route=params['correct_transit']
+                pose=dict(position_m=tcp.tolist(),orientation_xyzw=frame['orientation'],speed_scale=1.)
+                revised=dict(route,resume_from=pose,transit=dict(pose,position_m=aim.tolist()))
+                revised.pop('clearance',None)
+                check=check_selected_scene(store,dict(params,route=revised,stage='transit',
+                    episode=stamp['episode_id'],step=stamp['step'],destination_frame=key,
+                    destination=params['destination_id'],instance=frame['members'][0]['instance_id'],
+                    payload=frame,grip_operation_id=held['grip_operation_id']),load)
+                result['plate_check']['correction']=check['reason']
+                if check['status']=='PASS':
+                    result['replacement']={k:revised[k] for k in ('resume_from','transit')}
+        return result
     if params['operation']=='selected_scene':
         return check_selected_scene(store,params,load)
     if params['operation']=='local_retreat':

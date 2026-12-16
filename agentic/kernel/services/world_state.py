@@ -1183,7 +1183,9 @@ class WorldState:
             if (revision['grip']!=relation['grip_operation_id'] or revision['plan']!=relation['plan_operation']
                     or revision['candidate']!=route['candidate_id'] or not route.get('plate_destination')):
                 return
-            route=dict(route,**revision['path'],start_operation_id=revision['start'])
+            route=dict(route)
+            route.pop('clearance',None)
+            route.update(revision['path'],start_operation_id=revision['start'])
             route.pop('inspection',None)
         return route
 
@@ -1221,8 +1223,24 @@ class WorldState:
         try:
             record,_=self.resource(ref['resource_handle'],owner)
         except (ValueError,OSError):return
-        return dict(frame=record.artifact,instance=record.instance,
-                    resolution=self.kernel.catalog.get('robot.move_tip').metadata['physical_contract']['position_resolution_m'])
+        ref=dict(frame=record.artifact,instance=record.instance,
+                 resolution=self.kernel.catalog.get('robot.move_tip').metadata['physical_contract']['position_resolution_m'])
+        # With the hand empty, a preceding owned view can conservatively add
+        # obstacles at a destination occluded by the current approach. Never
+        # cross a grip, and never use it for opening or scoring.
+        if self.robot.get('gripper_opening',0)>.95:
+            for b in reversed(self.bindings.values()):
+                if b['owner_acb']!=owner:continue
+                if b.get('grip_operation'):break
+                previous=self.resources.get(b['handle'])
+                if not previous or previous.artifact==self.robot['artifact_id']:continue
+                seen=self.measurement(oid,previous.artifact)
+                if seen:
+                    try:prior,_=self.resource(seen['resource_handle'],owner)
+                    except (ValueError,OSError):break
+                    ref['recent']=dict(frame=prior.artifact,instance=prior.instance)
+                break
+        return ref
 
     def _reached_plate_transit(self,rel,route,history):
         # Stationary LADDER opening only. Do not extend this to a missed pose,
@@ -1304,6 +1322,9 @@ class WorldState:
         args=dict(operation='plate_overlap',before=frame['artifact_id'],destination_id=dest['instance_id'],
                   _plate_reference=self.plate_reference(op.task_id,route['destination_id']),
                   _held=dict(grip_operation_id=grip,payload=sample,plate_overlap=threshold,reached_transit=transit))
+        if (transit and sample and not relation.get('carry_revision') and not relation.get('placement_operation')
+                and not sample.get('projection_only')):
+            args.update(correct_transit=route,urdf=self.kernel.config.vision['kinematics_urdf'])
         result=await cpu_geometry(self.kernel.config.vision['geometry_python'],self.root/'var/data/photos',args)
         self.refresh()
         if (self.robot is not frame or self.retention(op.task_id,grip) is not relation
@@ -1317,6 +1338,8 @@ class WorldState:
         allowed=(check.get('tcp_over_plate') if transit else
                  sample and check.get('area_ok') and check['overlap']>=threshold)
         if result['status']!='PASS' or not allowed:
+            if args.get('correct_transit') and result.get('replacement'):
+                self._revise_carry(op,relation,frame,result['replacement'])
             raise AgenticError('pose_precondition',result.get('reason','plate_overlap_unavailable'),
                                dict(command_may_have_been_sent=False,plate_check=check))
         origin=dict(position_m=frame['tcp_position_m'],orientation_xyzw=frame['tcp_orientation_xyzw'],speed_scale=1.)
@@ -1739,6 +1762,12 @@ class WorldState:
         reply=await cpu_geometry(self.kernel.config.vision['geometry_python'],self.root/'var/data/photos',args)
         return dict(delta,**reply)
 
+    def _revise_carry(self,op,relation,frame,path):
+        revision=dict(path=path,grip=relation['grip_operation_id'],plan=relation['plan_operation'],
+                      candidate=relation['candidate'],start=frame['operation_id'],frame=frame['artifact_id'],rejected=op.id)
+        key=(relation['subject'],'held_by','gripper')
+        self.commit(frame['step'],[('relation',key,dict(relation,carry_revision=revision))],op.id)
+
     async def check_scene_changes(self,op,relation,resolution):
         """An additional scene check for drift; never authorize a segment on its own."""
         if op.capability!='robot.move_tip' or not self.current_instances(self.robot['artifact_id']):return
@@ -1798,10 +1827,7 @@ class WorldState:
                 step=args['step'],instances=changed,stage=stage,check=check))
         if check.get('status')!='PASS':
             if args.get('allow_carry_revision') and check.get('replacement') and check['scene']==args['before']:
-                revised=dict(path=check['replacement'],grip=relation['grip_operation_id'],plan=relation['plan_operation'],
-                             candidate=relation['candidate'],start=self.robot['operation_id'],frame=args['before'],rejected=op.id)
-                key=(relation['subject'],'held_by','gripper')
-                self.commit(args['step'],[('relation',key,dict(relation,carry_revision=revised))],op.id)
+                self._revise_carry(op,relation,self.robot,check['replacement'])
             raise AgenticError('pose_precondition','Changed collision scene requires placement.plan',
                 dict(command_may_have_been_sent=False,reason=check.get('reason')))
 

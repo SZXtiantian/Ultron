@@ -85,6 +85,32 @@ class FootprintOnly(unittest.TestCase):
         args['_held']['reached_transit']['tcp']=[.2,0,.1]
         self.assertEqual(evaluate(0)['status'],'UNKNOWN')
 
+    def test_occluding_arm_does_not_move_the_aim_to_a_rim_fragment(self):
+        visible=self.floor[self.floor[:,0]<-.03]
+        tip=NS(points_m=visible,top_m=.001)
+        load=NS(points_m=self.body*.25,center_m=np.zeros(3),yaw_rad=0.)
+        obstacle=NS(points=np.array([[0.,0.,.045]]))
+        sites=tp._natural_sites(tip,load,obstacle,np.zeros(2))
+        self.assertEqual(len(sites),1)
+        np.testing.assert_equal(sites[0][1],[0.,0.])
+        self.assertEqual(sites[0][2],.045)
+        self.assertFalse(tp._natural_sites(tip,load,NS(points=visible),np.zeros(2)))
+
+    def test_disconnected_background_is_not_a_mobile_extension(self):
+        from dataclasses import replace
+        from ladder_geometry import Detection
+        from instance_geometry import pickup_body
+        body=self.body.copy()
+        body[:,2]=np.linspace(0,.04,len(body))
+        raw=np.vstack([body,[0.,0.,-.10],[0.,0.,.13]])
+        obj=Detection('tool',np.zeros(3),[.1,.01,.04],0.,.036,raw)
+        new=pickup_body(obj,dict(support_z_m=0.))
+        np.testing.assert_equal(new.points_m,body)
+        self.assertEqual(len(obj.points_m),len(body)+2)
+        self.assertIs(pickup_body(obj,{}),obj)
+        solid=replace(obj,points_m=np.vstack([body,body[:30]+[0.,0.,.1]]))
+        self.assertIs(pickup_body(solid,dict(support_z_m=0.)),solid)
+
     def test_79(self):
         r=self.evaluate(self.body+[.021,0.,0.])
         self.assertEqual(r['plate_check']['overlap'],.79)

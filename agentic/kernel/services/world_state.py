@@ -137,7 +137,8 @@ class WorldState:
                     if (rel.get('grip_operation_id')==gid and rel.get('owner_acb')==owner
                             and rel.get('episode_id')==self.episode and rel['status']!='FAIL'):
                         lost=dict(rel,payload=None,status='FAIL',monitor_status='LOST',reason=event['failure_type'],
-                                  observed_step=event['observed_step'],evidence_refs=list(refs))
+                                  observed_step=event['observed_step'],evidence_refs=list(refs),
+                                  separation_confirmed=event.get('source')=='physical_rule')
                         self.commit(self.latest_device_step,[('relation',key,lost)],operation)
                         break
         if not self.subscriptions:return
@@ -642,6 +643,50 @@ class WorldState:
             and r['predicate']=='held_by' and r.get('owner_acb')==owner
             and r.get('grip_operation_id')==grip and r.get('monitor_status')),None)
 
+    async def finish_grip_checks(self,owner,deadline):
+        # Only drain already published CPU evidence. A model is never in this path.
+        daemon=getattr(getattr(self.kernel,'acbs',None),'verifiers',{}).get(owner)
+        if daemon and daemon.active:
+            try:
+                await asyncio.wait_for(daemon.measured(),max(0.,deadline-time.time()))
+            except asyncio.TimeoutError:
+                raise AgenticError('perception_blocked','grip_measurement_timeout',
+                                   dict(command_may_have_been_sent=False))
+
+    def grip_assessment(self,owner,grip,subject,handle,artifact):
+        rel=self.retention(owner,grip)
+        if (not rel or self._grip_fence.get(owner)!=grip or rel['subject']!=subject
+                or not handle or rel.get('source_handle')!=handle or self.error
+                or artifact!=self.robot.get('artifact_id') or self.latest_device_step!=self.latest_perception_step):
+            return 'UNKNOWN','stale_or_unbound_grip'
+        if rel['monitor_status']=='LOST':return 'FAIL',rel['reason']
+        if not self._carrying(rel) or rel['last_processed_step']!=self.latest_device_step:
+            return 'UNKNOWN','no_current_lift_sample'
+        try:
+            sample=self._payload_input(rel)
+        except ValueError:
+            return 'UNKNOWN','stale_payload_geometry'
+        if sample and not sample.get('projection_only'):
+            return 'PASS','measured_co_motion_at_jaws'
+        return 'UNKNOWN',rel.get('reason','awaiting_retention_evidence')
+
+    def empty_for_reset(self,owner,grip):
+        # Failure of the intended pickup does not imply empty fingers. Only a
+        # separated target and sustained closure within measured jitter permit reset.
+        rel=self.retention(owner,grip)
+        if (not rel or rel['monitor_status']!='LOST' or rel.get('reason')=='wrong_object_grasped'
+                or self._grip_fence.get(owner)!=grip or self.latest_device_step!=self.latest_perception_step
+                or self.error or self._ended):return False
+        step=self.latest_device_step
+        if step-3<rel['close_step']:return False
+        for k in range(step-3,step+1):
+            frame=self.frames.get(k,{})
+            value=frame.get('gripper_opening')
+            if (frame.get('episode_id')!=self.episode or not isinstance(value,(int,float))
+                    or not 0<=value<.005):return False
+        return self.robot is self.frames[step] and (
+            rel.get('separation_confirmed') or rel.get('reason') in ('payload_lost','grasp_failed'))
+
     def _begin_hold(self,op,oid,step):
         result=op.result
         grip=result['active_references']['grip_operation_id']
@@ -658,8 +703,8 @@ class WorldState:
             return {**(old or {}),**relation,'payload':None,'monitor_status':'LOST','reason':result['reason']}
         if status!='PASS':
             if old:
-                return dict(old,status='UNKNOWN',payload=None,
-                            reason=result['reason'],evidence_refs=refs,observed_step=step)
+                # A semantic UNKNOWN does not invalidate independently measured co-motion.
+                return dict(old,status='UNKNOWN',reason=result['reason'],evidence_refs=refs,observed_step=step)
             return relation
         if old and old.get('initial_verification_id'):
             return dict(old,observed_step=step,evidence_refs=refs,last_positive_step=step,
@@ -703,7 +748,7 @@ class WorldState:
         if (not primary.get('visible') or not primary.get('instance') or primary.get('status')!='observed'
                 or self.canonical(primary['object_id'])!=rel['subject'] or primary['artifact_id']!=frame['artifact_id']
                 or primary['session_id']!=self.session_id
-                or not self._carrying(rel) or rel['status']!='PASS' or rel['monitor_status']!='CONSISTENT'
+                or not self._carrying(rel) or rel['monitor_status']!='CONSISTENT'
                 or self._grip_fence.get(rel['owner_acb'])!=rel['grip_operation_id']
                 or frame['episode_id']!=self.episode or not primary.get('resource_handle')):
             return
@@ -734,7 +779,7 @@ class WorldState:
 
         # A previous unobstructed view of the static location is informative
         # even if the wrist later crosses that ray. Never borrow a previous grip.
-        anchor=self.frames[rel['anchor_step']]
+        anchor=self.frames[rel.get('anchor_step',rel['close_step'])]
         with np.load(store/anchor['artifact_id']/'rgbd.npz',allow_pickle=False) as data:
             reference=data['depth_m'],data['intrinsics'],data['base_from_camera']
 
@@ -852,7 +897,7 @@ class WorldState:
         source=self.resources.get(rel.get('source_handle'))
         if (not source or sample['source']['instance']!=source.instance or sample['source']['artifact']!=source.artifact
                 or self.canonical(sample['members'][0]['object_id'])!=rel['subject']
-                or rel['monitor_status']!='CONSISTENT' or rel['status']!='PASS'
+                or rel['monitor_status']!='CONSISTENT'
                 or not self._carrying(rel) or sample['session_id']!=self.session_id
                 or sample['artifact']!=self.robot['artifact_id'] or sample['step']!=self.latest_perception_step
                 or self._grip_fence.get(rel['owner_acb'])!=rel['grip_operation_id']
@@ -882,7 +927,6 @@ class WorldState:
         def finish(status,reason):
             current.update(monitor_status=status,reason=reason,cpu_ms=(time.thread_time_ns()-start)/1e6)
             if status=='CONSISTENT':
-                current['last_positive_step']=step
                 try:
                     sample=self._payload_geometry(current,frame,peers,samples[0],allow_projection=True)
                     if sample and sample['projection_only']:
@@ -896,10 +940,10 @@ class WorldState:
                         current['payload_reoriented']=not sample['source_registered']
                 except (ValueError,KeyError,TypeError,OSError) as exc:
                     current['metrics']['payload_unavailable']=str(exc)
+            if status=='CONSISTENT' and (relation.get('initial_verification_id') or current['payload'] or current.get('plate_projection')):
+                current['last_positive_step']=step
             if status=='SUSPECTED_LOSS':current['status']='UNKNOWN'
             return current
-        if not relation.get('initial_verification_id'):
-            return finish('OCCLUDED','no_verified_anchor')
         if len(samples)>1 or any(v['status']=='identity_uncertain' for v in samples):
             return finish('SUSPECTED_LOSS','identity_conflict')
         item=samples[0] if samples else {}
@@ -908,6 +952,13 @@ class WorldState:
                 or i.get('step')!=step or i.get('observation_id')!=frame['artifact_id']
                 or self.canonical(i.get('object_id'))!=oid):
             return finish('OCCLUDED','no_current_measurement')
+        if not relation.get('initial_verification_id'):
+            # The same two displaced depth views, static-surface exclusion and
+            # jaw/registration checks apply even before the first semantic PASS.
+            finish('CONSISTENT','measured_co_motion')
+            if current['payload'] or current.get('plate_projection'):
+                return current
+            return finish('OCCLUDED','no_confirmed_payload_surface')
         anchor=self.frames[relation['anchor_step']]
         if step==relation['anchor_step']:
             current['anchor_point_cloud_ref']=i['point_cloud_ref']
@@ -1108,11 +1159,18 @@ class WorldState:
                 or route.get('observation_id')!=relation.get('placement_frame')):return
         return route
 
+    def plate_hold(self,relation):
+        if relation['status']=='PASS':return True
+        # An unverified lift can acquire fresh, registered geometry in transit.
+        return (relation['status']=='UNKNOWN' and relation.get('monitor_status')=='CONSISTENT'
+                and bool(relation.get('payload') or relation.get('plate_projection'))
+                and bool(self._payload_input(relation,plate=True)))
+
     def missed_plate_transport(self,relation,history):
         """Identify a completed, missed carry from its actual receipt, never a requested pose."""
         route=self._active_route(relation,history)
         if (not route or not route.get('plate_destination') or route.get('plate_action')
-                or relation['status']!='PASS'
+                or not self.plate_hold(relation)
                 or self._grip_fence.get(relation['owner_acb'])!=relation['grip_operation_id']):
             return
         last=next((o for o in reversed(history) if o['id']==self.robot.get('operation_id')),None)
@@ -1781,9 +1839,13 @@ class WorldState:
                             and rel['status']=='UNKNOWN' and not rel.get('monitor_status')):
                         close=self.frames[rel['close_step']]
                         if step>close['step'] and value['position_m'][2]>close['tcp_position_m'][2]:
-                            changes.append(('relation',key,dict(rel,lift_operation=op.id,
-                                observed_step=step,last_processed_step=step,monitor_status='OCCLUDED',
-                                reason='awaiting_retention_evidence')))
+                            lifted=dict(rel,lift_operation=op.id,observed_step=step,
+                                        last_processed_step=step,monitor_status='OCCLUDED',
+                                        reason='awaiting_retention_evidence')
+                            if self.latest_perception_step==step:
+                                peers=[o for o in self.objects.values() if o.get('artifact_id')==self.robot['artifact_id']]
+                                lifted=self._retention_sample(lifted,step,peers)
+                            changes.append(('relation',key,lifted))
                         break
             if op.capability=='robot.set_gripper':
                 if value.get('target_opening')==0 and value.get('command_completed'):

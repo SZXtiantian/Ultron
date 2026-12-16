@@ -60,12 +60,12 @@ class VerificationTrigger:
     request_timeout_s: float = 30.
 
     def __post_init__(self):
-        if (self.mode != 'shadow' or self.max_inflight_per_daemon != 1 or
+        if (self.mode not in ('shadow','exceptions') or self.max_inflight_per_daemon != 1 or
                 type(self.enabled) is not bool or type(self.max_calls_per_grasp) is not int or
                 not 1 <= self.max_calls_per_grasp <= 3 or
                 any(not math.isfinite(v) or v <= 0 for k,v in asdict(self).items()
                     if k not in ('enabled','mode'))):
-            raise ValueError('Invalid shadow verification configuration')
+            raise ValueError('Invalid verification configuration')
 
     def reasons(self, ctx, pose):
         t, r, g = pose_delta(pose, ctx.last_request_pose)
@@ -324,7 +324,10 @@ class VerificationDaemon:
         self.store=kernel.acbs.store
         self.owner=kernel.acbs.agent.owner(row,'verification_shadow')
         self.key=row['acb_id']
-        self.config=config or VerificationTrigger(**kernel.config.raw.get('verification',{}))
+        settings=dict(kernel.config.raw.get('verification',{}))
+        if kernel.config.robot.get('backend')=='ladder':
+            settings.setdefault('mode','exceptions')
+        self.config=config or VerificationTrigger(**settings)
         self.clock=clock
         self.directory=kernel.config.root/'var/log'
         self.current=self.subscription=self.timer=self.job=self.reader=self.worker=self.expiry=None
@@ -336,7 +339,7 @@ class VerificationDaemon:
         self.last_sent=None
 
     def log(self,kind,ctx=None,**data):
-        item=dict(timestamp=time.time(),kind=kind,mode='shadow',acb_id=self.key)
+        item=dict(timestamp=time.time(),kind=kind,mode=self.config.mode,acb_id=self.key)
         if ctx:
             item.update(ctx.binding(),phase=ctx.phase,status=ctx.status,evidence_version=ctx.evidence_version)
         item.update(data)
@@ -417,6 +420,12 @@ class VerificationDaemon:
                 and self.kernel.effects.device_instance('ladder')==c.device_instance
                 and self.world._grip_fence.get(self.key)==c.grip_operation_id and self.live())
 
+    async def measured(self):
+        # A bounded caller drains only SWS notifications and CPU measurements.
+        # In-flight model jobs have a separate lifetime.
+        await self.subscription.queue.join()
+        await self.measurements.join()
+
     async def run(self):
         async for e in self.subscription:
             if not self.live():
@@ -427,6 +436,8 @@ class VerificationDaemon:
             except Exception as exc:
                 self.log('event_error',self.current,event_id=e.event_id,detail=str(exc))
                 self._finish('inconsistent_event')
+            finally:
+                self.subscription.queue.task_done()
 
     def _prepare(self,e,plan,candidate):
         binding=self.world.bindings[plan]
@@ -544,18 +555,25 @@ class VerificationDaemon:
             if (not c.last_request_pose and w.latest and w.latest['operation_id']==e.operation_id
                     and d['state']=='succeeded' and d['receipt'].get('command_completed')
                     and w.latest['tcp_position_m'][2]>w.close['tcp_position_m'][2]):
-                self._trigger(c,{'initial_lift'},step)
+                if self.config.mode=='exceptions':
+                    # Reference the settled lift, not the still closing fingers.
+                    c.reliable_opening=w.latest.get('gripper_opening')
+                else:
+                    self._trigger(c,{'initial_lift'},step)
         elif kind=='device.state.updated' and step>c.latest_device_step:
             frame=self.world.frames[step]
             if not self._own(frame):return
             c.latest_device_step=step
             w.openings.append([step,d.get('gripper_opening')])
             # Preserve measured anomalies even if this particular RGB frame is unavailable.
-            if c.last_request_pose:
-                reasons=self.config.reasons(c,frame)
-                if reasons:
-                    c.evidence_version+=1
-                    self._trigger(c,reasons,step)
+            reasons=self.config.reasons(c,frame) if c.last_request_pose else set()
+            if (self.config.mode=='exceptions' and not c.last_request_pose
+                    and c.reliable_opening is not None and frame.get('gripper_opening') is not None
+                    and abs(frame['gripper_opening']-c.reliable_opening)+1e-12>=self.config.gripper_change_trigger):
+                reasons.add('gripper_opening_changed')
+            if reasons:
+                c.evidence_version+=1
+                self._trigger(c,reasons,step)
         elif kind=='observation.frame.ready' and step>w.close['step']:
             f=self.world.frames[step]
             if (not self._own(f) or f['camera_id']!=w.close['camera_id'] or f['artifact_id']!=e.resource_refs[0]
@@ -567,7 +585,8 @@ class VerificationDaemon:
             if w.latest:w.intermediate.append(w.latest)
             w.latest=f
             c.evidence_version+=1
-            self._enqueue(c,'depth',step)
+            if self.config.mode=='shadow':
+                self._enqueue(c,'depth',step)
             lift=f['tcp_position_m'][2]-w.close['tcp_position_m'][2]
             reasons=set() if c.last_request_pose else (
                 {'initial_lift'} if lift+1e-12>=self.config.initial_lift_m else set())
@@ -599,15 +618,17 @@ class VerificationDaemon:
                     if not w.cloud_anchor:w.cloud_anchor=sample
                     else:self._enqueue(c,'relative',step,sample)
             reasons=set()
-            if c.last_request_pose and step>c.last_request_pose['step']:
+            if ((c.last_request_pose and step>c.last_request_pose['step']) or
+                    (self.config.mode=='exceptions' and not c.last_request_pose and step>w.close['step'])):
                 if conflict:reasons.add('identity_conflict')
                 elif old.get('current') is False and d['visible'] and c.status=='UNKNOWN':
                     reasons.add('visibility_recovered')
             self._trigger(c,reasons,step)
-        elif (kind=='retention.updated' and d['grip']==c.grip_operation_id and
-              d['status'] in ('SUSPECTED_LOSS','LOST') and c.last_request_pose and step>c.last_request_pose['step']):
-            c.evidence_version+=1
-            self._trigger(c,{'suspected_loss'},step)
+        elif kind=='retention.updated' and d['grip']==c.grip_operation_id:
+            if ((d['status']=='SUSPECTED_LOSS' or (d['status']=='LOST' and self.config.mode=='shadow'))
+                    and (step>c.last_request_pose['step'] if c.last_request_pose else self.config.mode=='exceptions')):
+                c.evidence_version+=1
+                self._trigger(c,{'suspected_loss'},step)
 
     def _linked(self,c,record,track):
         world=self.world
@@ -679,11 +700,17 @@ class VerificationDaemon:
                 if c.closed:future.cancel()
             if not future.done():
                 value.update(evidence_version=version,observed_step=step)
-                if kind=='empty':self._check_empty(c,sample,value)
+                if kind=='empty':
+                    self._check_empty(c,sample,value)
+                    if (self.config.mode=='exceptions' and self._valid(c) and value.get('separated')
+                            and not value.get('at_source') and step==self.world.latest_device_step):
+                        self._trigger(c,{'suspected_loss'},step)
                 future.set_result(value)
                 self.log('measurement',c,measurement=kind,**value)
 
     def _trigger(self,c,reasons,step):
+        if self.config.mode=='exceptions':
+            reasons=reasons & {'suspected_loss','identity_conflict','gripper_opening_changed'}
         if reasons & {'gripper_opening_changed','suspected_loss','identity_conflict'}:
             c.last_anomaly_version=c.evidence_version
         c.pending_trigger_reasons.update(reasons)
@@ -714,6 +741,8 @@ class VerificationDaemon:
                     self.log('deferred',c,delay_s=wait,reasons=sorted(c.pending_trigger_reasons))
                 return
         if self.timer:self.timer.cancel();self.timer=None
+        if w.latest['step'] not in w.depth:
+            self._enqueue(c,'depth',w.latest['step'])
         # Freeze inputs before handing off. Never dereference "latest" from a future callback.
         current=w.latest
         t,r,g=pose_delta(current,c.last_request_pose)
@@ -804,6 +833,17 @@ class VerificationDaemon:
             c.model_call_count+=1
             reply=await self._infer(c,req,messages)
             verdict=parse_result(reply,{f['step'] for f in package['frames']})
+            if self.config.mode=='exceptions' and verdict['status']=='FAIL':
+                step=req['current_request_step']
+                live=self.world.retention(self.key,c.grip_operation_id)
+                # A model cannot veto a newer grip observation or overrule
+                # measured co-motion. The three-frame physical rule runs independently.
+                if (step!=self.world.latest_device_step or step not in verdict['evidence_steps']
+                        or not live or live.get('last_processed_step')!=step
+                        or live.get('monitor_status')=='CONSISTENT'
+                        or package['visibility'].get('identity_uncertain')):
+                    req['discard_reason']='unconfirmed_or_superseded_visual_failure'
+                    req['discarded']=True
             req.update(model_status=verdict['status'],model_reason=verdict['reason'],
                 failure_type=verdict['event'],evidence_steps=verdict['evidence_steps'])
         except asyncio.CancelledError:

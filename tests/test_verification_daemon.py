@@ -612,6 +612,32 @@ class ShadowTests(unittest.IsolatedAsyncioTestCase):
         await self.flush()
         await self.d.measurements.join()
 
+    async def test_exception_mode_no_routine_model_or_depth(self):
+        self.d.config=VerificationTrigger(mode='exceptions')
+        await self.physical_close()
+        await self.observed(77,missing=True)
+        await self.observed(78,x=.04,missing=True)
+        await self.d.measured()
+        self.assertEqual(self.d.current.model_call_count,0)
+        self.assertFalse(self.d.current.window.depth)
+        self.assertIsNone(self.d.current.failure_event)
+        self.w.emit('retention.updated',owner=self.key,step=78,grip=self.grip,status='SUSPECTED_LOSS')
+        await self.request()
+        self.assertEqual(self.d.current.model_call_count,1)
+        await self.answer('UNKNOWN')
+
+    async def test_exception_mode_empty_is_accepted_without_model(self):
+        self.d.config=VerificationTrigger(mode='exceptions')
+        await self.physical_close()
+        for step in (77,78,79):
+            await self.observed(step)
+        await self.d.measured()
+        c=self.d.current
+        self.assertEqual(c.model_call_count,0)
+        self.assertTrue(c.failure_event['kernel_accepted'])
+        self.assertEqual(c.failure_event['evidence_steps'],[77,78,79])
+        self.assertEqual(self.w.retention(self.key,self.grip)['monitor_status'],'LOST')
+
     async def test_empty_while_model_busy_late_pass_cannot_override(self):
         await self.physical_close()
         await self.observed(77)

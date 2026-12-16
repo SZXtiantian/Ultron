@@ -73,6 +73,47 @@ class PayloadTests(unittest.TestCase):
     def sample(self):
         return self.w._payload_geometry(self.rel,self.w.robot,[self.core,self.part],self.core)
 
+    def lifted(self):
+        rel=dict(self.rel,predicate='held_by',status='UNKNOWN',monitor_status='OCCLUDED',
+                 lift_operation='lift')
+        for field in ('initial_verification_id','anchor_step'):
+            rel.pop(field)
+        sample=self.w._retention_sample(rel,3,[self.core,self.part])
+        self.w.relations['a','held_by','gripper']=sample
+        return sample
+
+    def test_co_motion_before_semantic_pass(self):
+        sample=self.lifted()
+        self.assertEqual(sample['status'],'UNKNOWN')
+        self.assertTrue(self.w.plate_hold(sample))
+        self.assertEqual(len(sample['payload']['members']),2)
+        assess=self.w.grip_assessment
+        self.assertEqual(assess('owner','g','a','src','3')[0],'PASS')
+        for ref in [('other','g','a','src','3'),('owner','g','a','src','2'),
+                    ('owner','other','a','src','3'),('owner','g','a','foreign','3')]:
+            self.assertEqual(assess(*ref)[0],'UNKNOWN')
+
+    def test_missing_geometry_is_inconclusive_and_cannot_open(self):
+        self.core['visible']=False
+        sample=self.lifted()
+        self.assertTrue(self.w._carrying(sample))
+        self.assertFalse(self.w.plate_hold(sample))
+        self.assertEqual(self.w.grip_assessment('owner','g','a','src','3')[0],'UNKNOWN')
+
+    def test_reset_requires_loss_and_persistent_closure(self):
+        sample=self.lifted()
+        for f in self.w.frames.values():f['gripper_opening']=.0001
+        safe=lambda:self.w.empty_for_reset('owner','g')
+        self.assertFalse(safe())
+        sample.update(status='FAIL',monitor_status='LOST',reason='grasp_failed',separation_confirmed=True)
+        self.assertTrue(safe())
+        self.assertEqual(self.w.grip_assessment('owner','g','a','src','3')[0],'FAIL')
+        self.w.frames[2]['gripper_opening']=.3
+        self.assertFalse(safe())
+        self.w.frames[2]['gripper_opening']=.0001
+        sample.update(reason='wrong_object_grasped')
+        self.assertFalse(safe())
+
     def test_motion_attribution_keeps_distinct_tracks(self):
         sample=self.sample()
         self.assertEqual([v['count'] for v in sample['members']],[36,36])

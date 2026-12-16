@@ -113,6 +113,8 @@ class EffectState:
                     satisfied=ready()
                 if time.monotonic()>=deadline:blocked('perception_timeout')
                 note('resumed')
+            await world.finish_grip_checks(key,time.time()+max(0.,deadline-time.monotonic()))
+            if not ready():blocked('scene_changed_during_measurement')
             if op.capability=='robot.set_gripper':
                 with self.store.connection() as db:
                     raw=db.execute('SELECT body FROM native_inputs WHERE id=?',(op.id,)).fetchone()
@@ -154,7 +156,7 @@ class EffectState:
                     or world.latest_perception_step!=world.latest_device_step
                     or op.owner.get('checked_frame')!=world.robot.get('artifact_id')
                     or op.owner.get('checked_params')!=params or recovery_remaining(book)<=0
-                    or state.get('release_attempt') or world.robot.get('gripper_opening')!=0.
+                    or state.get('release_attempt') or not world.empty_for_reset(op.task_id,grip)
                     or book['failures'][grip]['release_blocked']):
                 raise AgenticError('unsafe_reset','Recovery check expired or possible payload')
             if effect['role']=='cartesian':return True
@@ -193,7 +195,7 @@ class EffectState:
         frame=world.robot
         approval=monitor.get('plate_open') or {}
         miss=approval.get('missed_transport')
-        if (not miss or state.get('plate_opening') or monitor['status']!='PASS'
+        if (not miss or state.get('plate_opening') or not world.plate_hold(monitor)
                 or approval.get('operation')!=op.id or approval.get('owner_acb')!=op.task_id
                 or approval.get('episode_id')!=world.episode or approval.get('step')!=world.latest_device_step
                 or approval.get('observation_id')!=frame.get('artifact_id')

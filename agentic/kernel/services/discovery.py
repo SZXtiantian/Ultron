@@ -695,7 +695,7 @@ class Discovery:
                      before_artifact_id=None,grip_operation_id=None,pose_operation_id=None,
                      binding_operation_id=None,methods=None,instance_id=None,destination_id=None,position_m=None,
                      object_id=None,destination_object_id=None):
-        """Verify the full current goal with artifact_id alone, including an owned terminal image. A custom predicate checks that predicate only. Returns PASS, FAIL or UNKNOWN, method and evidence IDs. For tracked effects supply object_id and effect. Use destination_object_id for support. The Kernel binds camera and command receipts automatically. Omit methods for automatic sensor, calibrated tracking and optional VLM evidence."""
+        """Verify the full current goal with artifact_id alone, including an owned terminal image. A custom predicate checks that predicate only. Returns PASS, FAIL or UNKNOWN, method and evidence IDs. For tracked effects supply object_id and effect. Use destination_object_id for support. The Kernel binds camera and command receipts automatically. LADDER payload_held reads live SWS retention and its exception monitor. Other effects may also use visual evidence."""
         from agentic.kernel.services.physical_evidence import binding_for, sensor_verdict
         import json
         from agentic.execution.acb.planning import message
@@ -718,15 +718,9 @@ class Discovery:
         photo=next((o for o in reversed(history) if o['id']==observation_id or (artifact_id and isinstance(o.get('result'),dict) and o['result'].get('artifact_id')==artifact_id and o['result'].get('image_available'))),None)
         checks=[]
         receipt_context={}
-        next_view=None
         ladder=self.kernel.config.robot.get("backend")=="ladder"
-        dense = ladder and effect == 'payload_held'
-        if dense:
-            receipt_context.update(verification_algorithm='depth_occupancy_v2', vlm_calls=0,
-                count_before=None, count_after=None, occupancy_ratio=None, object_gone=None,
-                unavailable_source_rays=None, possible_occupancy_ratio=None, dense_raw_gone=None,
-                dense_raw_status='UNKNOWN', depth_status='UNKNOWN', depth_evidence_valid=False,
-                fingers_stopped_on_something=None)
+        if ladder and effect=='payload_held':
+            receipt_context.update(verification_algorithm='sws_retention',vlm_calls=0)
         active_grip_id=grip_operation_id
         refs=[photo['id']] if photo else []
         artifacts=[photo['result']['artifact_id']] if photo and isinstance(photo.get('result'),dict) and photo['result'].get('image_available') else []
@@ -743,15 +737,13 @@ class Discovery:
                 if not self.kernel.effects.confirm_retention(parent.task_id,photo['id'],photo['started_at'],time.time(),active_grip_id):
                     status,reason='UNKNOWN','grip_or_scene_changed'
             if effect=='payload_held' and status!='PASS' and (not ladder or 'grip_context' in receipt_context):
-                waypoint=next_view if (dense and status=='UNKNOWN' and reason!='scene_changed_during_verification') else None
-                possible_other = (dense and status=='FAIL' and
-                                  receipt_context.get('opening_after_lift') != 0.)
-                if possible_other:
-                    receipt_context['release_blocked']='possible_other_payload'
-                saved=self.kernel.effects.invalidate_retention(parent.task_id,active_grip_id,
-                    uncertain=ladder and (status=='UNKNOWN' or possible_other), observed_at=photo['started_at'] if photo else None,
-                    observation_waypoint=waypoint)
-                if saved:receipt_context['observation_waypoint']=waypoint
+                # A failed acquisition says nothing about whether the hand is empty.
+                possible_other=bool(ladder and status=='FAIL' and (not world or
+                    not world.empty_for_reset(parent.task_id,active_grip_id)))
+                if possible_other:receipt_context['release_blocked']='possible_other_payload'
+                self.kernel.effects.invalidate_retention(parent.task_id,active_grip_id,
+                    uncertain=ladder and (status=='UNKNOWN' or possible_other),
+                    observed_at=photo['started_at'] if photo else None)
             hints = {'referenced_grip_not_observed':'obtain_measured_inspection_and_post_motion_frame',
                      'inspection_motion_missing':'obtain_measured_inspection_and_post_motion_frame',
                      'named_binding_unavailable':'bind_target_instance',
@@ -987,78 +979,16 @@ class Discovery:
                     artifacts.append(start)
                     receipt_context['active_references']['before_artifact_id']=start
                     receipt_context['view_operations']=[frame['operation_id'],photo['id']]
-                    view=[frame['camera_id'],metrics['after_step']]
-                    receipt_context['inspection_view']=view
-                    old=world.retention(parent.task_id,grip['id'])
-                    if old and old['subject']!=receipt_context['object_id']:
-                        return answer('UNKNOWN','conflicting_grasp_resource','provenance')
-                    if old and old['monitor_status']=='LOST':
-                        return answer('FAIL','confirmed_loss','sensor')
-                    key=(world.episode,grip['id'],*view)
-                    previous=next((o for o in reversed(history) if o['capability']=='evidence.verify'
-                                   and o['state']=='succeeded' and o['result'].get('effect')=='payload_held'
-                                   and o['result'].get('grip_operation_id')==grip['id']
-                                   and o['result'].get('inspection_view')==view
-                                   and (o['result'].get('vlm_calls') or o['result']['status']!='UNKNOWN')),None)
-                    if previous:
-                        cached=previous['result']
-                        refs.append(previous['id'])
-                        if (cached.get('object_id')!=receipt_context['object_id']
-                                or cached.get('resource_handle')!=receipt_context.get('resource_handle')):
-                            return answer('UNKNOWN','conflicting_grasp_resource','provenance')
-                        receipt_context['prior_verification_id']=previous['id']
-                        for check in cached.get('checks',[]):
-                            if check.get('method')=='geometry':
-                                receipt_context.update(check.get('measurements',{}))
-                        if 'visual_assessment' in cached:
-                            receipt_context['visual_assessment']=cached['visual_assessment']
-                        if cached.get('service_error'):
-                            receipt_context['service_error']=True
-                            return answer('UNKNOWN','no_new_evidence_after_verifier_error','service_error')
-                        checks.extend(cached['checks'])
-                        next_view=cached.get('observation_waypoint')
-                        return answer(cached['status'],cached['reason'],'reused')
-                    source=binding[1]
-                    name=source['name']
-                    payload={k:source[k] for k in ('pixel','bounds','name','instance_id','object_id')}
-                    payload['_inspection']=dict(source=source['artifact_id'],
-                        supplemental_transport_check=bool(old and old.get('initial_verification_id')
-                                                          and metrics['after_step']!=old['anchor_step']),
-                        fingers_stopped_on_something=metrics['fingers_stopped_on_something'])
-                    segment=observation_segment(history,attempt_context,grip['id'],world=world)
-                    if segment:
-                        payload['observation_segment']=dict(pose=attempt_context['current_pose'],waypoint=segment)
-                    owner={**parent.owner,'call_id':parent.id,'causal_operation_ids':[parent.id,*refs]}
-                    params=dict(before=start,after=metrics['after_artifact_id'],target=payload,
-                                positions=[metrics['grasp_xyz_m'],attempt_context['inspection']['position_m']])
-                    try:
-                        result=await agent.call(row,owner,'perception.compare_instance',params)
-                    except (AgenticError, ValueError) as exc:
-                        return answer('UNKNOWN',str(exc),'provenance')
-                    refs.extend(o['id'] for o in agent.history(parent.task_id) if o['owner']==owner)
-                    checks.append(dict(method='geometry',**result))
-                    values=result.get('measurements',{})
-                    receipt_context.update(values)
-                    if values.get('empty_segment_clear') is True:next_view=segment
-                    try:
-                        if await _occupancy_conflict(world,row,receipt_context['object_id'],metrics,result):
-                            # Keep the raw depth verdict in checks. Resolve the conflict
-                            # through the existing, once-per-view visual supplement.
-                            result=dict(status='UNKNOWN',reason='target_rise_conflicts_with_occupancy')
-                    except AgenticError as exc:
-                        return answer('UNKNOWN',exc.code,'provenance')
-                    if result['status']!='UNKNOWN':
-                        return answer(result['status'],result['reason'],'geometry')
-                    if 'vlm' not in methods:
-                        return answer('UNKNOWN',result['reason'],'geometry')
-                    # Keep the comparison diagnostics out of the visual supplement.
-                    depth={k:values[k] for k in ('count_before','count_after','occupancy_ratio','object_gone',
-                        'depth_evidence_valid','band_top_m','unavailable_source_rays','empty_segment_clear') if k in values}
-                    context=dict(target=name,images_in_order=['before_descent','after_lift'],
-                                 depth=depth,opening_after_close=metrics['opening_after_close'],
-                                 opening_after_lift=metrics['opening_after_lift'])
-                    causes.extend(dict.fromkeys(refs))
-                    predicate='Determine whether the requested object is physically held by the gripper and lifted clear of its support.'
+                    receipt_context['inspection_view']=[frame['camera_id'],metrics['after_step']]
+                    # Read the same observed grip used by admission. Do not start
+                    # another segmentation, visual verdict or raw-area veto.
+                    await world.require_current(row,'payload_held')
+                    await world.finish_grip_checks(parent.task_id,row['deadline'])
+                    status,reason=world.grip_assessment(parent.task_id,grip['id'],
+                        receipt_context['object_id'],receipt_context.get('resource_handle'),
+                        metrics['after_artifact_id'])
+                    checks.append(dict(method='sws',status=status,reason=reason))
+                    return answer(status,reason,'sws')
                 if not ladder and 'sensor' in methods:
                     fields=contract.get('feedback_fields',{})
                     feedback={}
@@ -1139,15 +1069,7 @@ class Discovery:
                 'Answer yes for clear support, no for clear separation or another support, and unknown if occlusion, '
                 'identity ambiguity or unclear contact prevents judgment. Return only JSON with verdict '
                 '(yes/no/unknown) and observation (one short sentence of visible evidence).')
-        if dense:
-            prompt=[{'role':'system','content':(
-                'Determine whether the requested object is physically held by the gripper and lifted clear of its support. '
-                'Answer yes only when the requested object is visibly held. '
-                'Answer no when the requested object is clearly not held, remains on its support, or has been dropped. '
-                'If occlusion or object identity prevents a reliable judgment, answer unknown. '
-                'Return only a JSON object with verdict (yes/no/unknown) and observation (one short sentence).')},
-                message(context,[start,metrics['after_artifact_id']])]
-        elif effect=='payload_held':
+        if effect=='payload_held':
             prompt[0]['content']=(
                 'Use the public sensor images and measured receipts for this specific grasp. Treat earlier assessments '
                 'as fallible history. Return only JSON with verdict (yes/no/unknown), observation (one short sentence), '
@@ -1171,25 +1093,12 @@ class Discovery:
             receipt_context.update(service_error=True,failed_verifier_operation=previous['id'])
             return answer('UNKNOWN','no_new_evidence_after_verifier_error','service_error')
         owner={**parent.owner,'call_id':parent.id,'causal_operation_ids':causes}
-        if dense:
-            # The ledger covers completed calls. Reserve the view here before yielding
-            # so concurrent DAG branches cannot both issue the same supplemental request.
-            world.refresh()
-            if world.episode!=key[0] or world.robot['artifact_id']!=metrics['after_artifact_id']:
-                return answer('UNKNOWN','scene_changed_during_verification','provenance')
-            if key in world.inspection_views:
-                receipt_context['service_error']=True
-                return answer('UNKNOWN','inspection_view_already_requested','service_error')
-            world.inspection_views.add(key)
-            receipt_context['vlm_calls']=1
         try:
             reply=await agent.infer(row,prompt,owner)
             parsed=_visual_result(reply,ladder and effect=='payload_held')
             status={'yes':'PASS','no':'FAIL','unknown':'UNKNOWN'}.get(parsed.get('verdict'),'UNKNOWN')
             reason=parsed.get('observation') or 'inconclusive_visual_evidence'
-            if dense:
-                receipt_context['visual_assessment']={k:parsed[k] for k in ('verdict','observation')}
-            elif effect=='payload_held':
+            if effect=='payload_held':
                 from agentic.kernel.services.physical_evidence import retention_verdict
                 status=retention_verdict(parsed)
                 receipt_context['visual_assessment']={k:parsed.get(k) for k in

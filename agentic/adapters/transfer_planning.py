@@ -370,6 +370,20 @@ def immediate_plate(held,target,dst,scene,reference=None):
         prior,_,_=plate_projection(reference,target.points_m,check['threshold'],correction=False)
         if prior['area_ok']:
             check=dict(prior,visible_overlap=check['overlap'],surface_source='registered_plate')
+    # At a checked transit the original pickup may only match one way:
+    # the visible part fits it, but the old tips no longer fit current depth.
+    # Never trim collision geometry or use this for a missed waypoint.
+    reached=held.get('reached_transit')
+    if (not check['area_ok'] and reached and getattr(scene,'pickup_residual',0.)>2*sample['error_m']):
+        recent=target.points_m[:scene.recent_count]
+        for floor,label in ((dst.points_m,'live_plate'),(reference,'registered_plate')):
+            if floor is None:continue
+            seen,_,_=plate_projection(floor,recent,check['threshold'],drop_point=reached['tcp'],correction=False)
+            if seen['tcp_over_plate'] and seen['area_ok']:
+                return dict(status='PASS',reason='reached_transit_over_plate',
+                            plate_check=dict(check,basis='measured_transit',surface_source=label,
+                                tcp_over_plate=True,visible_target_overlap=seen['overlap'],
+                                pickup_residual_m=scene.pickup_residual,action='open',payload=scene.payload_stats))
     check.update(payload=scene.payload_stats,action='open' if check['area_ok'] else 'hold')
     if not check['area_ok']:
         return dict(status='UNKNOWN',reason='outside_release_area',plate_check=check)

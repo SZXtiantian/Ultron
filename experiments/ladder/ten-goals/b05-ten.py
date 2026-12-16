@@ -78,6 +78,17 @@ def retry_unattempted(book,sid,completed_before):
             and sid not in book['completed'] and bool(set(book['completed'])-completed_before))
 
 
+def revisit_no_candidate(book,sid,completed_before):
+    """One new scene, already empty after reset. Preserve every failed grasp and quota."""
+    from agentic.kernel.services.physical_evidence import recovery_limit
+    if (book['active'] or sid in book['completed'] or book['blocked'].get(sid)!='no_legal_candidate'
+            or not set(book['completed'])-completed_before or recovery_limit(book,sid)
+            or sid in book.get('revisited',[])):return False
+    book.setdefault('revisited',[]).append(sid)
+    del book['blocked'][sid]
+    return True
+
+
 class FilePolicy(PlanningAgent):
     """One file transfer per independent target on the same native ACB lease."""
     async def turn(self,key,lease):
@@ -112,13 +123,22 @@ class FilePolicy(PlanningAgent):
         outcomes=[]
         # A temporary contact collision must not permanently discard an
         # unattempted object. Revisit it once, after an independent transfer.
-        queue=list(goals)
+        # Move long objects while the destination is still relatively clear.
+        # Preserve policy order within each length group.
+        def span(sid):
+            obj=self.kernel.world.measurement(sid)
+            return max(obj['extent_m']) if obj else 0.
+        longest=max(map(span,goals))
+        queue=sorted(goals,key=lambda sid:span(sid)<.9*longest)
         deferred={}
         for sid in queue:
             row=self.store.read(key)
             if sid in deferred:
                 book=row['grasp_recovery']
-                if not retry_unattempted(book,sid,deferred[sid]):continue
+                if not retry_unattempted(book,sid,deferred[sid]):
+                    with self.store.edit(key,lease=lease) as (db,parent):
+                        if not revisit_no_candidate(parent['grasp_recovery'],sid,deferred[sid]):continue
+                        self.store.event(db,key,'recovery.scene_reopened',dict(target=sid))
             if time.time()>=row['deadline'] or self.kernel.world._ended:break
             lines[ids.lineno-1]='    sources = ['+repr(sid)+']\n'
             current=''.join(lines[:ids.lineno]+lines[ids.end_lineno:])
@@ -175,7 +195,8 @@ class FilePolicy(PlanningAgent):
             if any(e.get('code') not in ('pose_precondition','missing_current_measurement','execution_no_progress',
                                          'perception_blocked','scene_changed_since_observation') for e in graph.errors.values()):break
             book=self.store.read(key)['grasp_recovery']
-            if sid not in deferred and not book['attempts'].get(sid) and sid not in book['blocked']:
+            if sid not in deferred and (book['blocked'].get(sid)=='no_legal_candidate'
+                    or not book['attempts'].get(sid) and sid not in book['blocked']):
                 deferred[sid]=set(book['completed'])
                 queue.append(sid)
         with self.store.edit(key,lease=lease) as (db,current):

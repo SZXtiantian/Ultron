@@ -50,6 +50,21 @@ class FootprintOnly(unittest.TestCase):
         with self.assertRaises(ValueError):
             tp.plate_projection(self.floor,None,.8)
 
+    def test_old_shape_cannot_veto_measured_target_at_reached_plate(self):
+        live=plates.grid(range(-15,16),range(-6,6),.11)
+        body=np.vstack([live,self.body+[.12,0.,0.]])
+        scene=NS(payload_stats=dict(grip='g'),pickup_residual=.03,recent_count=len(live))
+        held=dict(grip_operation_id='g',payload=dict(error_m=.005))
+        check=lambda:tp.immediate_plate(held,NS(points_m=body),NS(points_m=self.floor),scene)
+        self.assertEqual(check()['status'],'UNKNOWN')
+        held['reached_transit']=dict(tcp=[0,0,.12])
+        result=check()
+        self.assertEqual(result['status'],'PASS')
+        self.assertEqual(result['plate_check']['basis'],'measured_transit')
+        self.assertFalse(result['plate_check']['area_ok'])
+        held['reached_transit']['tcp']=[.13,0.,.12]
+        self.assertEqual(check()['status'],'UNKNOWN')
+
     def test_79(self):
         r=self.evaluate(self.body+[.021,0.,0.])
         self.assertEqual(r['plate_check']['overlap'],.79)

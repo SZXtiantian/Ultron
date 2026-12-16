@@ -20,6 +20,18 @@ class IndependentTransfers(unittest.TestCase):
         self.assertNotIn('opening=0.0',code)
         self.assertIn('supported_by',code)
 
+    def test_no_candidate_needs_independent_progress_and_remaining_budget(self):
+        path=Path(__file__).resolve().parents[1]/'experiments/ladder/ten-goals/b05-ten.py'
+        resume=runpy.run_path(str(path))['revisit_no_candidate']
+        book=dict(self.book,blocked={'x':'no_legal_candidate'},attempts={'x':['a']},
+                  elapsed=1.,calls=0,by_target={},stalls=0)
+        self.assertFalse(resume(book,'x',{'prior'}))
+        self.assertFalse(resume(dict(book,elapsed=181),'x',set()))
+        self.assertTrue(resume(book,'x',set()))
+        self.assertEqual(book['attempts']['x'],['a'])
+        book['blocked']['x']='no_legal_candidate'
+        self.assertFalse(resume(book,'x',set()))
+
     def test_requires_independent_progress(self):
         self.assertFalse(self.retry(self.book,'skipped',{'prior'}))
         self.book['completed']['other']=2

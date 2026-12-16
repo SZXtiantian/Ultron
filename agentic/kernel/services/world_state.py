@@ -1290,7 +1290,7 @@ class WorldState:
                     or self._instance_data(record.artifact,record.instance)[1]!=record.metadata_digest):
                 raise AgenticError('unauthorized','Unbound destination exposure')
         sample=self._payload_input(relation,plate=True)
-        transit=None if sample else self._reached_plate_transit(relation,route,history)
+        transit=self._reached_plate_transit(relation,route,history)
         if not sample and not transit:
             raise AgenticError('pose_precondition','Missing current payload geometry')
         from agentic.kernel.services.physical_evidence import cpu_geometry
@@ -1307,8 +1307,9 @@ class WorldState:
         with self.store.transaction() as db:
             self.store.event(db,op.task_id,'sws.plate_overlap',dict(operation=op.id,grip=grip,
                 step=frame['step'],frame=frame['artifact_id'],status=result['status'],check=check))
-        allowed=(check.get('basis')=='measured_transit' and check.get('tcp_over_plate') if transit else
-                 check.get('area_ok') and check['overlap']>=threshold)
+        if check.get('basis')!='measured_transit':transit=None
+        allowed=(check.get('tcp_over_plate') if transit else
+                 sample and check.get('area_ok') and check['overlap']>=threshold)
         if result['status']!='PASS' or not allowed:
             raise AgenticError('pose_precondition',result.get('reason','plate_overlap_unavailable'),
                                dict(command_may_have_been_sent=False,plate_check=check))

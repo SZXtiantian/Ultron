@@ -446,7 +446,11 @@ def payload_scene(store,frame,xyz,stamp,sample,grip,*,plate=False):
     if sample.get('source_registered'):
         source=sample['source']
         original,_=detection(store,source['artifact'],source['instance'])
-        fused.append(Rotation.from_quat(source['orientation']).inv().apply(original.points_m-source['position']))
+        pickup=Rotation.from_quat(source['orientation']).inv().apply(original.points_m-source['position'])
+        if plate:
+            scene.pickup_residual=float(np.median(measured.query(pickup)[0]))
+            scene.recent_count=sum(map(len,fused))
+        fused.append(pickup)
     body=rot.apply(np.vstack(fused))+sample['position']
     center,extent,yaw=fit_box(body,float(body[:,2].min()))
     # Collision bounds in refine_paths use all measured extrema, never percentile-clipped points.

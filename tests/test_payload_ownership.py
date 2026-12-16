@@ -32,6 +32,18 @@ class SwitchedTrack(unittest.TestCase):
         self.assertTrue(matches[:100].all())
         self.assertFalse(matches[100:].any())
 
+    def test_motion_after_split_must_start_at_the_original_grasp(self):
+        from instance_geometry import carried_returns
+        from scipy.spatial.transform import Rotation
+        rot=Rotation.identity()
+        tcp=np.array([0.,0.,.075])
+        p=np.array([[i*.001,j*.001,.01] for i in range(10) for j in range(10)])
+        frames=[(p,np.zeros(3),rot),(p+[0.,0.,.025],np.array([0.,0.,.025]),rot)]
+        def evaluate(source):
+            return carried_returns(p+tcp,frames,source,tcp,rot,.005,check_close=True)
+        self.assertTrue(evaluate(p).all())
+        self.assertFalse(evaluate(p+[.05,0.,0.]).any())
+
     def test_majority_unrelated_surface_is_left_external(self):
         self.assertFalse(self.matches(n=100).any())
 

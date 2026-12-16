@@ -177,9 +177,12 @@ class FilePolicy(PlanningAgent):
             w=self.kernel.world
             live=w.measurement(sid)
             initial=views.get(sid)
+            plate=w.measurement(dst)
+            on_plate=live and plate and all(abs(live['center_m'][j]-plate['center_m'][j])<
+                     plate['extent_m'][j]/2 for j in range(2))
             if (sid not in deferred and not book['attempts'].get(sid) and sid not in book['completed']
                     and sid not in book['blocked'] and initial and
-                    (not live or live['center_m'][2]>initial['center_m'][2]+initial['extent_m'][2])):
+                    (not live or on_plate or live['center_m'][2]>initial['center_m'][2]+initial['extent_m'][2])):
                 other=replacement_target(w,initial,reserved)
                 if not other and initial.get('region'):
                     # The old label may now follow a *different* carried item.
@@ -196,6 +199,10 @@ class FilePolicy(PlanningAgent):
                         self.store.event(db,key,'file_policy.rebound',dict(original=sid,target=other,step=w.latest_device_step))
                     reserved.add(other)
                     sid=other
+                elif on_plate:
+                    # Never pick a previously placed neighbour after an ID swap.
+                    deferred.setdefault(sid,set(book['completed']))
+                    continue
             lines[ids.lineno-1]='    sources = ['+repr(sid)+']\n'
             current=''.join(lines[:ids.lineno]+lines[ids.end_lineno:])
             index=len(outcomes)+1

@@ -1259,16 +1259,22 @@ class WorldState:
             return
         current=self._current(rel['subject'])
         if not current or current.get('track_id') is None:return
-        positive=(rel.get('last_positive_step') or 0)>rel['close_step']
         seen=rel.get('last_positive_step')
+        carry=rel.get('carry_sample') or {}
+        sampled=(carry.get('grip')==rel['grip_operation_id'] and carry.get('instances')
+                 and carry.get('frame')==self.frames.get(carry['step'],{}).get('artifact_id')
+                 and self.frames.get(carry['step']+1,{}).get('operation_id')==last['id'])
+        if sampled:seen=max(seen or 0,carry['step'])
+        positive=(seen or 0)>rel['close_step']
         def stable_in_transit():
-            carry=rel.get('carry_sample') or {}
-            sampled=(carry.get('grip')==rel['grip_operation_id'] and carry.get('anchor')==seen
-                     and self.frames.get(carry['step']+1,{}).get('operation_id')==last['id'])
             return (positive and (sampled or self.frames.get(seen,{}).get('operation_id')==last['id'])
                     and all(self.frames.get(s,{}).get('gripper_opening',0)>.05 and
                             abs(self.frames[s]['gripper_opening']-self.frames[seen]['gripper_opening'])<.08
                             for s in range(seen,frame['step']+1)))
+        if sampled:
+            if stable_in_transit() and current.get('status') in ('not_visible','observed'):
+                return dict(instance=None,producer=current['object_id'],tcp=frame['tcp_position_m'])
+            return
         if current.get('status')=='not_visible' and not current.get('visible'):
             # Keep only the grip identity, never project its last visible cloud.
             # Later mask-only observations can advance last_seen_step.
@@ -1773,21 +1779,22 @@ class WorldState:
         key=(relation['subject'],'held_by','gripper')
         self.commit(frame['step'],[('relation',key,dict(relation,carry_revision=revision))],op.id)
 
-    def _carry_views(self,rel,resolution):
+    def _carry_views(self,rel,resolution,alternate=None):
         # Last confirmed surface and an independently displaced, same-source
         # measurement. Never carry identity across a grip or an opening change.
-        seen=rel['last_positive_step']
-        if not rel['close_step']<seen<self.robot['step']:return
+        seen=rel['close_step'] if alternate else rel['last_positive_step']
+        if not rel['close_step']<=seen<self.robot['step']:return
         frames=self.frames
         views=[]
         for step in range(self.robot['step'],rel['close_step'],-1):
             f=frames.get(step)
             if (not f or f.get('gripper_opening',0)<=.05
                     or abs(f['gripper_opening']-self.robot['gripper_opening'])>=.08):return
-        for step in (seen,*range(rel['close_step']+1,seen)):
+        end=self.robot['step'] if alternate else seen
+        for step in (seen,*range(rel['close_step']+1,end)):
             f=frames[step]
-            if step<seen and math.dist(f['tcp_position_m'],self.robot['tcp_position_m'])<4*resolution:continue
-            item=self.measurement(rel['subject'],f['artifact_id'])
+            if step!=seen and math.dist(f['tcp_position_m'],self.robot['tcp_position_m'])<4*resolution:continue
+            item=self.measurement(alternate or rel['subject'],f['artifact_id'])
             if not item:
                 if step==seen:return
                 continue
@@ -1814,6 +1821,7 @@ class WorldState:
         if not stage or not self.permits_segment(relation,params) or '_reuse_only' in params:return
         original,_=self.resource(relation['source_handle'],op.task_id)
         changed=[]
+        candidates={}
         newly_seen=[]
         for obj in self.objects.values():
             if (obj.get('status')!='observed' or not obj.get('visible') or not obj.get('instance')
@@ -1822,6 +1830,9 @@ class WorldState:
             prior=self.measurement(obj['object_id'],original.artifact)
             if not prior or self.pose_change(prior,obj['instance'],resolution)['changed']:
                 changed.append(obj['instance']['instance_id'])
+                if (not prior and obj.get('track_id') is not None and obj.get('session_id')==self.session_id
+                        and self.canonical(obj['object_id'])!=self.canonical(route['destination_id'])):
+                    candidates[obj['instance']['instance_id']]=obj['object_id']
                 if ('close_step' in relation and obj.get('first_seen_step',0)>relation['close_step']
                         and obj.get('session_id')==self.session_id
                         and obj.get('track_id') is not None and self.canonical(obj['object_id'])!=self.canonical(route['destination_id'])):
@@ -1854,8 +1865,16 @@ class WorldState:
                 if views:
                     args.update(carry_views=views,resolution=resolution,
                                 allow_carry_revision=not relation.get('carry_revision'))
+            if not args.get('carry_views') and candidates:
+                # A hand occlusion may split the source before closure. Bind
+                # only a new label observed at closure and during the lift.
+                views={k:v for k,oid in candidates.items() if
+                       (v:=self._carry_views(relation,resolution,oid))}
+                if views:
+                    args.update(close_views=views,resolution=resolution,
+                                allow_carry_revision=not relation.get('carry_revision'))
         check=await cpu_geometry(self.kernel.config.vision['geometry_python'],self.root/'var/data/photos',args)
-        if (payload or args.get('live_source') or args.get('carry_views')) and (self.retention(op.task_id,relation['grip_operation_id']) is not relation
+        if (payload or args.get('live_source') or args.get('carry_views') or args.get('close_views')) and (self.retention(op.task_id,relation['grip_operation_id']) is not relation
                         or self.robot['artifact_id']!=args['before']):
             raise AgenticError('pose_precondition','Grip or scene changed during payload check')
         with self.store.transaction() as db:
@@ -1867,8 +1886,10 @@ class WorldState:
             raise AgenticError('pose_precondition','Changed collision scene requires placement.plan',
                 dict(command_may_have_been_sent=False,reason=check.get('reason')))
 
-        if args.get('carry_views') and (check.get('payload') or {}).get('duplicate_returns'):
-            sample=dict(grip=relation['grip_operation_id'],step=args['step'],anchor=relation['last_positive_step'])
+        matches=(check.get('payload') or {}).get('carried_instances',[])
+        if matches:
+            sample=dict(grip=relation['grip_operation_id'],step=args['step'],instances=matches,
+                        frame=args['before'],anchor=relation.get('last_positive_step'))
             key=(relation['subject'],'held_by','gripper')
             self.commit(args['step'],[('relation',key,dict(relation,carry_sample=sample))],op.id)
 

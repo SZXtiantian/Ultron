@@ -520,11 +520,16 @@ def repeated_grip_returns(extra,live,previous,original,tcp,support,resolution):
     return same
 
 
-def carried_returns(pts,views,original,tcp,rot,resolution):
+def carried_returns(pts,views,original,tcp,rot,resolution,*,check_close=False):
     """Match individual measured surfaces, not semantic track numbers."""
     from scipy.spatial import cKDTree
     keep=np.zeros(len(pts),bool)
     if len(pts)<24 or len(views)<2:return keep
+    if check_close:
+        cloud,contact,_=views[0]
+        if (np.median(cKDTree(original).query(cloud)[0])>resolution
+                or np.min(np.linalg.norm(cloud-contact,axis=1))>.074/2+resolution):
+            return keep
     body=rot.inv().apply(pts-tcp)
     # Require both grip-frame agreement and separation from a stationary
     # surface in the base frame. Preserve all unmatched background returns.
@@ -672,17 +677,22 @@ def check_selected_scene(store,params,load):
         live=params.get('live_source')
         external=[]
         duplicate=[]
-        views=[]
-        for v in params.get('carry_views',()):
-            anchor,meta=detection(store,v['frame'],v['instance'])
-            if (meta['object_id']!=v['source'] or meta['step']!=v['step']
-                    or anchor.name!=current.name or meta['step']>=params['step']):
-                raise ValueError('stale_grip_sample')
-            views.append((anchor.points_m,np.array(v['position']),Rotation.from_quat(v['orientation'])))
+        matched=[]
         for key,pts in changes.items():
+            reference=params.get('close_views',{}).get(key)
+            views=reference or params.get('carry_views')
             if views and detection(store,folder.name,key)[0].name==current.name:
-                shared=carried_returns(pts,views,current.points_m,start,rot,params['resolution'])
+                samples=[]
+                for v in views:
+                    anchor,meta=detection(store,v['frame'],v['instance'])
+                    if (meta['object_id']!=v['source'] or meta['step']!=v['step']
+                            or anchor.name!=current.name or meta['step']>=params['step']):
+                        raise ValueError('stale_grip_sample')
+                    samples.append((anchor.points_m,np.array(v['position']),Rotation.from_quat(v['orientation'])))
+                shared=carried_returns(pts,samples,current.points_m,start,rot,params['resolution'],
+                                       check_close=bool(reference))
                 if shared.any():
+                    matched.append(key)
                     duplicate.append(pts[shared])
                     pts=pts[~shared]
             if live and key in live['new']:
@@ -705,7 +715,7 @@ def check_selected_scene(store,params,load):
             actual=np.vstack(duplicate)
             scene=Scene(xyz)
             scene.points=moved
-            scene.payload_stats=dict(duplicate_returns=len(actual),external=len(moved))
+            scene.payload_stats=dict(duplicate_returns=len(actual),external=len(moved),carried_instances=matched)
             contact=route['contact']
             wrist=Rotation.from_quat(contact['orientation_xyzw'])
             initial=rot.apply(wrist.inv().apply(current.points_m-contact['position_m']))+start

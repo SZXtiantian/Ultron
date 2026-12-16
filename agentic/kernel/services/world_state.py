@@ -547,10 +547,13 @@ class WorldState:
             frame=json.loads((self.data/episode/'frames'/f'{step:06d}.json').read_text())
             if frame['episode_id']!=episode or frame['step']!=step:
                 raise ValueError('Out-of-order device observation')
+            # Keep the committed device sample identical to the frame indexed
+            # by step. Restore already does this; a copy fails the reset fence.
+            frame['active_operation_id']=frame['operation_id']
             self.frames[step]=frame
             if frame.get('operation_id') in self._protected_ops:
                 self._evidence_steps.add(step)
-            self.commit(step,[('robot',None,dict(frame,active_operation_id=frame['operation_id']))])
+            self.commit(step,[('robot',None,frame)])
             self.latest_device_step=step
         if self.subscriptions and not self._ended and (self.data/episode/'ended.json').is_file():
             from agentic.adapters.robot_ladder import episode_end

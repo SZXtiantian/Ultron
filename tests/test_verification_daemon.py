@@ -673,6 +673,24 @@ class ShadowTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.d.current.failure_event['event'],'grasp_failed')
         self.assertEqual(len(self.fake.calls),1)
 
+    async def test_real_frame_ingestion_preserves_empty_reset_fence(self):
+        await self.physical_close()
+        for step in (77,78,79):
+            await self.observed(step,opening=0.)
+        self.assertTrue(self.d.current.failure_event['kernel_accepted'])
+        frames=self.w.data/'test'/'frames'
+        frames.mkdir(parents=True,exist_ok=True)
+        sample=dict(self.w.frames[79],step=80,artifact_id=f'{80:032x}')
+        (frames/'000080.json').write_text(json.dumps(sample))
+        (self.w.data/'current.json').write_text(json.dumps(dict(episode_id='test',step=80)))
+        self.w.refresh()
+        self.assertIs(self.w.robot,self.w.frames[80])
+        self.assertFalse(self.w.empty_for_reset(self.key,self.grip))
+        self.w.latest_perception_step=80
+        self.assertTrue(self.w.empty_for_reset(self.key,self.grip))
+        self.w.robot=self.w.frames[79]
+        self.assertFalse(self.w.empty_for_reset(self.key,self.grip))
+
     async def test_shifted_to_table_with_four_empty_readings_reports_loss(self):
         await self.physical_close()
         dropped=self.points+[.09,0.,0.]

@@ -180,7 +180,7 @@ def detection(store, frame, key):
                      info['yaw_rad'],float(np.percentile(points[:,2],90)),points), info
 
 
-def support_surface(obj, dst):
+def support_surface(obj, dst, *, contact=None):
     """Fit the local visible support outside the payload's projected footprint."""
     hull=cv2.convexHull(obj.points_m[:,:2].astype('float32'))
     samples=dst.points_m[::max(1,len(dst.points_m)//4000)]
@@ -200,6 +200,8 @@ def support_surface(obj, dst):
     if valid.sum()<24 or valid.mean()<.6 or np.percentile(error[valid],90)>.003:return None
     if cv2.pointPolygonTest(cv2.convexHull(xy[valid].astype('float32')),(0.,0.),False)<0:return None
     gaps=obj.points_m[:,2]-(obj.points_m[:,:2]-obj.center_m[:2])@fit[:2]-fit[2]
+    if contact is not None:
+        contact['near_floor']=int(np.count_nonzero(abs(gaps)<=.006))
     return float(np.percentile(gaps,2))
 
 
@@ -513,7 +515,19 @@ def check_selected_scene(store,params,load):
                 reason='checked_current_scene' if paths else next(iter(rejected),'path_not_feasible'))
 
 
-def plate_outcome(source,plate,tip,receipt,gap,*,observed_support=False):
+def settled_on_plate(receipt,info,gap,overlap,contact):
+    # A curved object can hide its underside. Require actual near-floor returns
+    # and the same stationary body in two exposures spanning gripper withdrawal.
+    prior=receipt.get('at_open')
+    if (not prior or overlap<=.9 or gap is None or gap<=.006 or contact.get('near_floor',0)<24
+            or prior['object_id']!=info.get('object_id') or prior['step']!=receipt['step']
+            or prior['step']>=info['step'] or prior['observation_id']==info['observation_id']):
+        return False
+    return all(np.linalg.norm(np.asarray(info[key])-prior[key])<=.005
+               for key in ('center_m','extent_m'))
+
+
+def plate_outcome(source,plate,tip,receipt,gap,*,observed_support=False,settled=False):
     from transfer_planning import plate_projection
     check,_,_=plate_projection(plate,source,receipt['threshold'],resting=gap is not None,correction=False)
     normal=np.array(check['normal'])
@@ -521,13 +535,14 @@ def plate_outcome(source,plate,tip,receipt,gap,*,observed_support=False):
     # The open gripper has retreated, while the observed underside remains
     # on the support, not raised by the same displacement as the gripper.
     separated=bool(receipt['open_confirmed'] and rise>.005 and gap is not None
-                   and abs(gap)<=.006 and rise-gap>.005)
+                   and ((abs(gap)<=.006 and rise-gap>.005) or (settled and rise>.010)))
     # The resting object can hide its own footprint from the floor raster.
     # Keep the existing support fit and separation check independent of release admission.
-    supported=check['area_ok'] or observed_support
+    supported=check['area_ok'] or observed_support or settled
     status='FAIL' if not supported else 'PASS' if separated else 'UNKNOWN'
     return dict(status=status,plate_separated=separated,footprint_overlap=check['overlap'],
                 reason='plate_'+('outside' if not supported else
+                                 'stationary_contact_after_retreat' if separated and settled else
                                  'supported_after_retreat' if separated else 'separation_uncertain'))
 
 
@@ -705,7 +720,8 @@ def plan(store, params, load, segment):
             contour=cv2.convexHull(dst.points_m[:,:2].astype('float32'))
             pts=obj.points_m[::max(1,len(obj.points_m)//1000)]
             overlap=np.mean([cv2.pointPolygonTest(contour,tuple(map(float,p[:2])),False)>=0 for p in pts])
-            gap=support_surface(obj,dst) if overlap>=.05 else None
+            contact={}
+            gap=support_surface(obj,dst,contact=contact) if overlap>=.05 else None
             status='FAIL' if overlap<.05 else 'UNKNOWN'
             if overlap>.9 and gap is not None and abs(gap)<=.006:
                 status='PASS'
@@ -725,7 +741,8 @@ def plan(store, params, load, segment):
             if params.get('_plate_release'):
                 if clearance is None:return dict(status='UNKNOWN',reason='missing_measured_retreat')
                 result.update(plate_outcome(obj.points_m,dst.points_m,tip,params['_plate_release'],gap,
-                                            observed_support=status=='PASS'))
+                                            observed_support=status=='PASS',
+                                            settled=settled_on_plate(params['_plate_release'],info,gap,overlap,contact)))
                 if overlap>.9 and result['status']=='FAIL':
                     result.update(status='UNKNOWN',reason='plate_support_uncertain')
         elif kind=='placement.plan':

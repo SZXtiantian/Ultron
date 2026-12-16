@@ -13,7 +13,7 @@ from agentic.sdk.errors import AgenticError
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'agentic/adapters'))
 import transfer_planning as planning
-from instance_geometry import plate_outcome
+from instance_geometry import plate_outcome, settled_on_plate
 from observed_collision import ObservedCollision
 sys.path.pop(0)
 
@@ -85,6 +85,32 @@ class PlateArea(unittest.TestCase):
         self.assertEqual(planning._plate_action(a,None,[]),'descend')
         self.assertEqual(planning._plate_action(a,None,['descend']),'release_height_unreached')
         self.assertEqual(planning._plate_action(dict(a,bottom_gap_m=-.01),None,[]),'below_support')
+
+    def resting_pair(self,**changes):
+        prior=dict(object_id='held',step=12,observation_id='open',center_m=[.02,0.,.02],extent_m=[.05,.02,.02])
+        self.receipt.update(at_open=prior,step=12)
+        info=dict(prior,step=18,observation_id='withdrawn')
+        info.update(changes)
+        return settled_on_plate(self.receipt,info,.013,.98,dict(near_floor=25))
+
+    def test_curved_body_stationary_across_withdrawal(self):
+        still=self.resting_pair()
+        self.assertTrue(still)
+        args=(self.body,self.floor,np.array([0.,0.,.055]),self.receipt,.013)
+        self.assertEqual(plate_outcome(*args,settled=still)['status'],'PASS')
+        self.receipt['open_confirmed']=False
+        self.assertNotEqual(plate_outcome(*args,settled=still)['status'],'PASS')
+
+    def test_open_pair_rejects_motion_wrong_object_or_same_frame(self):
+        for change in (dict(center_m=[.02,0.,.04]),dict(object_id='different'),
+                       dict(step=12),dict(observation_id='open'),dict(extent_m=[.01,.01,.01])):
+            self.assertFalse(self.resting_pair(**change))
+
+    def test_static_above_floor_without_contact_does_not_count(self):
+        self.resting_pair()
+        info=dict(self.receipt['at_open'],step=17,observation_id='withdrawn')
+        for overlap,count in ((.99,0),(.2,30)):
+            self.assertFalse(settled_on_plate(self.receipt,info,.013,overlap,dict(near_floor=count)))
 
     def test_actual_support_after_retreat(self):
         observed=plate_outcome(self.body,self.floor,np.array([0.,0.,.05]),self.receipt,0.)

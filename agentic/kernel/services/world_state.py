@@ -1125,6 +1125,24 @@ class WorldState:
         ref=rel.get('plate_release')
         if (ref and rel['status']=='RELEASED' and ref['owner']==owner and ref['episode']==self.episode
                 and ref['destination']==destination):
+            # Pair the end of this opening with the post-retreat observation.
+            # A streamed exposure need not have its own robot.snapshot receipt.
+            frame=self.frames.get(ref['step'],{})
+            if (ref.get('open_confirmed') and frame.get('operation_id')==ref['operation']
+                    and self._motion_owners.get(ref['operation'])==owner and owner in self._scene_readers
+                    and ref['step']<self.latest_device_step):
+                item=self.measurement(subject,frame['artifact_id'])
+                record=self.resources.get(item['resource_handle']) if item else None
+                if (record and record.session_id==self.session_id and record.episode==self.episode
+                        and record.owner_acb in (None,owner) and record.artifact==frame['artifact_id']
+                        and record.instance==item['instance_id'] and record.producer_object==item['raw_object_id']):
+                    try:
+                        info,digest=self._instance_data(record.artifact,record.instance)
+                    except (ValueError,OSError):
+                        return ref
+                    if digest==record.metadata_digest:
+                        return dict(ref,at_open={k:info[k] for k in
+                                    ('step','object_id','observation_id','center_m','extent_m')})
             return ref
 
     def pending_plate_retreat(self,owner):

@@ -81,7 +81,7 @@ def _natural_sites(dst, target, obstacle,center_hint=None):
     plate=not partial and is_plate(getattr(dst,'name',''))
     if plate:
         axes=basis.T
-        shifts=[np.zeros(2),.50*radius*axes[1],-.50*radius*axes[1],
+        shifts=[np.zeros(2),.36*radius*axes[1],-.36*radius*axes[1],
                 .36*radius*axes[0],-.36*radius*axes[0]]
     else:
         shifts=[.36*radius*np.asarray(d) for d in directions]
@@ -625,11 +625,32 @@ def complete_plans(store,args,info,target,scene,model,stamp,result,*,expanded=Fa
     return _select(paths,result,args,control,start_rot,guarded)
 
 
+def prefer_upright_plate(paths,candidates):
+    """Break near ties among already checked plate transfers using jaw tilt.
+
+    Limit the choice to the contact quality variation measured for the best
+    grasp itself. Never add candidates or change the model's contact scores.
+    """
+    if len(paths)<2 or not paths[0].get('plate_destination'):return paths
+    first=candidates[paths[0]['candidate_index']]
+    spread=(first.get('robustness') or {}).get('quality_samples',[])
+    if not spread or 'approach_direction' not in first:return paths
+    low=first['reliability_score']-float(np.std(spread))
+    best=0
+    for i,p in enumerate(paths[1:],1):
+        c=candidates[p['candidate_index']]
+        if c.get('reliability_score',0)<low or not c.get('approach_direction'):continue
+        if c['approach_direction'][2]<candidates[paths[best]['candidate_index']]['approach_direction'][2]:
+            best=i
+    return [paths[best],*paths[:best],*paths[best+1:]]
+
+
 def _select(paths,result,args,control,start_rot,guarded):
     paths.sort(key=lambda p:contact_rank_key(result['candidates'][p['candidate_index']]))
     if guarded:
         paths=prefer_short_turn(paths,lambda p:result['candidates'][p['candidate_index']],start_rot)
         paths=paths[:args.get("top_k",3)]
+        paths=prefer_upright_plate(paths,result['candidates'])
     for path in paths:
         path["source_rank"]=path["candidate_index"]
         options=[]

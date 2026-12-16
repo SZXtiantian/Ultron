@@ -33,6 +33,18 @@ class FootprintOnly(unittest.TestCase):
         self.assertNotIn('candidates',result)
         return result
 
+    def test_only_similarly_reliable_plate_transfers_prefer_upright(self):
+        paths=[dict(candidate_index=i,plate_destination=True) for i in range(2)]
+        c=[dict(reliability_score=.607,approach_direction=[.63,0,-.776],
+                robustness=dict(quality_samples=[.60,.64])),
+           dict(reliability_score=.597,approach_direction=[0,0,-1])]
+        self.assertEqual(tp.prefer_upright_plate(paths,c),paths[::-1])
+        c[1]['reliability_score']=.50
+        self.assertEqual(tp.prefer_upright_plate(paths,c),paths)
+        c[1]['reliability_score']=.597
+        paths[0]['plate_destination']=False
+        self.assertEqual(tp.prefer_upright_plate(paths,c),paths)
+
     def test_prefer_clear_lane_over_pile_before_pickup(self):
         plate=NS(name='plate',points_m=self.floor,top_m=.005)
         load=NS(points_m=self.body*.6,center_m=np.zeros(3),yaw_rad=0.)

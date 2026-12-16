@@ -1233,9 +1233,22 @@ class WorldState:
                 or last['result'].get('target_position_m')!=route['transit']['position_m']):
             return
         current=self._current(rel['subject'])
-        if (not current or current.get('status')!='observed' or current.get('track_id') is None
-                or not current.get('visible') or current.get('artifact_id')!=frame['artifact_id']
-                or current.get('last_seen_step')!=frame['step']):return
+        if not current or current.get('track_id') is None:return
+        if current.get('status')=='not_visible' and not current.get('visible'):
+            # A carried object can merge with the pile during the final settle.
+            # Keep only the grip identity, never project its last visible cloud.
+            seen=rel['last_positive_step']
+            if (rel.get('status')=='PASS' and current['last_seen_step']==seen
+                    and current.get('session_id')==self.session_id
+                    and self.registry.get((self.episode,self.session_id,current['track_id']))==current['object_id']
+                    and self.frames[seen]['operation_id']==last['id']
+                    and all(self.frames[s]['gripper_opening']>.05 and
+                            abs(self.frames[s]['gripper_opening']-self.frames[seen]['gripper_opening'])<.08
+                            for s in range(seen,frame['step']+1))):
+                return dict(instance=None,producer=current['object_id'],tcp=frame['tcp_position_m'])
+            return
+        if (current.get('status')!='observed' or not current.get('visible')
+                or current.get('artifact_id')!=frame['artifact_id'] or current.get('last_seen_step')!=frame['step']):return
         item=self.measurement(rel['subject'])
         if item:
             if item['resource_handle']!=current.get('resource_handle'):return

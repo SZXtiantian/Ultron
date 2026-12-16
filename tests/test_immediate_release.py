@@ -211,6 +211,27 @@ class ApertureAdmission(unittest.IsolatedAsyncioTestCase):
         rel.pop('last_positive_step')
         self.assertIsNone(check())
 
+    async def test_occluded_while_settling_over_plate_keeps_same_grip(self):
+        t=self.t
+        rel=t.monitor()
+        rel.update(status='PASS',monitor_status='OCCLUDED',last_positive_step=t.step-1)
+        t.instance('item')
+        obj=t.w._current('item')
+        obj.update(status='not_visible',visible=False,track_id=0,session_id=t.w.session_id,last_seen_step=t.step-1)
+        t.w.registry[t.w.episode,t.w.session_id,0]=obj['object_id']
+        history=t.k.acbs.agent.history(t.owner)
+        route=t.w._active_route(rel,history)
+        t.w.frames[t.step-1]=dict(t.w.robot,step=t.step-1,gripper_opening=.47)
+        t.w.robot['gripper_opening']=.47
+        def check():
+            return t.w._reached_plate_transit(rel,route,history)
+        self.assertIsNone(check()['instance'])
+        t.w.robot['gripper_opening']=0.
+        self.assertIsNone(check())
+        t.w.robot['gripper_opening']=.47
+        t.w.frames[t.step-1]['operation_id']='earlier'
+        self.assertIsNone(check())
+
     async def test_duplicate_never_dispatches_twice(self):
         first=await self.opening()
         second=await self.opening()

@@ -476,6 +476,16 @@ class PlanningAgent:
         if graph and owner['node_id'] and owner['call_id']==owner['node_id']:
             graph.operations[owner['node_id']]=ident
         result=await self.wait_op(key,ident)
+        if (world and name=='robot.set_gripper' and params.get('opening')==0
+                and result.get('command_completed')):
+            # Supply the actual selected route to the caller without changing
+            # the device receipt. A refreshed plan can add or omit waypoints.
+            replacement=world._replacements.get((key,owner['agent_epoch'],owner.get('graph_revision')))
+            binding=world.bindings.get(ident)
+            if (replacement and binding and binding['owner_acb']==key and
+                    binding['plan_operation']==replacement[2] and
+                    binding['candidate']==replacement[1]['candidate_id']):
+                return dict(result,refreshed_plan=replacement[1])
         return result
 
     async def tools(self,row,calls):

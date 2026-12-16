@@ -186,7 +186,8 @@ def pickup_body(item,info):
             break
     keep=(z>=low)&(z<=high)
     if keep.all() or keep.sum()<24 or (~keep).sum()>=24:return item
-    if (z<low).any() and z[z>=low].min()-z[z<low].max()<tol:return item
+    # Isolated returns below a measured support remain external even
+    # when edge pixels interpolate between the tabletop and background.
     return replace(item,points_m=item.points_m[keep])
 
 
@@ -342,7 +343,17 @@ def local_retreat(store, params, load):
         for link,pose in arm.poses(q,opening).items():
             if link not in arm.meshes:continue
             vertices=arm.meshes[link][0]@pose[:3,:3].T+pose[:3,3]
-            if np.min((vertices-tf[:3,3])@tf[:3,2])>=z.max():continue
+            depth=(vertices-tf[:3,3])@tf[:3,2]
+            if depth.min()>=z.max() or depth.max()<=0:continue
+            if depth.min()<=0:
+                # A link straddling the camera plane has no finite image hull.
+                # Test the target rays against its silhouette cone instead.
+                from scipy.spatial import ConvexHull
+                planes=ConvexHull(np.vstack((vertices-tf[:3,3],np.zeros(3)))).equations
+                normals=planes[np.isclose(planes[:,3],0.),:3]
+                blocked=np.all((cloud-tf[:3,3])@normals.T<=1e-9,axis=1)
+                hidden[uv[blocked,1],uv[blocked,0]]=1
+                continue
             pixels,_=project(vertices)
             cv2.fillConvexPoly(hidden,cv2.convexHull(pixels),1)
         return float(1-hidden[uv[:,1],uv[:,0]].mean())

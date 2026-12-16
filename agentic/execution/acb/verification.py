@@ -657,7 +657,9 @@ class VerificationDaemon:
         # Require the same four closed-jaw samples as the empty-hand reset,
         # plus a stationary, linked surface entirely clear of the fingers.
         opening=value.get('opening')
-        collapsed=((c.closure.get('opening') or 0.)>.05 and opening is not None and 0<=opening<.005)
+        close=c.closure.get('opening')
+        collapsed=(close is not None and (close>.05 or 0<=close<.005)
+                   and opening is not None and 0<=opening<.005)
         if not value['at_source'] and not collapsed:
             window.clear()
             return
@@ -670,7 +672,10 @@ class VerificationDaemon:
             reason,event='target_remains_at_source_while_gripper_separated','grasp_failed'
         elif len(window)==4 and all(m['empty'] and math.dist(m['center'],window[0]['center'])<=value['tolerance_m']
                                     for m in window):
-            reason,event='target_resting_clear_of_collapsed_gripper','payload_lost'
+            if close>.05:
+                reason,event='target_resting_clear_of_collapsed_gripper','payload_lost'
+            else:
+                reason,event='target_resting_clear_of_empty_gripper','grasp_failed'
         else:
             return
         c.status='FAIL'

@@ -38,6 +38,7 @@ async def main(sdk, apps):
             await sdk.robot.snapshot()
             if not cl.get("command_completed"):
                 return {"stage": "close", "blocked": sid, "done": done}
+            p = cl.get("refreshed_plan") or p
             i = p["inspection"]
             await sdk.robot.move_tip(position_m=i["position_m"], orientation_xyzw=i["orientation_xyzw"], speed_scale=i["speed_scale"])
             h = await sdk.evidence.verify(effect="payload_held", object_id=sid)

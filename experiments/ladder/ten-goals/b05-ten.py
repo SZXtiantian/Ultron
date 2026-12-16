@@ -123,13 +123,17 @@ class FilePolicy(PlanningAgent):
         outcomes=[]
         # A temporary contact collision must not permanently discard an
         # unattempted object. Revisit it once, after an independent transfer.
-        # Move long objects while the destination is still relatively clear.
-        # Preserve policy order within each length group.
-        def span(sid):
-            obj=self.kernel.world.measurement(sid)
-            return max(obj['extent_m']) if obj else 0.
-        longest=max(map(span,goals))
-        queue=sorted(goals,key=lambda sid:span(sid)<.9*longest)
+        # Do the nearest row first, before drift leaves too little reach.
+        # Break ties by policy order and keep long tools ahead of compact items.
+        views={sid:self.kernel.world.measurement(sid) for sid in goals}
+        nearest=min(view['center_m'][0] for view in views.values() if view)
+        def priority(sid):
+            view=views[sid]
+            if not view:return 3
+            length,width=view['extent_m'][:2]
+            if view['center_m'][0]-nearest<width and length>2*width:return 0
+            return 1 if length>2*width else 2
+        queue=sorted(goals,key=priority)
         deferred={}
         for sid in queue:
             row=self.store.read(key)

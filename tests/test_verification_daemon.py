@@ -706,6 +706,18 @@ class ShadowTests(unittest.IsolatedAsyncioTestCase):
         self.w.latest_perception_step=80
         self.assertTrue(self.w.empty_for_reset(self.key,self.grip))
 
+    async def test_miss_from_closure_requires_a_stationary_separated_target(self):
+        await self.physical_close()
+        self.d.current.closure=dict(self.d.current.closure,opening=0.)
+        shifted=self.points+[.09,0.,0.]
+        for step in (77,78,79):
+            await self.observed(step,shifted,opening=0.)
+            self.assertIsNone(self.d.current.failure_event)
+        await self.observed(80,shifted,opening=0.)
+        failure=self.d.current.failure_event
+        self.assertEqual(failure['failure_type'],'grasp_failed')
+        self.assertTrue(failure['kernel_accepted'])
+
     async def test_opening_or_separation_alone_is_not_loss(self):
         await self.physical_close()
         for step in range(77,81):

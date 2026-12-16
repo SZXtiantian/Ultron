@@ -65,6 +65,26 @@ class FootprintOnly(unittest.TestCase):
         held['reached_transit']['tcp']=[.13,0.,.12]
         self.assertEqual(check()['status'],'UNKNOWN')
 
+    def test_live_target_required_without_prior_positive(self):
+        import instance_geometry as ig
+        import tempfile
+        args=dict(operation='plate_overlap',before='im',destination_id='dst',
+                  _held=dict(plate_overlap=.8,reached_transit=dict(instance='src',producer='item',
+                            tcp=[0,0,.1],require_live_overlap=True)))
+        def evaluate(offset):
+            def detect(store,key,instance):
+                points=self.floor if instance=='dst' else self.body+[offset,0,0]
+                return NS(points_m=points,name='plate'),dict(observation_id=key,step=4,object_id='item')
+            with tempfile.TemporaryDirectory() as tmp,patch.object(ig,'detection',detect):
+                (Path(tmp)/'im').mkdir()
+                (Path(tmp)/'im/metadata.json').write_text('{"step":4}')
+                return ig.plan(Path(tmp),args,None,None)
+        self.assertEqual(evaluate(.02)['status'],'PASS')
+        self.assertEqual(evaluate(.021)['status'],'UNKNOWN')
+        self.assertEqual(evaluate(.2)['status'],'UNKNOWN')
+        args['_held']['reached_transit']['tcp']=[.2,0,.1]
+        self.assertEqual(evaluate(0)['status'],'UNKNOWN')
+
     def test_79(self):
         r=self.evaluate(self.body+[.021,0.,0.])
         self.assertEqual(r['plate_check']['overlap'],.79)
@@ -200,6 +220,10 @@ class ApertureAdmission(unittest.IsolatedAsyncioTestCase):
         def check():
             return t.w._reached_plate_transit(rel,route,history)
         self.assertEqual(check()['tcp'],t.w.robot['tcp_position_m'])
+        self.assertFalse(check()['require_live_overlap'])
+        rel['last_positive_step']=None
+        self.assertTrue(check()['require_live_overlap'])
+        rel['last_positive_step']=t.step-1
         receipt=next(o['result'] for o in history if o['id']=='transit')
         receipt['target_reached']=False
         self.assertIsNone(check())

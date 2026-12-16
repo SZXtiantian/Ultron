@@ -672,19 +672,23 @@ def plan(store, params, load, segment):
             # it to carve obstacles, infer a hold or certify successful placement.
             check,_,_=plate_projection(dst.points_m,points,held['plate_overlap'],
                                       correction=False,drop_point=transit['tcp'])
-            inside=check['tcp_over_plate']
+            need_area=transit.get('require_live_overlap',False)
+            inside=check['tcp_over_plate'] and (not need_area or check['area_ok'])
             surface='live_plate'
             if not inside:
                 ref=plate_reference(store,params,dst)
                 if ref is not None:
-                    prior,_,_=plate_projection(ref,None,held['plate_overlap'],
+                    prior,_,_=plate_projection(ref,points if need_area else None,held['plate_overlap'],
                                                correction=False,drop_point=transit['tcp'])
-                    if prior['tcp_over_plate']:
+                    if prior['tcp_over_plate'] and (not need_area or prior['area_ok']):
+                        if need_area:check=prior
                         inside=True
                         surface='registered_plate'
             return dict(status='PASS' if inside else 'UNKNOWN',
-                        reason='reached_transit_over_plate' if inside else 'tcp_outside_plate',
-                        plate_check=dict(basis='measured_transit',surface_source=surface,tcp_over_plate=inside,
+                        reason='reached_transit_over_plate' if inside else (
+                            'outside_release_area' if check['tcp_over_plate'] else 'tcp_outside_plate'),
+                        plate_check=dict(basis='measured_transit',surface_source=surface,
+                            require_live_overlap=need_area,tcp_over_plate=bool(inside or check['tcp_over_plate']),
                             visible_target_overlap=check['overlap'],overlap=None,threshold=held['plate_overlap'],
                             area_ok=None,action='open' if inside else 'hold'))
         _,xyz=load(store/key)

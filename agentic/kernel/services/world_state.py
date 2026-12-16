@@ -1230,7 +1230,7 @@ class WorldState:
         frame=self.robot
         if (not route.get('plate_destination') or route.get('plate_action')
                 or rel.get('monitor_status') not in ('OCCLUDED','CONSISTENT')
-                or not rel.get('last_positive_step') or rel['last_positive_step']<=rel['close_step']
+                or rel.get('status') not in ('PASS','UNKNOWN')
                 or self._grip_fence.get(rel['owner_acb'])!=rel['grip_operation_id']):
             return
         last=next((o for o in reversed(history) if o['id']==frame.get('operation_id')),None)
@@ -1241,7 +1241,9 @@ class WorldState:
             return
         current=self._current(rel['subject'])
         if not current or current.get('track_id') is None:return
+        positive=(rel.get('last_positive_step') or 0)>rel['close_step']
         if current.get('status')=='not_visible' and not current.get('visible'):
+            if not positive:return
             # A carried object can merge with the pile during the final settle.
             # Keep only the grip identity, never project its last visible cloud.
             seen=rel['last_positive_step']
@@ -1259,10 +1261,14 @@ class WorldState:
         item=self.measurement(rel['subject'])
         if item:
             if item['resource_handle']!=current.get('resource_handle'):return
-            return dict(instance=item['instance_id'],producer=item['raw_object_id'],tcp=frame['tcp_position_m'])
+            # Rotation in the fingers can break the original registration. With
+            # no earlier positive sample require both live footprints over this
+            # plate. This grants a stationary open only, never retention PASS.
+            return dict(instance=item['instance_id'],producer=item['raw_object_id'],tcp=frame['tcp_position_m'],
+                        require_live_overlap=not positive)
         # A visible, bound track can lack a tabletop fit while suspended. Only
         # the measured TCP and plate enter this check. Never reuse stale points.
-        if (rel['status']=='PASS' and current.get('session_id')==self.session_id
+        if (positive and rel['status']=='PASS' and current.get('session_id')==self.session_id
                 and current.get('mask_ref') and current.get('geometry_error')
                 and self.registry.get((self.episode,self.session_id,current['track_id']))==current['object_id']):
             return dict(instance=None,producer=current['object_id'],tcp=frame['tcp_position_m'])

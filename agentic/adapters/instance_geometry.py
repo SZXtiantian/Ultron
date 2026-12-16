@@ -813,6 +813,37 @@ def plate_outcome(source,plate,tip,receipt,gap,*,observed_support=False,settled=
                                  'supported_after_retreat' if separated else 'separation_uncertain'))
 
 
+def registered_plate_check(store,params,dst,load):
+    """Test the grip-bound shape against current depth before projecting it.
+    Never substitute these projected points for a SWS observation or a path.
+    """
+    from scipy.spatial.transform import Rotation
+    from scipy.spatial import cKDTree
+    from transfer_planning import plate_projection,plate_reference
+    held=params['_held']
+    ref=held['registered_grip']
+    source,info=detection(store,ref['frame'],ref['instance'])
+    if info['object_id']!=ref['producer'] or info['observation_id']!=ref['frame']:
+        raise ValueError('grip_source_mismatch')
+    local=Rotation.from_quat(ref['contact_orientation']).inv().apply(pickup_body(source,info).points_m-ref['contact'])
+    points=Rotation.from_quat(ref['orientation']).apply(local)+ref['position']
+    _,depth=load(store/params['before'])
+    if depth is None:return dict(status='UNKNOWN',reason='missing_scene_depth')
+    actual=depth[np.isfinite(depth).all(2)]
+    distances=cKDTree(actual).query(points)[0]
+    if len(points)<24 or np.median(distances)>2*ref['resolution']:
+        return dict(status='UNKNOWN',reason='unregistered_grip_surface')
+    for name,floor in [('live_plate',dst.points_m),('registered_plate',plate_reference(store,params,dst))]:
+        if floor is None:continue
+        check,_,_=plate_projection(floor,points,held['plate_overlap'],drop_point=ref['position'],correction=False)
+        ok=check['area_ok'] and check['tcp_over_plate'] and check['bottom_gap_m']>=0
+        check.update(basis='registered_grip',surface_source=name,action='open' if ok else 'hold',
+                     median_error_m=float(np.median(distances)),matched=int(sum(distances<=2*ref['resolution'])))
+        if ok:break
+    return dict(status='PASS' if ok else 'UNKNOWN',reason='plate_open' if ok else 'outside_release_area',
+                plate_check=check)
+
+
 def plan(store, params, load, segment):
     if params['operation']=='plate_overlap':
         from transfer_planning import immediate_plate,plate_reference
@@ -823,6 +854,7 @@ def plan(store, params, load, segment):
         if info['observation_id']!=key or info['step']!=stamp['step']:
             raise ValueError('plate_observation_mismatch')
         if not held.get('payload'):
+            if held.get('registered_grip'):return registered_plate_check(store,params,dst,load)
             transit=held.get('reached_transit')
             if not transit:return dict(status='UNKNOWN',reason='no_confirmed_payload_surface')
             from transfer_planning import plate_projection

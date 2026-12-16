@@ -195,7 +195,8 @@ class EffectState:
         frame=world.robot
         approval=monitor.get('plate_open') or {}
         miss=approval.get('missed_transport')
-        if (not miss or state.get('plate_opening') or not world.plate_hold(monitor)
+        if (not miss or state.get('plate_opening') or not (world.plate_hold(monitor)
+                or (approval.get('plate_check') or {}).get('basis')=='registered_grip')
                 or approval.get('operation')!=op.id or approval.get('owner_acb')!=op.task_id
                 or approval.get('episode_id')!=world.episode or approval.get('step')!=world.latest_device_step
                 or approval.get('observation_id')!=frame.get('artifact_id')

@@ -1122,7 +1122,12 @@ class WorldState:
                 or last['capability']!='robot.move_tip' or not self._measured_start(last)):
             raise ValueError('current_measured_pose_required')
         params.pop('object_frame',None)
+        registration=self._registered_transit(rel,history)
         for field in ('instance_id','destination_id'):
+            if registration and field=='instance_id':
+                if self.resolve_id(params[field])!=rel['subject']:raise ValueError('grasp_identity_conflict')
+                params.update(instance_id=source.instance,object_frame=source.artifact)
+                continue
             info=self.measurement(params[field])
             if not info or info['observation_id']!=params['before']:
                 raise ValueError('missing_current_measurement')
@@ -1133,7 +1138,7 @@ class WorldState:
         active=self._active_route(rel,history)
         if active and self.canonical(active['destination_id'])!=info['canonical_object_id']:
             raise ValueError('grasp_destination_mismatch')
-        return dict(plate_overlap=float(self.kernel.config.vision.get('plate_release_overlap',.8)),
+        return dict(registered_grip=registration,plate_overlap=float(self.kernel.config.vision.get('plate_release_overlap',.8)),
                     plate_moves=rel.get('plate_moves',[]),grip_operation_id=grip,candidate_id=attempt['candidate'],start_operation_id=last['id'],
                     before=source.artifact,instance_id=source.instance,contact=attempt['observed_contact'],
                     payload=self._payload_input(rel,plate=bool(active and active.get('plate_destination'))))
@@ -1211,11 +1216,37 @@ class WorldState:
                 and bool(relation.get('payload') or relation.get('plate_projection'))
                 and bool(self._payload_input(relation,plate=True)))
 
+    def _registered_transit(self,rel,history):
+        """A stationary opening only, after a measured but missed plate transit."""
+        if (rel.get('payload') or rel.get('plate_projection') or not self._carrying(rel)
+                or rel['monitor_status'] not in ('OCCLUDED','CONSISTENT')):return
+        frame=self.robot
+        last=next((o for o in reversed(history) if o['id']==frame.get('operation_id')),None)
+        if not last or (last.get('result') or {}).get('target_reached') is not False:return
+        route=self._active_route(rel,history)
+        if (not route or not route.get('plate_destination') or route.get('plate_action')
+                or last['task_id']!=rel['owner_acb'] or last['state']!='succeeded'
+                or last['capability']!='robot.move_tip' or not self._measured_start(last)
+                or last['result'].get('target_position_m')!=route['transit']['position_m']
+                or self._grip_fence.get(rel['owner_acb'])!=rel['grip_operation_id']):return
+        seen=rel.get('last_positive_step')
+        if not seen or seen<=rel['close_step'] or self.frames.get(seen,{}).get('operation_id')!=last['id']:return
+        close=self.frames[rel['close_step']]
+        for step in range(seen,frame['step']+1):
+            f=self.frames.get(step)
+            if (not f or f['operation_id']!=last['id'] or f.get('gripper_opening',0)<=.05
+                    or abs(f['gripper_opening']-close['gripper_opening'])>=.08):return
+        src=self.resources[rel['source_handle']]
+        return dict(frame=src.artifact,instance=src.instance,producer=src.producer_object,
+                    contact=close['tcp_position_m'],contact_orientation=close['tcp_orientation_xyzw'],
+                    position=frame['tcp_position_m'],orientation=frame['tcp_orientation_xyzw'],
+                    resolution=self.kernel.catalog.get('robot.move_tip').metadata['physical_contract']['position_resolution_m'])
+
     def missed_plate_transport(self,relation,history):
         """Identify a completed, missed carry from its actual receipt, never a requested pose."""
         route=self._active_route(relation,history)
         if (not route or not route.get('plate_destination') or route.get('plate_action')
-                or not self.plate_hold(relation)
+                or not (self.plate_hold(relation) or self._registered_transit(relation,history))
                 or self._grip_fence.get(relation['owner_acb'])!=relation['grip_operation_id']):
             return
         last=next((o for o in reversed(history) if o['id']==self.robot.get('operation_id')),None)
@@ -1341,13 +1372,15 @@ class WorldState:
                 raise AgenticError('unauthorized','Unbound destination exposure')
         sample=self._payload_input(relation,plate=True)
         transit=self._reached_plate_transit(relation,route,history)
-        if not sample and not transit:
+        registration=self._registered_transit(relation,history)
+        if not sample and not transit and not registration:
             raise AgenticError('pose_precondition','Missing current payload geometry')
         from agentic.kernel.services.physical_evidence import cpu_geometry
         threshold=float(self.kernel.config.vision.get('plate_release_overlap',.8))
         args=dict(operation='plate_overlap',before=frame['artifact_id'],destination_id=dest['instance_id'],
                   _plate_reference=self.plate_reference(op.task_id,route['destination_id']),
-                  _held=dict(grip_operation_id=grip,payload=sample,plate_overlap=threshold,reached_transit=transit))
+                  _held=dict(grip_operation_id=grip,payload=sample,plate_overlap=threshold,
+                             reached_transit=transit,registered_grip=registration))
         if (transit and sample and not relation.get('carry_revision') and not relation.get('placement_operation')
                 and not sample.get('projection_only')):
             args.update(correct_transit=route,urdf=self.kernel.config.vision['kinematics_urdf'])
@@ -1362,7 +1395,7 @@ class WorldState:
                 step=frame['step'],frame=frame['artifact_id'],status=result['status'],check=check))
         if check.get('basis')!='measured_transit':transit=None
         allowed=(check.get('tcp_over_plate') if transit else
-                 sample and check.get('area_ok') and check['overlap']>=threshold)
+                 (sample or registration) and check.get('area_ok') and check['overlap']>=threshold)
         if result['status']!='PASS' or not allowed:
             if args.get('correct_transit') and result.get('replacement'):
                 self._revise_carry(op,relation,frame,result['replacement'])
@@ -1376,7 +1409,9 @@ class WorldState:
         permission=dict(operation=op.id,observation_id=frame['artifact_id'],grip_operation_id=grip,
             destination_id=route['destination_id'],plate_check=check,resume_from=origin,retreat=retreat,
             destination_instance=dest['instance_id'],source_instance=(
-                transit['instance'] if transit else sample['members'][0]['instance_id']))
+                transit['instance'] if transit else sample['members'][0]['instance_id'] if sample else None))
+        if registration:
+            permission.update(source_instance=registration['instance'],source_frame=registration['frame'])
         if transit and not transit['instance']:
             # The unloaded retreat needs a bound object descriptor, but its
             # collision scene always uses the entire post-open RGB-D exposure.
@@ -1447,6 +1482,10 @@ class WorldState:
                 return bool(transit and approved['plate_check'].get('tcp_over_plate')
                             and (transit['instance']==approved['source_instance'] if transit['instance'] else
                                  approved.get('source_frame')==self.resources[relation['source_handle']].artifact))
+            if approved['plate_check'].get('basis')=='registered_grip':
+                ref=self._registered_transit(relation,history)
+                return bool(ref and ref['frame']==approved.get('source_frame')
+                            and ref['instance']==approved['source_instance'])
             return bool(self._payload_input(relation,plate=True))
         if release:
             end=route['release']

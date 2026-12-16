@@ -175,6 +175,26 @@ class MissedTransit(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(seen,[c['name'] for c in catalog][:expected])
             if not tag:self.assertEqual(next(iter(graph.errors.values()))['code'],'effect_unconfirmed')
 
+    def test_occluded_miss_requires_same_motion_and_stable_grip(self):
+        t=self.t
+        rel=t.monitor()
+        rel.update(status='UNKNOWN',monitor_status='OCCLUDED',
+                 last_positive_step=t.step-1,payload=None,plate_projection=None)
+        history=t.k.acbs.agent.history(t.owner)
+        frames=t.w.frames
+        frames[t.step-1]=dict(t.w.robot,step=t.step-1,gripper_opening=.4)
+        frames[rel['close_step']]['gripper_opening']=.4
+        t.w.robot['gripper_opening']=.4
+        def check():
+            with patch.object(t.k.catalog,'get',return_value=t.motion):
+                return t.w._registered_transit(rel,history)
+        self.assertEqual(check()['position'],t.w.robot['tcp_position_m'])
+        t.w.robot['gripper_opening']=0.
+        self.assertIsNone(check())
+        t.w.robot['gripper_opening']=.4
+        frames[t.step-1]['operation_id']='other'
+        self.assertIsNone(check())
+
     async def test_missing_payload_keeps_closed_even_with_hold_pass(self):
         self.samples=None
         result=await self.opening()

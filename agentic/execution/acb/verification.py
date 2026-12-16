@@ -314,6 +314,7 @@ def empty_measurement(world, geometry, frame, record, resolution):
         resource_handle=record.handle,points=len(points),opening=frame['gripper_opening'],
         support_before_m=support,support_now_m=now,on_support=bool(on_support),
         surface_distance_m=residual,extent_error_m=extent_error,at_source=at_source,
+        observed_center_m=np.median(points,axis=0).tolist(),
         separation_m=gap,tolerance_m=tolerance,separated=gap>tolerance)
 
 
@@ -649,12 +650,29 @@ class VerificationDaemon:
         if window and (window[-1]['step']!=step-1 or window[-1]['track']!=track):
             window.clear()
         if (not self._valid(c) or not self._linked(c,record,track)
-                or not all(value.get(k) for k in ('on_support','at_source','separated'))):
+                or not value.get('on_support') or not value.get('separated')):
             window.clear()
             return
-        window.append(dict(step=step,track=track,artifact=record.artifact,handle=record.handle))
+        # A falling object may come to rest beside its original footprint.
+        # Require the same four closed-jaw samples as the empty-hand reset,
+        # plus a stationary, linked surface entirely clear of the fingers.
+        opening=value.get('opening')
+        collapsed=((c.closure.get('opening') or 0.)>.05 and opening is not None and 0<=opening<.005)
+        if not value['at_source'] and not collapsed:
+            window.clear()
+            return
+        window.append(dict(step=step,track=track,artifact=record.artifact,handle=record.handle,
+                           original=value['at_source'],empty=collapsed,center=value['observed_center_m']))
+        del window[:-4]
         value['consecutive']=len(window)
-        if len(window)<3:return
+        if len(window)>=3 and all(m['original'] for m in window[-3:]):
+            window=window[-3:]
+            reason,event='target_remains_at_source_while_gripper_separated','grasp_failed'
+        elif len(window)==4 and all(m['empty'] and math.dist(m['center'],window[0]['center'])<=value['tolerance_m']
+                                    for m in window):
+            reason,event='target_resting_clear_of_collapsed_gripper','payload_lost'
+        else:
+            return
         c.status='FAIL'
         c.phase='FAILED'
         c.pending_trigger_reasons.clear()
@@ -662,7 +680,7 @@ class VerificationDaemon:
         for m in window:refs.extend((m['artifact'],m['handle']))
         self._publish(c,VerificationEvent('verification.failed',self.key,c.episode_id,
             c.grasp_generation,c.grip_operation_id,step,value['evidence_version'],tuple(refs),
-            None,None,'FAIL','target_remains_at_source_while_gripper_separated','grasp_failed'),
+            None,None,'FAIL',reason,event),
             'physical_rule',[m['step'] for m in window])
 
     def _enqueue(self,c,kind,step,sample=None):

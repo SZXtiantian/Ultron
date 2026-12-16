@@ -673,6 +673,31 @@ class ShadowTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.d.current.failure_event['event'],'grasp_failed')
         self.assertEqual(len(self.fake.calls),1)
 
+    async def test_shifted_to_table_with_four_empty_readings_reports_loss(self):
+        await self.physical_close()
+        dropped=self.points+[.09,0.,0.]
+        for step in (77,78,79):
+            await self.observed(step,dropped,opening=0.)
+            self.assertIsNone(self.d.current.failure_event)
+        await self.observed(80,dropped,opening=0.)
+        failure=self.d.current.failure_event
+        self.assertTrue(failure['kernel_accepted'])
+        self.assertEqual(failure['failure_type'],'payload_lost')
+        self.assertEqual(failure['evidence_steps'],[77,78,79,80])
+        self.assertFalse(self.w.empty_for_reset(self.key,self.grip))
+        self.w.latest_perception_step=80
+        self.assertTrue(self.w.empty_for_reset(self.key,self.grip))
+
+    async def test_opening_or_separation_alone_is_not_loss(self):
+        await self.physical_close()
+        for step in range(77,81):
+            await self.observed(step,self.points+[.09,0.,0.],opening=.44)
+        for step in range(81,85):
+            await self.observed(step,self.points+[.09,0.,.055],opening=0.)
+        for step in range(85,89):
+            await self.observed(step,self.points+[.09*(step-83),0.,0.],opening=0.)
+        self.assertIsNone(self.d.current.failure_event)
+
     async def test_shadow_event_without_active_kernel_grip(self):
         await self.physical_close(active=False)
         await self.observed(77)

@@ -33,6 +33,14 @@ class FootprintOnly(unittest.TestCase):
         self.assertNotIn('candidates',result)
         return result
 
+    def test_measured_drop_is_independent_of_object_overlap(self):
+        for xyz,allowed in [([0,0,.09],True),([.07,0,.09],False),([0,0,-.01],False)]:
+            check,_,_=tp.plate_projection(self.floor,self.body+[.13,0,0],.8,
+                                          correction=False,drop_point=xyz)
+            self.assertEqual(check['tcp_over_plate'],allowed)
+            self.assertFalse(check['area_ok'])
+            self.assertEqual(check['overlap'],0.)
+
     def test_79(self):
         r=self.evaluate(self.body+[.021,0.,0.])
         self.assertEqual(r['plate_check']['overlap'],.79)
@@ -154,6 +162,36 @@ class ApertureAdmission(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(self.t.monitor())
         self.assertEqual(self.t.store.read(self.t.owner)['spent']['model_calls'],0)
         self.assertEqual([o.capability for o in self.s.operations.values()],['robot.set_gripper'])
+
+    async def test_reoriented_target_at_checked_transit_only(self):
+        t=self.t
+        rel=t.monitor()
+        rel.update(status='UNKNOWN',monitor_status='OCCLUDED',last_positive_step=t.step-1)
+        item=t.instance('item')
+        obj=t.w._current('item')
+        obj.update(status='observed',track_id=0,resource_handle='live')
+        t.w.measurement=lambda key:dict(item,resource_handle='live',raw_object_id='item')
+        history=t.k.acbs.agent.history(t.owner)
+        route=t.w._active_route(rel,history)
+        def check():
+            return t.w._reached_plate_transit(rel,route,history)
+        self.assertEqual(check()['tcp'],t.w.robot['tcp_position_m'])
+        receipt=next(o['result'] for o in history if o['id']=='transit')
+        receipt['target_reached']=False
+        self.assertIsNone(check())
+        receipt['target_reached']=True
+        receipt['target_position_m']=[.12,0,.15]
+        self.assertIsNone(check())
+        receipt['target_position_m']=route['transit']['position_m']
+        for reason in ('LOST','SUSPECTED_LOSS'):
+            rel['monitor_status']=reason
+            self.assertIsNone(check())
+        rel['monitor_status']='OCCLUDED'
+        obj['status']='identity_uncertain'
+        self.assertIsNone(check())
+        obj['status']='observed'
+        rel.pop('last_positive_step')
+        self.assertIsNone(check())
 
     async def test_duplicate_never_dispatches_twice(self):
         first=await self.opening()

@@ -181,7 +181,7 @@ def area_admitted(inside,total,threshold):
     return Fraction(int(inside),int(total)) >= Fraction(str(threshold))
 
 
-def plate_projection(plate,body,threshold,*,resting=False,correction=True):
+def plate_projection(plate,body,threshold,*,resting=False,correction=True,drop_point=None):
     """Project measured surfaces onto the fitted inner floor. Each cell counts once."""
     from scipy.spatial import cKDTree
     if min(len(plate),len(body))<24 or not all(np.isfinite(p).all() for p in (plate,body)):
@@ -246,6 +246,13 @@ def plate_projection(plate,body,threshold,*,resting=False,correction=True):
               plate_area_m2=int(valid.sum())*cell**2,surface_points=int(flat.sum()),
               plane_origin_m=origin.tolist(),normal=n.tolist(),surface_band_m=pitch,
               bottom_gap_m=float(((body-origin)@n).min()))
+    if drop_point is not None:
+        # The measured TCP is a release location, never an estimate of payload area.
+        tip=np.asarray(drop_point,dtype=float)
+        if tip.shape!=(3,) or not np.isfinite(tip).all():raise ValueError('invalid_drop_point')
+        index=pixels(tip[None,:])[0]-base
+        meta['tcp_over_plate']=bool((tip-origin)@n>0 and np.all(index>=0) and
+                                    np.all(index<size) and valid[tuple(index)])
     # One displacement towards the measured centre. Sweep cells in memory, no IK search.
     offset=np.zeros(3)
     if correction and not ok:

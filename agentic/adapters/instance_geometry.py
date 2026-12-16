@@ -537,13 +537,28 @@ def plan(store, params, load, segment):
         key=params['before']
         stamp=json.loads((store/key/'metadata.json').read_bytes())
         held=params['_held']
-        if not held.get('payload'):
-            return dict(status='UNKNOWN',reason='no_confirmed_payload_surface')
-        _,xyz=load(store/key)
-        target,scene=payload_scene(store,key,xyz,stamp,held['payload'],held['grip_operation_id'],plate=True)
         dst,info=detection(store,key,params['destination_id'])
         if info['observation_id']!=key or info['step']!=stamp['step']:
             raise ValueError('plate_observation_mismatch')
+        if not held.get('payload'):
+            transit=held.get('reached_transit')
+            if not transit:return dict(status='UNKNOWN',reason='no_confirmed_payload_surface')
+            from transfer_planning import plate_projection
+            observed,src=detection(store,key,transit['instance'])
+            if src['observation_id']!=key or src['step']!=stamp['step'] or src['object_id']!=transit['producer']:
+                raise ValueError('target_observation_mismatch')
+            # The visible surface may have rotated away from the grasp. Never use
+            # it to carve obstacles, infer a hold or certify successful placement.
+            check,_,_=plate_projection(dst.points_m,observed.points_m,held['plate_overlap'],
+                                      correction=False,drop_point=transit['tcp'])
+            inside=check['tcp_over_plate']
+            return dict(status='PASS' if inside else 'UNKNOWN',
+                        reason='reached_transit_over_plate' if inside else 'tcp_outside_plate',
+                        plate_check=dict(basis='measured_transit',tcp_over_plate=inside,
+                            visible_target_overlap=check['overlap'],overlap=None,threshold=check['threshold'],
+                            area_ok=None,action='open' if inside else 'hold'))
+        _,xyz=load(store/key)
+        target,scene=payload_scene(store,key,xyz,stamp,held['payload'],held['grip_operation_id'],plate=True)
         if held['payload'].get('projection_only'):
             scene.payload_stats.update(projection_only=True,
                 source_error_m=held['payload']['source_error_m'],jaw_distance_m=held['payload']['jaw_distance_m'])

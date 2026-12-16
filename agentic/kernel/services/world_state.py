@@ -1196,6 +1196,27 @@ class WorldState:
         return dict(frame=record.artifact,instance=record.instance,
                     resolution=self.kernel.catalog.get('robot.move_tip').metadata['physical_contract']['position_resolution_m'])
 
+    def _reached_plate_transit(self,rel,route,history):
+        # Stationary LADDER opening only. Do not extend this to a missed pose,
+        # a generic waypoint, a disconnected track or an unobserved attempt.
+        frame=self.robot
+        if (not route.get('plate_destination') or route.get('plate_action')
+                or rel.get('monitor_status')!='OCCLUDED'
+                or not rel.get('last_positive_step') or rel['last_positive_step']<=rel['close_step']
+                or self._grip_fence.get(rel['owner_acb'])!=rel['grip_operation_id']):
+            return
+        last=next((o for o in reversed(history) if o['id']==frame.get('operation_id')),None)
+        if (not last or last['task_id']!=rel['owner_acb'] or last['state']!='succeeded'
+                or last['capability']!='robot.move_tip' or not self._measured_start(last)
+                or not last['result'].get('target_reached')
+                or last['result'].get('target_position_m')!=route['transit']['position_m']):
+            return
+        current=self._current(rel['subject'])
+        if not current or current.get('status')!='observed' or current.get('track_id') is None:return
+        item=self.measurement(rel['subject'])
+        if not item or item['resource_handle']!=current.get('resource_handle'):return
+        return dict(instance=item['instance_id'],producer=item['raw_object_id'],tcp=frame['tcp_position_m'])
+
     async def check_plate_open(self,op,relation):
         """Measure only the actual opening request, under the existing device lease."""
         history=self.kernel.acbs.agent.history(op.task_id)
@@ -1219,12 +1240,14 @@ class WorldState:
                     or self._instance_data(record.artifact,record.instance)[1]!=record.metadata_digest):
                 raise AgenticError('unauthorized','Unbound destination exposure')
         sample=self._payload_input(relation,plate=True)
-        if not sample:raise AgenticError('pose_precondition','Missing current payload geometry')
+        transit=None if sample else self._reached_plate_transit(relation,route,history)
+        if not sample and not transit:
+            raise AgenticError('pose_precondition','Missing current payload geometry')
         from agentic.kernel.services.physical_evidence import cpu_geometry
         threshold=float(self.kernel.config.vision.get('plate_release_overlap',.8))
         args=dict(operation='plate_overlap',before=frame['artifact_id'],destination_id=dest['instance_id'],
                   _plate_reference=self.plate_reference(op.task_id,route['destination_id']),
-                  _held=dict(grip_operation_id=grip,payload=sample,plate_overlap=threshold))
+                  _held=dict(grip_operation_id=grip,payload=sample,plate_overlap=threshold,reached_transit=transit))
         result=await cpu_geometry(self.kernel.config.vision['geometry_python'],self.root/'var/data/photos',args)
         self.refresh()
         if (self.robot is not frame or self.retention(op.task_id,grip) is not relation
@@ -1234,7 +1257,9 @@ class WorldState:
         with self.store.transaction() as db:
             self.store.event(db,op.task_id,'sws.plate_overlap',dict(operation=op.id,grip=grip,
                 step=frame['step'],frame=frame['artifact_id'],status=result['status'],check=check))
-        if result['status']!='PASS' or not check.get('area_ok') or not check['overlap']>=threshold:
+        allowed=(check.get('basis')=='measured_transit' and check.get('tcp_over_plate') if transit else
+                 check.get('area_ok') and check['overlap']>=threshold)
+        if result['status']!='PASS' or not allowed:
             raise AgenticError('pose_precondition',result.get('reason','plate_overlap_unavailable'),
                                dict(command_may_have_been_sent=False,plate_check=check))
         origin=dict(position_m=frame['tcp_position_m'],orientation_xyzw=frame['tcp_orientation_xyzw'],speed_scale=1.)
@@ -1244,7 +1269,8 @@ class WorldState:
             route['retreat']['position_m'],route['release']['position_m'])])
         permission=dict(operation=op.id,observation_id=frame['artifact_id'],grip_operation_id=grip,
             destination_id=route['destination_id'],plate_check=check,resume_from=origin,retreat=retreat,
-            destination_instance=dest['instance_id'],source_instance=sample['members'][0]['instance_id'])
+            destination_instance=dest['instance_id'],source_instance=(
+                transit['instance'] if transit else sample['members'][0]['instance_id']))
         missed=self.missed_plate_transport(relation,history)
         if missed:
             permission.update(missed_transport=missed,owner_acb=op.task_id,episode_id=self.episode,
@@ -1302,10 +1328,14 @@ class WorldState:
             return False  # Archived suffixes cannot authorize another adjustment or descent.
         if route.get('plate_destination') and release:
             approved=relation.get('plate_open') or {}
-            return bool(operation and approved.get('operation')==operation
-                        and approved['grip_operation_id']==relation['grip_operation_id']
-                        and approved['observation_id']==self.robot['artifact_id']
-                        and self._payload_input(relation,plate=True))
+            if (not operation or approved.get('operation')!=operation
+                    or approved['grip_operation_id']!=relation['grip_operation_id']
+                    or approved['observation_id']!=self.robot['artifact_id']):return False
+            if approved['plate_check'].get('basis')=='measured_transit':
+                transit=self._reached_plate_transit(relation,route,history)
+                return bool(transit and approved['plate_check'].get('tcp_over_plate')
+                            and transit['instance']==approved['source_instance'])
+            return bool(self._payload_input(relation,plate=True))
         if release:
             end=route['release']
             return (last['result'].get('target_position_m')==end['position_m']

@@ -286,6 +286,17 @@ class PayloadTests(unittest.TestCase):
         self.w._grip_fence['owner']='other'
         self.assertIsNone(self.sample())
 
+    def test_different_visible_ends_are_not_confirmed_separation(self):
+        anchor=self.item(1,'a',.065)
+        rel=dict(self.rel,anchor_point_cloud_ref=anchor['instance']['point_cloud_ref'],last_positive_step=2)
+        current=self.w._retention_sample(rel,3,[self.core])
+        self.assertEqual(current['reason'],'partial_source_surface')
+        self.assertEqual(current['monitor_status'],'OCCLUDED')
+        self.assertEqual(current['last_positive_step'],2)
+        self.assertFalse(current['payload'])
+        moved=self.item(3,'a',-.070)
+        self.assertEqual(self.w._retention_sample(rel,3,[moved])['reason'],'separated_cloud')
+
     def partial_view(self):
         # Same measured motion and camera returns, but only the distal end
         # is visible. The TCP is 30 mm from this patch in every frame.

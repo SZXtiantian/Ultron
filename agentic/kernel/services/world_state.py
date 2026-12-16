@@ -993,6 +993,21 @@ class WorldState:
         if count>=required:return finish('CONSISTENT','gripper_frame_overlap')
         if count==0 and (frame['gripper_opening']<=.005 or
                 np.min(distance)>np.linalg.norm(i['extent_m'])+epsilon):
+            # A partial lift anchor and the newly visible tip may be disjoint.
+            # Check the original grip-bound shape before inferring separation.
+            # This cannot grant a PASS, remove obstacles or refresh the anchor.
+            source=self.resources.get(relation.get('source_handle'))
+            if (source and source.episode==self.episode and self.canonical(source.producer_object)==oid
+                    and frame['gripper_opening']>.05 and len(points)>=required
+                    and self._grip_fence.get(relation['owner_acb'])==relation['grip_operation_id']):
+                try:
+                    original=local(self._array(source.artifact,source.cloud),self.frames[relation['close_step']])
+                    error=cKDTree(original).query(local(points,frame))[0]
+                    current['metrics']['source_distance_m']=float(np.median(error))
+                    if np.median(error)<=epsilon:
+                        return finish('OCCLUDED','partial_source_surface')
+                except (KeyError,OSError,ValueError):
+                    pass
             return finish('SUSPECTED_LOSS','separated_cloud')
         return finish('OCCLUDED','insufficient_overlap')
 

@@ -184,6 +184,31 @@ class PayloadTests(unittest.TestCase):
         self.assertIs(outside['other'],mix)
         self.assertEqual(links[0]['points'],40)
 
+    def test_unloaded_retreat_preserves_mixed_and_measured_components(self):
+        import cv2
+        from scipy.spatial import cKDTree
+        from instance_geometry import retreat_protection
+        from unittest.mock import patch
+        import observed_collision
+        arm=np.array([[.001*i,0.,.3] for i in range(8)])
+        xyz=np.zeros((1,12,3))
+        xyz[0,:8]=arm
+        xyz[0,8]=[.007,.004,.3]
+        xyz[0,10:]=arm[6:]
+        fk=NS(meshes=dict(upper_arm_link=(arm,None,cKDTree(arm))),
+              poses=lambda q,o:dict(upper_arm_link=np.eye(4)))
+        model=NS(current=[],opening_fraction=1.,urdf='robot')
+        with TemporaryDirectory() as tmp,patch.object(observed_collision,'ObservedCollision',return_value=fk):
+            path=Path(tmp)/'instance-body'
+            path.mkdir()
+            mask=np.full((1,12),255,np.uint8)
+            mask[0,[3,6,9]]=0
+            cv2.imwrite(str(path/'mask.png'),mask)
+            np.save(path/'points.npy',arm[[4]])
+            pts,hits=retreat_protection(Path(tmp),xyz,model)
+            self.assertEqual(sorted(r['points'] for r in hits),[2,3])
+            np.testing.assert_array_equal(pts,xyz[0,[4,5,7,8]])
+
     def test_only_linked_elevated_exact_duplicate_returns_are_counted(self):
         arm=np.array([[i*.001,0.,.08] for i in range(30)])
         extra=np.vstack([arm,arm+[0.,0.,-.08],arm+[0.,.05,0.],[.01,.0001,.08]])

@@ -545,11 +545,50 @@ def carried_returns(pts,views,original,tcp,rot,resolution):
     return matched
 
 
-def external_instances(groups,model):
+def retreat_protection(folder,xyz,model):
+    # Preserve the entire measured object, not just its fitted cloud. A
+    # disconnected mask island with no measured instance samples can wrongly
+    # suppress the native FK self-filter. Only restore it on a complete FK hit.
+    primary=[]
+    islands={}
+    for mask in folder.glob('instance-*/mask.png'):
+        image=cv2.imread(str(mask),0)
+        if image is None or image.shape!=xyz.shape[:2]:raise ValueError('invalid_scene_mask')
+        valid=(image>0)&np.isfinite(xyz).all(2)
+        pts=xyz[valid]
+        if not len(pts):continue
+        # Pixels on the finger silhouette can be connected in image space
+        # to a much lower tabletop object. Split only at depth discontinuities.
+        from scipy.sparse import coo_matrix
+        from scipy.sparse.csgraph import connected_components
+        ids=np.full(valid.shape,-1,int)
+        ids[valid]=np.arange(len(pts))
+        a=np.r_[ids[:-1,:].ravel(),ids[:,:-1].ravel()]
+        b=np.r_[ids[1:,:].ravel(),ids[:,1:].ravel()]
+        pair=(a>=0)&(b>=0)
+        a,b=a[pair],b[pair]
+        close=np.linalg.norm(pts[a]-pts[b],axis=1)<.005
+        graph=coo_matrix((np.ones(close.sum()),(a[close],b[close])),shape=(len(pts),len(pts)))
+        _,parts=connected_components(graph,directed=False)
+        measured=np.load(mask.parent/'points.npy',allow_pickle=False)
+        bound=np.isin(_point_keys(pts),_point_keys(measured))
+        if not bound.any():
+            primary.append(pts)
+            continue
+        keep=np.isin(parts,parts[bound])
+        primary.append(pts[keep])
+        for n in np.unique(parts[~keep]):
+            islands[f'{mask.parent.name}:{n}']=pts[parts==n]
+    external,links=external_instances(islands,model,mask_fragments=True)
+    return np.vstack([np.empty((0,3)),*primary,*external.values()]),links
+
+
+def external_instances(groups,model,*,mask_fragments=False):
     """Don't protect a false semantic label against the existing FK self filter.
 
-    Require every raw return of an instance to be on the same proximal link
-    at capture time. Partial matches and hand contacts stay protected.
+    Require every return to be on the same link at capture. For unloaded
+    retreat only, allow unbound mask fragments on the open finger surface
+    within the existing 1 mm visual tolerance. Never subtract a held item.
     """
     from observed_collision import ObservedCollision
     from types import SimpleNamespace
@@ -560,14 +599,16 @@ def external_instances(groups,model):
     external={}
     matches=[]
     for key,points in groups.items():
-        for link in ('upper_arm_link','forearm_link'):
-            if link not in fk.meshes or len(points)<24:continue
+        names=('upper_arm_link','forearm_link')
+        if mask_fragments:names+=('left_finger_link','right_finger_link')
+        for link in names:
+            if link not in fk.meshes or (len(points)<24 and not mask_fragments):continue
             pose=poses[link]
             vertices,_,surface=fk.meshes[link]
             local=(points-pose[:3,3])@pose[:3,:3]
             if np.any(local.min(0)<vertices.min(0)-.003) or np.any(local.max(0)>vertices.max(0)+.003):continue
             distance=surface.query(local,distance_upper_bound=.003)[0]
-            if np.all(distance<.003):
+            if np.all(distance<(.001 if 'finger' in link else .003)):
                 matches.append(dict(instance=key,link=link,points=len(points),max_distance_m=float(distance.max())))
                 break
         else:external[key]=points
@@ -612,7 +653,8 @@ def check_selected_scene(store,params,load):
         scene=Scene(xyz)
         scene.exact_obstacles=True
         # No subtraction after open. Even the released item is external.
-        obstacle=ObservedCollision(model.urdf,model,scene,np.empty((0,3)),protected=protected_points(folder,xyz))
+        protected,links=retreat_protection(folder,xyz,model)
+        obstacle=ObservedCollision(model.urdf,model,scene,np.empty((0,3)),protected=protected)
     elif params.get('payload'):
         current,scene=payload_scene(store,folder.name,xyz,stamp,params['payload'],params['grip_operation_id'])
         # Both fixed and replanned suffixes are based at the measured TCP.

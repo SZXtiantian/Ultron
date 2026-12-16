@@ -535,6 +535,12 @@ def check_selected_scene(store,params,load):
     flange=np.asarray(state['flange_pose_base'])
     start=flange[:3,3]+flange[:3,:3]@model.tip_offset
     rot=Rotation.from_matrix(flange[:3,:3])
+    if params['stage']=='contact':
+        from control_cost import interpolation_fits
+        end=params['route']['contact']
+        if not interpolation_fits(start,end['position_m'],rot.as_quat(),end['orientation_xyzw'],
+                                  end['speed_scale'],state['control_cost']):
+            return dict(status='UNKNOWN',scene=folder.name,reason='interpolation_limit')
     _,xyz=load(folder)
     if xyz is None:raise ValueError('missing_scene_depth')
     current=pickup_body(*detection(store,params.get('object_frame',folder.name),params['instance']))

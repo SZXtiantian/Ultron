@@ -1260,18 +1260,18 @@ class WorldState:
         current=self._current(rel['subject'])
         if not current or current.get('track_id') is None:return
         positive=(rel.get('last_positive_step') or 0)>rel['close_step']
+        seen=rel.get('last_positive_step')
+        def stable_in_transit():
+            return (positive and self.frames.get(seen,{}).get('operation_id')==last['id']
+                    and all(self.frames.get(s,{}).get('gripper_opening',0)>.05 and
+                            abs(self.frames[s]['gripper_opening']-self.frames[seen]['gripper_opening'])<.08
+                            for s in range(seen,frame['step']+1)))
         if current.get('status')=='not_visible' and not current.get('visible'):
-            if not positive:return
-            # A carried object can merge with the pile during the final settle.
             # Keep only the grip identity, never project its last visible cloud.
-            seen=rel['last_positive_step']
-            if (rel.get('status')=='PASS' and current['last_seen_step']==seen
+            if (current['last_seen_step']==seen
                     and current.get('session_id')==self.session_id
                     and self.registry.get((self.episode,self.session_id,current['track_id']))==current['object_id']
-                    and self.frames[seen]['operation_id']==last['id']
-                    and all(self.frames[s]['gripper_opening']>.05 and
-                            abs(self.frames[s]['gripper_opening']-self.frames[seen]['gripper_opening'])<.08
-                            for s in range(seen,frame['step']+1))):
+                    and stable_in_transit()):
                 return dict(instance=None,producer=current['object_id'],tcp=frame['tcp_position_m'])
             return
         if (current.get('status')!='observed' or not current.get('visible')
@@ -1286,7 +1286,7 @@ class WorldState:
                         require_live_overlap=not positive)
         # A visible, bound track can lack a tabletop fit while suspended. Only
         # the measured TCP and plate enter this check. Never reuse stale points.
-        if (positive and rel['status']=='PASS' and current.get('session_id')==self.session_id
+        if (positive and (rel['status']=='PASS' or stable_in_transit()) and current.get('session_id')==self.session_id
                 and current.get('mask_ref') and current.get('geometry_error')
                 and self.registry.get((self.episode,self.session_id,current['track_id']))==current['object_id']):
             return dict(instance=None,producer=current['object_id'],tcp=frame['tcp_position_m'])

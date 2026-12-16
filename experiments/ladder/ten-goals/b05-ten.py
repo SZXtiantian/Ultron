@@ -89,6 +89,22 @@ def revisit_no_candidate(book,sid,completed_before):
     return True
 
 
+def replacement_target(world,view,reserved):
+    """Rebind an untouched task slot, never merge tracks or transfer receipts."""
+    import math
+    if not view:return
+    hits=[]
+    for oid,record in world.objects.items():
+        if (oid in reserved or not record.get('visible') or record.get('track_id') is None
+                or record.get('status')!='observed' or record.get('session_id')!=world.session_id):continue
+        item=world.measurement(oid)
+        if (not item or item['name']!=view['name'] or item.get('canonical_object_id') in reserved
+                or math.dist(item['center_m'],view['center_m'])>.010
+                or max(abs(x-y) for x,y in zip(view['extent_m'],item['extent_m']))>.010):continue
+        hits.append(oid)
+    if len(hits)==1:return hits[0]
+
+
 class FilePolicy(PlanningAgent):
     """One file transfer per independent target on the same native ACB lease."""
     async def turn(self,key,lease):
@@ -135,15 +151,35 @@ class FilePolicy(PlanningAgent):
             return 1 if length>2*width else 2
         queue=sorted(goals,key=priority)
         deferred={}
-        for sid in queue:
+        attempted_again=set()
+        reserved=set(goals)
+        while queue or set(deferred)-attempted_again:
             row=self.store.read(key)
+            book=row['grasp_recovery']
+            # Return to deferred work as soon as the scene has changed, while
+            # the target is still within reach. Never reset its attempt ledger.
+            sid=next((k for k,prior in deferred.items() if k not in attempted_again
+                      and set(book['completed'])-prior),None)
+            if sid is None:
+                if not queue:break
+                sid=queue.pop(0)
             if sid in deferred:
-                book=row['grasp_recovery']
+                attempted_again.add(sid)
                 if not retry_unattempted(book,sid,deferred[sid]):
                     with self.store.edit(key,lease=lease) as (db,parent):
                         if not revisit_no_candidate(parent['grasp_recovery'],sid,deferred[sid]):continue
                         self.store.event(db,key,'recovery.scene_reopened',dict(target=sid))
             if time.time()>=row['deadline'] or self.kernel.world._ended:break
+            w=self.kernel.world
+            if (sid not in deferred and not book['attempts'].get(sid) and sid not in book['completed']
+                    and sid not in book['blocked'] and not w.measurement(sid)):
+                other=replacement_target(w,views[sid],reserved)
+                if other and not book['attempts'].get(other) and other not in book['blocked'] and other not in book['completed']:
+                    with self.store.edit(key,lease=lease) as (db,parent):
+                        parent['grasp_recovery']['destinations'][other]=dst
+                        self.store.event(db,key,'file_policy.rebound',dict(original=sid,target=other,step=w.latest_device_step))
+                    reserved.add(other)
+                    sid=other
             lines[ids.lineno-1]='    sources = ['+repr(sid)+']\n'
             current=''.join(lines[:ids.lineno]+lines[ids.end_lineno:])
             index=len(outcomes)+1
@@ -202,7 +238,6 @@ class FilePolicy(PlanningAgent):
             if sid not in deferred and (book['blocked'].get(sid)=='no_legal_candidate'
                     or not book['attempts'].get(sid) and sid not in book['blocked']):
                 deferred[sid]=set(book['completed'])
-                queue.append(sid)
         with self.store.edit(key,lease=lease) as (db,current):
             current.update(status='PAUSED',desired='PAUSED',agent_phase='FILE_POLICY_FINISHED')
             self.store.event(db,key,'file_policy.finished',{'graph_revision':current['graph_revision']})

@@ -406,6 +406,23 @@ class PlanningAgent:
             if check['status']=='PASS':return dict(owner,sws_exposure=fid),params
             if book.get('active'):
                 raise AgenticError('pose_precondition','Failed-grip recovery requires its original feedback binding')
+            # The destination or a neighbour can drift under the fingers.
+            # Try checked alternatives of this exact plan from actual approach
+            # before sampling again. Never reuse stale target geometry.
+            if stage=='contact' and check['status']=='UNKNOWN' and not check.get('changed'):
+                plan=next((o['result'] for o in self.history(key) if o['id']==ident),{})
+                for alt in plan.get('alternatives',[]):
+                    if (alt.get('candidate_id')==route['candidate_id'] or
+                            alt.get('trajectory_check')!='sampled_urdf_depth' or
+                            alt.get('destination_id')!=route.get('destination_id') or
+                            alt.get('object_id')!=route['object_id'] or
+                            alt.get('close_steps')!=route.get('close_steps')):continue
+                    trial=await asyncio.wait_for(world.check_pickup(key,ident,alt,stage,frame,info),left())
+                    note('candidate_checked',candidate=alt['candidate_id'],measurement=info['instance_id'],check=trial)
+                    if trial['status']!='PASS':continue
+                    world._replacements[scope]=(old_route,alt,ident)
+                    note('candidate_replaced',new_plan=ident,new_candidate=alt['candidate_id'])
+                    return dict(owner,sws_exposure=fid),dict(alt[stage])
             with self.store.edit(key,lease=(owner['attempt_id'],owner['agent_epoch'])) as (db,parent):
                 ledger=recovery_book(parent,world.episode)
                 attempts=len(ledger['attempts'].get(target,[]))

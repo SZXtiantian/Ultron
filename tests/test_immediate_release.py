@@ -291,6 +291,8 @@ class ApertureAdmission(unittest.IsolatedAsyncioTestCase):
         def check():
             return t.w._reached_plate_transit(rel,route,history)
         self.assertIsNone(check()['instance'])
+        rel['status']='UNKNOWN'
+        self.assertIsNone(check()['instance'])
         t.w.robot['gripper_opening']=0.
         self.assertIsNone(check())
         t.w.robot['gripper_opening']=.47

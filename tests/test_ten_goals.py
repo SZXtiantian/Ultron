@@ -32,6 +32,19 @@ class IndependentTransfers(unittest.TestCase):
         book['blocked']['x']='no_legal_candidate'
         self.assertFalse(resume(book,'x',set()))
 
+    def test_rebinding_requires_one_unclaimed_observation_in_original_region(self):
+        from types import SimpleNamespace as NS
+        path=Path(__file__).resolve().parents[1]/'experiments/ladder/ten-goals/b05-ten.py'
+        resolve=runpy.run_path(str(path))['replacement_target']
+        initial=dict(name='item',center_m=[.3,.1,.02],extent_m=[.07,.03,.03])
+        record=dict(visible=True,status='observed',track_id=7,session_id='s')
+        world=NS(objects={'a':record},session_id='s',measurement=lambda k:initial)
+        self.assertEqual(resolve(world,initial,set()),'a')
+        self.assertIsNone(resolve(world,initial,{'a'}))
+        world.objects['b']=dict(record,track_id=8)
+        self.assertIsNone(resolve(world,initial,set()))
+        self.assertIsNone(resolve(world,dict(initial,center_m=[.5,.1,.02]),{'b'}))
+
     def test_requires_independent_progress(self):
         self.assertFalse(self.retry(self.book,'skipped',{'prior'}))
         self.book['completed']['other']=2

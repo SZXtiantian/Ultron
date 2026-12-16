@@ -33,6 +33,15 @@ class FootprintOnly(unittest.TestCase):
         self.assertNotIn('candidates',result)
         return result
 
+    def test_prefer_clear_lane_over_pile_before_pickup(self):
+        plate=NS(name='plate',points_m=self.floor,top_m=.005)
+        load=NS(points_m=self.body*.6,center_m=np.zeros(3),yaw_rad=0.)
+        scene=NS(points=np.vstack([self.floor,[0.,0.,.03]]))
+        sites=tp._natural_sites(plate,load,scene)
+        self.assertEqual(len(sites),5)
+        self.assertGreater(abs(sites[0][1][1]),.015)
+        self.assertLess(sites[0][2],.03)
+
     def test_measured_drop_is_independent_of_object_overlap(self):
         for xyz,allowed in [([0,0,.09],True),([.07,0,.09],False),([0,0,-.01],False)]:
             check,_,_=tp.plate_projection(self.floor,self.body+[.13,0,0],.8,

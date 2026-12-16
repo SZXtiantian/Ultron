@@ -89,18 +89,22 @@ def revisit_no_candidate(book,sid,completed_before):
     return True
 
 
+def same_slot(item,view,reserved):
+    import math
+    return (item and item['name']==view['name'] and item.get('canonical_object_id') not in reserved
+            and math.dist(item['center_m'],view['center_m'])<=.010
+            and max(abs(x-y) for x,y in zip(view['extent_m'],item['extent_m']))<=.010)
+
+
 def replacement_target(world,view,reserved):
     """Rebind an untouched task slot, never merge tracks or transfer receipts."""
-    import math
     if not view:return
     hits=[]
     for oid,record in world.objects.items():
         if (oid in reserved or not record.get('visible') or record.get('track_id') is None
                 or record.get('status')!='observed' or record.get('session_id')!=world.session_id):continue
         item=world.measurement(oid)
-        if (not item or item['name']!=view['name'] or item.get('canonical_object_id') in reserved
-                or math.dist(item['center_m'],view['center_m'])>.010
-                or max(abs(x-y) for x,y in zip(view['extent_m'],item['extent_m']))>.010):continue
+        if not same_slot(item,view,reserved):continue
         hits.append(oid)
     if len(hits)==1:return hits[0]
 
@@ -177,6 +181,15 @@ class FilePolicy(PlanningAgent):
                     and sid not in book['blocked'] and initial and
                     (not live or live['center_m'][2]>initial['center_m'][2]+initial['extent_m'][2])):
                 other=replacement_target(w,initial,reserved)
+                if not other and initial.get('region'):
+                    # The old label may now follow a *different* carried item.
+                    # Re-observe the untouched slot once in the current frame.
+                    frame=(await call('robot.snapshot'))['artifact_id']
+                    hit=await call('perception.locate',before=frame,target=initial['region'],backend='grabcut')
+                    if hit.get('status')=='PASS':
+                        now=w.measurement(hit['instance_id'])
+                        if now and now['observation_id']==frame and same_slot(now,initial,reserved-{sid}):
+                            other=now['canonical_object_id']
                 if other and not book['attempts'].get(other) and other not in book['blocked'] and other not in book['completed']:
                     with self.store.edit(key,lease=lease) as (db,parent):
                         parent['grasp_recovery']['destinations'][other]=dst

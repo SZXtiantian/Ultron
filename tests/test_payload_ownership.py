@@ -16,6 +16,29 @@ from instance_geometry import payload_scene, repeated_grip_returns
 sys.path.pop(0)
 
 
+class SwitchedTrack(unittest.TestCase):
+    def matches(self,stationary=False,n=20):
+        from instance_geometry import carried_returns
+        from scipy.spatial.transform import Rotation
+        r=Rotation.identity()
+        p=np.array([[i*.001,j*.001,.01] for i in range(10) for j in range(10)])
+        tcp=np.array([0.,0.,.1])
+        actual=p+tcp
+        frames=[(actual if stationary else p+[0.,0.,h],np.array([0.,0.,h]),r) for h in (.07,.05)]
+        return carried_returns(np.vstack([actual,p[:n],actual[:n]+[.05,0.,0.]]),frames,p,tcp,r,.005)
+
+    def test_relabelled_wrist_surface_does_not_consume_mixed_returns(self):
+        matches=self.matches()
+        self.assertTrue(matches[:100].all())
+        self.assertFalse(matches[100:].any())
+
+    def test_majority_unrelated_surface_is_left_external(self):
+        self.assertFalse(self.matches(n=100).any())
+
+    def test_same_label_on_fixed_surface_is_not_a_payload(self):
+        self.assertFalse(self.matches(stationary=True).any())
+
+
 class PayloadTests(unittest.TestCase):
     def setUp(self):
         tmp=TemporaryDirectory()

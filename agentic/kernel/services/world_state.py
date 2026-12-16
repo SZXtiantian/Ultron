@@ -1262,7 +1262,10 @@ class WorldState:
         positive=(rel.get('last_positive_step') or 0)>rel['close_step']
         seen=rel.get('last_positive_step')
         def stable_in_transit():
-            return (positive and self.frames.get(seen,{}).get('operation_id')==last['id']
+            carry=rel.get('carry_sample') or {}
+            sampled=(carry.get('grip')==rel['grip_operation_id'] and carry.get('anchor')==seen
+                     and self.frames.get(carry['step']+1,{}).get('operation_id')==last['id'])
+            return (positive and (sampled or self.frames.get(seen,{}).get('operation_id')==last['id'])
                     and all(self.frames.get(s,{}).get('gripper_opening',0)>.05 and
                             abs(self.frames[s]['gripper_opening']-self.frames[seen]['gripper_opening'])<.08
                             for s in range(seen,frame['step']+1)))
@@ -1770,6 +1773,30 @@ class WorldState:
         key=(relation['subject'],'held_by','gripper')
         self.commit(frame['step'],[('relation',key,dict(relation,carry_revision=revision))],op.id)
 
+    def _carry_views(self,rel,resolution):
+        # Last confirmed surface and an independently displaced, same-source
+        # measurement. Never carry identity across a grip or an opening change.
+        seen=rel['last_positive_step']
+        if not rel['close_step']<seen<self.robot['step']:return
+        frames=self.frames
+        views=[]
+        for step in range(self.robot['step'],rel['close_step'],-1):
+            f=frames.get(step)
+            if (not f or f.get('gripper_opening',0)<=.05
+                    or abs(f['gripper_opening']-self.robot['gripper_opening'])>=.08):return
+        for step in (seen,*range(rel['close_step']+1,seen)):
+            f=frames[step]
+            if step<seen and math.dist(f['tcp_position_m'],self.robot['tcp_position_m'])<4*resolution:continue
+            item=self.measurement(rel['subject'],f['artifact_id'])
+            if not item:
+                if step==seen:return
+                continue
+            if views and item['raw_object_id']!=views[0]['source']:return
+            views.append(dict(step=step,frame=f['artifact_id'],instance=item['instance_id'],
+                         source=item['raw_object_id'],position=f['tcp_position_m'],orientation=f['tcp_orientation_xyzw']))
+            if len(views)==3:return views
+        if len(views)>=2:return views
+
     async def check_scene_changes(self,op,relation,resolution):
         """An additional scene check for drift; never authorize a segment on its own."""
         if op.capability!='robot.move_tip' or not self.current_instances(self.robot['artifact_id']):return
@@ -1811,17 +1838,24 @@ class WorldState:
             changed_instances=changed,stage=stage,destination_frame=original.artifact,
             payload=payload,grip_operation_id=relation.get('grip_operation_id'),
             destination=dst['instance_id'],urdf=self.kernel.config.vision['kinematics_urdf'],route=route)
-        if (not payload and newly_seen and route.get('plate_destination') and 'contact' in route
+        if (not payload and changed and route.get('plate_destination') and 'contact' in route
                 and relation['monitor_status'] in ('OCCLUDED','CONSISTENT')
                 and self.robot['gripper_opening']>.05 and self.latest_device_step>relation['close_step']+1):
             live=self.measurement(relation['subject'])
             prior=self.measurement(relation['subject'],self.frames[self.latest_device_step-1]['artifact_id'])
-            if live and prior and live['raw_object_id']==prior['raw_object_id']:
+            if newly_seen and live and prior and live['raw_object_id']==prior['raw_object_id']:
                 args.update(live_source=dict(instance_id=live['instance_id'],object_id=live['raw_object_id'],
                     previous=prior,resolution=resolution,new=newly_seen),
                     allow_carry_revision=not relation.get('carry_revision'))
+            elif not live and relation.get('last_positive_step'):
+                # A label can switch to an already existing track. Keep both
+                # identities intact and check the measured surfaces instead.
+                views=self._carry_views(relation,resolution)
+                if views:
+                    args.update(carry_views=views,resolution=resolution,
+                                allow_carry_revision=not relation.get('carry_revision'))
         check=await cpu_geometry(self.kernel.config.vision['geometry_python'],self.root/'var/data/photos',args)
-        if (payload or args.get('live_source')) and (self.retention(op.task_id,relation['grip_operation_id']) is not relation
+        if (payload or args.get('live_source') or args.get('carry_views')) and (self.retention(op.task_id,relation['grip_operation_id']) is not relation
                         or self.robot['artifact_id']!=args['before']):
             raise AgenticError('pose_precondition','Grip or scene changed during payload check')
         with self.store.transaction() as db:
@@ -1832,6 +1866,11 @@ class WorldState:
                 self._revise_carry(op,relation,self.robot,check['replacement'])
             raise AgenticError('pose_precondition','Changed collision scene requires placement.plan',
                 dict(command_may_have_been_sent=False,reason=check.get('reason')))
+
+        if args.get('carry_views') and (check.get('payload') or {}).get('duplicate_returns'):
+            sample=dict(grip=relation['grip_operation_id'],step=args['step'],anchor=relation['last_positive_step'])
+            key=(relation['subject'],'held_by','gripper')
+            self.commit(args['step'],[('relation',key,dict(relation,carry_sample=sample))],op.id)
 
     def plan_inputs(self,params):
         """Resolve aliases only after the caller has acquired the current camera exposure."""

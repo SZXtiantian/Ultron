@@ -75,8 +75,18 @@ def _natural_sites(dst, target, obstacle,center_hint=None):
     lo,hi=footprint.min(axis=0),footprint.max(axis=0)
     sites=[]
     directions=([0,0],) if partial else ([0,0],[1,0],[-1,0],[0,1],[0,-1])
-    for direction in directions:
-        xy=mid+.36*radius*np.asarray(direction)
+    # On a populated plate the edge bonus used to outweigh the height of
+    # several objects, repeatedly dropping onto a pile. Keep the same five
+    # options, spaced across the measured long axis of the carried footprint.
+    plate=not partial and is_plate(getattr(dst,'name',''))
+    if plate:
+        axes=basis.T
+        shifts=[np.zeros(2),.50*radius*axes[1],-.50*radius*axes[1],
+                .36*radius*axes[0],-.36*radius*axes[0]]
+    else:
+        shifts=[.36*radius*np.asarray(d) for d in directions]
+    for shift in shifts:
+        xy=mid+shift
         edge=0. if partial else cv2.pointPolygonTest(hull,tuple(xy),True)
         if edge<=0 and not partial:continue
         # Use the full observed payload box, including overhang. An occupied
@@ -85,7 +95,14 @@ def _natural_sites(dst, target, obstacle,center_hint=None):
         mask=np.all((uv>=lo-.005)&(uv<=hi+.005),axis=1)
         if not mask.any():continue
         z=max(float(dst.top_m),float(obstacle.points[mask,2].max()))
-        sites.append((z-edge,xy,z,edge))
+        cost=z-edge
+        if plate:
+            # Prefer a low, clear landing area. Penalize overhang using the
+            # actual outline rather than the position of the gripper.
+            outline=cv2.convexHull((target.points_m[:,:2]-target.center_m[:2]+xy).astype('float32'))
+            margin=min(cv2.pointPolygonTest(hull,tuple(pt),True) for pt in outline[:,0])
+            cost=z+max(.005-margin,0.)-.1*edge
+        sites.append((cost,xy,z,edge))
     return sorted(sites,key=lambda v:v[0])
 
 

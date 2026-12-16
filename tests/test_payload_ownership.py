@@ -143,6 +143,24 @@ class PayloadTests(unittest.TestCase):
         self.w.objects['b']=self.item(2,'b',.04)
         self.assertEqual(len(self.sample()['members']),1)
 
+    def test_fk_label_requires_whole_surface_and_never_subtracts_hand(self):
+        from scipy.spatial import cKDTree
+        from instance_geometry import external_instances
+        from unittest.mock import patch
+        import observed_collision
+        arm=np.array([[.001*i,0.,.3] for i in range(40)])
+        hand=arm+[.1,.2,-.2]
+        mesh=lambda pts:(pts,None,cKDTree(pts))
+        fk=NS(meshes=dict(upper_arm_link=mesh(arm),right_finger_link=mesh(hand)),
+              poses=lambda q,o:dict(upper_arm_link=np.eye(4),right_finger_link=np.eye(4)))
+        model=NS(current=[],opening_fraction=.5,urdf='robot')
+        mix=np.vstack([arm,[.002,.01,.3]])
+        with patch.object(observed_collision,'ObservedCollision',return_value=fk):
+            outside,links=external_instances(dict(track=arm,other=mix,tool=hand),model)
+        self.assertEqual(list(outside),['other','tool'])
+        self.assertIs(outside['other'],mix)
+        self.assertEqual(links[0]['points'],40)
+
     def test_only_linked_elevated_exact_duplicate_returns_are_counted(self):
         arm=np.array([[i*.001,0.,.08] for i in range(30)])
         extra=np.vstack([arm,arm+[0.,0.,-.08],arm+[0.,.05,0.],[.01,.0001,.08]])

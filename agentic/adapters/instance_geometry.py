@@ -520,6 +520,35 @@ def repeated_grip_returns(extra,live,previous,original,tcp,support,resolution):
     return same
 
 
+def external_instances(groups,model):
+    """Don't protect a false semantic label against the existing FK self filter.
+
+    Require every raw return of an instance to be on the same proximal link
+    at capture time. Partial matches and hand contacts stay protected.
+    """
+    from observed_collision import ObservedCollision
+    from types import SimpleNamespace
+    if not groups or model.opening_fraction is None:return groups,[]
+    empty=np.empty((0,3))
+    fk=ObservedCollision(model.urdf,model,SimpleNamespace(points=empty),empty)
+    poses=fk.poses(model.current,model.opening_fraction)
+    external={}
+    matches=[]
+    for key,points in groups.items():
+        for link in ('upper_arm_link','forearm_link'):
+            if link not in fk.meshes or len(points)<24:continue
+            pose=poses[link]
+            vertices,_,surface=fk.meshes[link]
+            local=(points-pose[:3,3])@pose[:3,:3]
+            if np.any(local.min(0)<vertices.min(0)-.003) or np.any(local.max(0)>vertices.max(0)+.003):continue
+            distance=surface.query(local,distance_upper_bound=.003)[0]
+            if np.all(distance<.003):
+                matches.append(dict(instance=key,link=link,points=len(points),max_distance_m=float(distance.max())))
+                break
+        else:external[key]=points
+    return external,matches
+
+
 def check_selected_scene(store,params,load):
     """Revalidate a selected suffix, using this exposure's depth and measured joints."""
     from ladder_kinematics import WidowXModel
@@ -548,6 +577,8 @@ def check_selected_scene(store,params,load):
     dst,_=detection(store,params['destination_frame'],params['destination'])
     rejected=Counter()
     from observed_collision import ObservedCollision
+    groups={k:detection(store,folder.name,k)[0].points_m for k in params.get('changed_instances',[])}
+    changes,links=external_instances(groups,model)
     if params.get('unloaded_plate_retreat'):
         if params['stage']!='retreat':raise ValueError('invalid_unloaded_stage')
         end=np.asarray(route['retreat']['position_m'])
@@ -564,7 +595,7 @@ def check_selected_scene(store,params,load):
         if params.get('changed_instances'):
             # This is the supplemental change-set check on an already fully checked
             # route. Keep all ambiguous returns, including neighbours in the same voxel.
-            changed=np.vstack([detection(store,folder.name,k)[0].points_m for k in params['changed_instances']])
+            changed=np.vstack(list(changes.values())) if changes else np.empty((0,3))
             scene.points=changed[~np.isin(_point_keys(changed),_point_keys(scene.claimed))]
             scene.protected=scene.points
             scene.payload_stats.update(changed_external=len(scene.points))
@@ -574,8 +605,7 @@ def check_selected_scene(store,params,load):
         live=params.get('live_source')
         external=[]
         duplicate=[]
-        for key in params['changed_instances']:
-            pts=detection(store,folder.name,key)[0].points_m
+        for key,pts in changes.items():
             if live and key in live['new']:
                 observed,meta=detection(store,folder.name,live['instance_id'])
                 prev=live['previous']
@@ -589,7 +619,7 @@ def check_selected_scene(store,params,load):
                     duplicate.append(pts[shared])
                     pts=pts[~shared]
             external.append(pts)
-        moved=np.vstack(external)
+        moved=np.vstack(external) if external else np.empty((0,3))
         if duplicate:
             # Check both the original load and the actual lifted returns. Keep
             # every distinct external point, even in a shared downsample voxel.
@@ -605,7 +635,8 @@ def check_selected_scene(store,params,load):
             current=Detection(current.name,center,extent,yaw,float(body[:,2].max()),body)
             route['resume_from']=dict(position_m=start.tolist(),orientation_xyzw=rot.as_quat().tolist())
         else:
-            scene=Scene(moved.reshape((-1,1,3)))
+            scene=Scene(xyz)
+            scene.points=moved
         obstacle=ObservedCollision(model.urdf,model,scene,np.empty((0,3)),protected=moved)
     else:
         scene=Scene(xyz)
@@ -629,6 +660,7 @@ def check_selected_scene(store,params,load):
     result=dict(status='PASS' if ok else 'UNKNOWN',scene=folder.name,
                 payload=getattr(scene,'payload_stats',None),
                 reason='checked_current_scene' if ok else next(iter(rejected),'path_not_feasible'))
+    if links:result['robot_surfaces']=links
     if (not ok and len(obstacles)==2 and params.get('allow_carry_revision')
             and params['stage'] in ('clearance','transit') and route.get('plate_destination')
             and not route.get('plate_action')):

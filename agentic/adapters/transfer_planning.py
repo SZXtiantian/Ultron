@@ -184,7 +184,8 @@ def area_admitted(inside,total,threshold):
 def plate_projection(plate,body,threshold,*,resting=False,correction=True,drop_point=None):
     """Project measured surfaces onto the fitted inner floor. Each cell counts once."""
     from scipy.spatial import cKDTree
-    if min(len(plate),len(body))<24 or not all(np.isfinite(p).all() for p in (plate,body)):
+    if (len(plate)<24 or not np.isfinite(plate).all() or (body is None and drop_point is None)
+            or (body is not None and (len(body)<24 or not np.isfinite(body).all()))):
         raise ValueError('missing_plate_geometry')
     xy=plate[:,:2]
     span=np.ptp(xy,axis=0)
@@ -211,7 +212,7 @@ def plate_projection(plate,body,threshold,*,resting=False,correction=True,drop_p
     def pixels(points):
         return np.rint((points-origin)@axes/cell).astype(int)
     a=pixels(plate[flat])
-    b=pixels(body)
+    b=pixels(body) if body is not None else a
     base=np.minimum(a.min(0),b.min(0))-3
     size=np.maximum(a.max(0),b.max(0))-base+4
     if max(size)>2048:raise ValueError('invalid_projection_extent')
@@ -234,6 +235,16 @@ def plate_projection(plate,body,threshold,*,resting=False,correction=True,drop_p
         exterior=valid.astype(np.uint8)
         cv2.floodFill(exterior,None,(0,0),2)
         valid=exterior!=2
+    meta={}
+    if drop_point is not None:
+        # A measured release location is independent of payload area.
+        tip=np.asarray(drop_point,dtype=float)
+        if tip.shape!=(3,) or not np.isfinite(tip).all():raise ValueError('invalid_drop_point')
+        index=pixels(tip[None,:])[0]-base
+        meta['tcp_over_plate']=bool((tip-origin)@n>0 and np.all(index>=0) and
+                                    np.all(index<size) and valid[tuple(index)])
+    if body is None:
+        return dict(meta,overlap=None,area_ok=None),plate[flat],None
     obj=np.argwhere(raster(b))+base
     def count(shift):
         idx=obj+shift-base
@@ -241,18 +252,11 @@ def plate_projection(plate,body,threshold,*,resting=False,correction=True,drop_p
         return int(valid[tuple(idx.T)].sum())
     k=count(np.zeros(2,int))
     ok=area_admitted(k,len(obj),threshold)
-    meta=dict(overlap=k/len(obj),threshold=threshold,area_ok=ok,cell_m=cell,
+    meta.update(overlap=k/len(obj),threshold=threshold,area_ok=ok,cell_m=cell,
               object_area_m2=len(obj)*cell**2,overlap_area_m2=k*cell**2,
               plate_area_m2=int(valid.sum())*cell**2,surface_points=int(flat.sum()),
               plane_origin_m=origin.tolist(),normal=n.tolist(),surface_band_m=pitch,
               bottom_gap_m=float(((body-origin)@n).min()))
-    if drop_point is not None:
-        # The measured TCP is a release location, never an estimate of payload area.
-        tip=np.asarray(drop_point,dtype=float)
-        if tip.shape!=(3,) or not np.isfinite(tip).all():raise ValueError('invalid_drop_point')
-        index=pixels(tip[None,:])[0]-base
-        meta['tcp_over_plate']=bool((tip-origin)@n>0 and np.all(index>=0) and
-                                    np.all(index<size) and valid[tuple(index)])
     # One displacement towards the measured centre. Sweep cells in memory, no IK search.
     offset=np.zeros(3)
     if correction and not ok:

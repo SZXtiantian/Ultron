@@ -41,6 +41,15 @@ class FootprintOnly(unittest.TestCase):
             self.assertFalse(check['area_ok'])
             self.assertEqual(check['overlap'],0.)
 
+    def test_tip_check_without_payload_does_not_claim_an_area(self):
+        for x,ok in [(0.,True),(.25,False)]:
+            meta,_,_=tp.plate_projection(self.floor,None,.8,drop_point=[x,0,.1])
+            self.assertIsNone(meta['overlap'])
+            self.assertIsNone(meta['area_ok'])
+            self.assertEqual(meta['tcp_over_plate'],ok)
+        with self.assertRaises(ValueError):
+            tp.plate_projection(self.floor,None,.8)
+
     def test_79(self):
         r=self.evaluate(self.body+[.021,0.,0.])
         self.assertEqual(r['plate_check']['overlap'],.79)
@@ -190,6 +199,15 @@ class ApertureAdmission(unittest.IsolatedAsyncioTestCase):
         obj['status']='identity_uncertain'
         self.assertIsNone(check())
         obj['status']='observed'
+        t.w.measurement=lambda key:None
+        obj.update(session_id=t.w.session_id,geometry_error='missing_surface',mask_ref='live-mask')
+        t.w.registry[t.w.episode,t.w.session_id,0]=obj['object_id']
+        self.assertIsNone(check())
+        rel.update(status='PASS')
+        self.assertIsNone(check()['instance'])
+        obj.update(visible=False)
+        self.assertIsNone(check())
+        obj.update(visible=True)
         rel.pop('last_positive_step')
         self.assertIsNone(check())
 

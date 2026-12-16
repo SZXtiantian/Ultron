@@ -1201,7 +1201,7 @@ class WorldState:
         # a generic waypoint, a disconnected track or an unobserved attempt.
         frame=self.robot
         if (not route.get('plate_destination') or route.get('plate_action')
-                or rel.get('monitor_status')!='OCCLUDED'
+                or rel.get('monitor_status') not in ('OCCLUDED','CONSISTENT')
                 or not rel.get('last_positive_step') or rel['last_positive_step']<=rel['close_step']
                 or self._grip_fence.get(rel['owner_acb'])!=rel['grip_operation_id']):
             return
@@ -1212,10 +1212,19 @@ class WorldState:
                 or last['result'].get('target_position_m')!=route['transit']['position_m']):
             return
         current=self._current(rel['subject'])
-        if not current or current.get('status')!='observed' or current.get('track_id') is None:return
+        if (not current or current.get('status')!='observed' or current.get('track_id') is None
+                or not current.get('visible') or current.get('artifact_id')!=frame['artifact_id']
+                or current.get('last_seen_step')!=frame['step']):return
         item=self.measurement(rel['subject'])
-        if not item or item['resource_handle']!=current.get('resource_handle'):return
-        return dict(instance=item['instance_id'],producer=item['raw_object_id'],tcp=frame['tcp_position_m'])
+        if item:
+            if item['resource_handle']!=current.get('resource_handle'):return
+            return dict(instance=item['instance_id'],producer=item['raw_object_id'],tcp=frame['tcp_position_m'])
+        # A visible, bound track can lack a tabletop fit while suspended. Only
+        # the measured TCP and plate enter this check. Never reuse stale points.
+        if (rel['status']=='PASS' and current.get('session_id')==self.session_id
+                and current.get('mask_ref') and current.get('geometry_error')
+                and self.registry.get((self.episode,self.session_id,current['track_id']))==current['object_id']):
+            return dict(instance=None,producer=current['object_id'],tcp=frame['tcp_position_m'])
 
     async def check_plate_open(self,op,relation):
         """Measure only the actual opening request, under the existing device lease."""
@@ -1271,6 +1280,11 @@ class WorldState:
             destination_id=route['destination_id'],plate_check=check,resume_from=origin,retreat=retreat,
             destination_instance=dest['instance_id'],source_instance=(
                 transit['instance'] if transit else sample['members'][0]['instance_id']))
+        if transit and not transit['instance']:
+            # The unloaded retreat needs a bound object descriptor, but its
+            # collision scene always uses the entire post-open RGB-D exposure.
+            original=self.resources[relation['source_handle']]
+            permission.update(source_instance=original.instance,source_frame=original.artifact)
         missed=self.missed_plate_transport(relation,history)
         if missed:
             permission.update(missed_transport=missed,owner_acb=op.task_id,episode_id=self.episode,
@@ -1289,7 +1303,7 @@ class WorldState:
         route=dict(strategy='natural',resume_from=pose,transit=pose,release=pose,retreat=ref['retreat'])
         args=dict(operation='selected_scene',stage='retreat',unloaded_plate_retreat=True,route=route,
                   episode=self.episode,step=frame['step'],before=frame['artifact_id'],
-                  instance=ref['source_instance'],object_frame=ref['observation_id'],
+                  instance=ref['source_instance'],object_frame=ref.get('source_frame') or ref['observation_id'],
                   destination=ref['destination_instance'],destination_frame=ref['observation_id'],
                   urdf=self.kernel.config.vision['kinematics_urdf'])
         result=await cpu_geometry(self.kernel.config.vision['geometry_python'],self.root/'var/data/photos',args)
@@ -1334,7 +1348,8 @@ class WorldState:
             if approved['plate_check'].get('basis')=='measured_transit':
                 transit=self._reached_plate_transit(relation,route,history)
                 return bool(transit and approved['plate_check'].get('tcp_over_plate')
-                            and transit['instance']==approved['source_instance'])
+                            and (transit['instance']==approved['source_instance'] if transit['instance'] else
+                                 approved.get('source_frame')==self.resources[relation['source_handle']].artifact))
             return bool(self._payload_input(relation,plate=True))
         if release:
             end=route['release']
@@ -1907,7 +1922,7 @@ class WorldState:
                                 extra['plate_release']=dict(owner=op.task_id,episode=self.episode,
                                     grip=prior['grip_operation_id'],operation=op.id,step=step,
                                     observation_id=path.get('observation_id'),
-                                    source_instance=path.get('source_instance'),
+                                    source_instance=path.get('source_instance'),source_frame=path.get('source_frame'),
                                     destination_instance=path.get('destination_instance'),
                                     destination=self.canonical(path['destination_id']),retreat=path['retreat'],
                                     origin=path['resume_from'],threshold=path['plate_check']['threshold'],

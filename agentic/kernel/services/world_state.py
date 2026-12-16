@@ -1268,7 +1268,9 @@ class WorldState:
                             for s in range(seen,frame['step']+1)))
         if current.get('status')=='not_visible' and not current.get('visible'):
             # Keep only the grip identity, never project its last visible cloud.
-            if (current['last_seen_step']==seen
+            # Later mask-only observations can advance last_seen_step.
+            # They are neither a new depth anchor nor a loss of the old one.
+            if (positive and seen<=current['last_seen_step']<=frame['step']
                     and current.get('session_id')==self.session_id
                     and self.registry.get((self.episode,self.session_id,current['track_id']))==current['object_id']
                     and stable_in_transit()):

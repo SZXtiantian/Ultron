@@ -293,6 +293,11 @@ class ApertureAdmission(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(check()['instance'])
         rel['status']='UNKNOWN'
         self.assertIsNone(check()['instance'])
+        obj['last_seen_step']=t.step
+        self.assertIsNone(check()['instance'])
+        obj['last_seen_step']=t.step-2
+        self.assertIsNone(check())
+        obj['last_seen_step']=t.step-1
         t.w.robot['gripper_opening']=0.
         self.assertIsNone(check())
         t.w.robot['gripper_opening']=.47

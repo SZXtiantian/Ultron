@@ -171,9 +171,12 @@ class FilePolicy(PlanningAgent):
                         self.store.event(db,key,'recovery.scene_reopened',dict(target=sid))
             if time.time()>=row['deadline'] or self.kernel.world._ended:break
             w=self.kernel.world
+            live=w.measurement(sid)
+            initial=views.get(sid)
             if (sid not in deferred and not book['attempts'].get(sid) and sid not in book['completed']
-                    and sid not in book['blocked'] and not w.measurement(sid)):
-                other=replacement_target(w,views[sid],reserved)
+                    and sid not in book['blocked'] and initial and
+                    (not live or live['center_m'][2]>initial['center_m'][2]+initial['extent_m'][2])):
+                other=replacement_target(w,initial,reserved)
                 if other and not book['attempts'].get(other) and other not in book['blocked'] and other not in book['completed']:
                     with self.store.edit(key,lease=lease) as (db,parent):
                         parent['grasp_recovery']['destinations'][other]=dst

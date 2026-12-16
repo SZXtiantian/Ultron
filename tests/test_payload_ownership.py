@@ -12,7 +12,7 @@ import test_unknown_transport as checked
 from agentic.kernel.services.world_state import WorldState
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'agentic/adapters'))
-from instance_geometry import payload_scene
+from instance_geometry import payload_scene, repeated_grip_returns
 sys.path.pop(0)
 
 
@@ -142,6 +142,16 @@ class PayloadTests(unittest.TestCase):
         self.part['status']='observed'
         self.w.objects['b']=self.item(2,'b',.04)
         self.assertEqual(len(self.sample()['members']),1)
+
+    def test_only_linked_elevated_exact_duplicate_returns_are_counted(self):
+        arm=np.array([[i*.001,0.,.08] for i in range(30)])
+        extra=np.vstack([arm,arm+[0.,0.,-.08],arm+[0.,.05,0.],[.01,.0001,.08]])
+        live=extra[:-1]
+        actual=repeated_grip_returns(extra,live,live,arm-[0,0,.08],arm[0],0.,.005)
+        self.assertTrue(actual[:30].all())
+        self.assertFalse(actual[30:].any())
+        for old in (arm-[0.,0.,.06],arm+[0.,.06,0.]):
+            self.assertFalse(repeated_grip_returns(extra,live,old,old,arm[0],0.,.005).any())
 
     def test_mixed_cloud_neighbour_and_plate_survive(self):
         import cv2

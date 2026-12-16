@@ -1178,6 +1178,13 @@ class WorldState:
         if suffix and (route.get('grip_operation_id')!=relation['grip_operation_id']
                 or route.get('start_operation_id')!=relation.get('placement_start')
                 or route.get('observation_id')!=relation.get('placement_frame')):return
+        revision=relation.get('carry_revision')
+        if revision and not suffix:
+            if (revision['grip']!=relation['grip_operation_id'] or revision['plan']!=relation['plan_operation']
+                    or revision['candidate']!=route['candidate_id'] or not route.get('plate_destination')):
+                return
+            route=dict(route,**revision['path'],start_operation_id=revision['start'])
+            route.pop('inspection',None)
         return route
 
     def plate_hold(self,relation):
@@ -1742,6 +1749,7 @@ class WorldState:
         if not stage or not self.permits_segment(relation,params) or '_reuse_only' in params:return
         original,_=self.resource(relation['source_handle'],op.task_id)
         changed=[]
+        newly_seen=[]
         for obj in self.objects.values():
             if (obj.get('status')!='observed' or not obj.get('visible') or not obj.get('instance')
                     or obj['artifact_id']!=self.robot['artifact_id'] or obj.get('last_seen_step')!=self.latest_device_step
@@ -1749,6 +1757,10 @@ class WorldState:
             prior=self.measurement(obj['object_id'],original.artifact)
             if not prior or self.pose_change(prior,obj['instance'],resolution)['changed']:
                 changed.append(obj['instance']['instance_id'])
+                if ('close_step' in relation and obj.get('first_seen_step',0)>relation['close_step']
+                        and obj.get('session_id')==self.session_id
+                        and obj.get('track_id') is not None and self.canonical(obj['object_id'])!=self.canonical(route['destination_id'])):
+                    newly_seen.append(obj['instance']['instance_id'])
         payload=self._payload_input(relation)
         if not payload and (relation.get('payload_reoriented') or 'contact' not in route):
             raise AgenticError('pose_precondition','Remaining path requires current payload geometry')
@@ -1761,14 +1773,28 @@ class WorldState:
             changed_instances=changed,stage=stage,destination_frame=original.artifact,
             payload=payload,grip_operation_id=relation.get('grip_operation_id'),
             destination=dst['instance_id'],urdf=self.kernel.config.vision['kinematics_urdf'],route=route)
+        if (not payload and newly_seen and route.get('plate_destination') and 'contact' in route
+                and relation['monitor_status'] in ('OCCLUDED','CONSISTENT')
+                and self.robot['gripper_opening']>.05 and self.latest_device_step>relation['close_step']+1):
+            live=self.measurement(relation['subject'])
+            prior=self.measurement(relation['subject'],self.frames[self.latest_device_step-1]['artifact_id'])
+            if live and prior and live['raw_object_id']==prior['raw_object_id']:
+                args.update(live_source=dict(instance_id=live['instance_id'],object_id=live['raw_object_id'],
+                    previous=prior,resolution=resolution,new=newly_seen),
+                    allow_carry_revision=not relation.get('carry_revision'))
         check=await cpu_geometry(self.kernel.config.vision['geometry_python'],self.root/'var/data/photos',args)
-        if payload and (self.retention(op.task_id,relation['grip_operation_id']) is not relation
+        if (payload or args.get('live_source')) and (self.retention(op.task_id,relation['grip_operation_id']) is not relation
                         or self.robot['artifact_id']!=args['before']):
             raise AgenticError('pose_precondition','Grip or scene changed during payload check')
         with self.store.transaction() as db:
             self.store.event(db,op.task_id,'sws.obstacle_check',dict(operation=op.id,frame=args['before'],
                 step=args['step'],instances=changed,stage=stage,check=check))
         if check.get('status')!='PASS':
+            if args.get('allow_carry_revision') and check.get('replacement') and check['scene']==args['before']:
+                revised=dict(path=check['replacement'],grip=relation['grip_operation_id'],plan=relation['plan_operation'],
+                             candidate=relation['candidate'],start=self.robot['operation_id'],frame=args['before'],rejected=op.id)
+                key=(relation['subject'],'held_by','gripper')
+                self.commit(args['step'],[('relation',key,dict(relation,carry_revision=revised))],op.id)
             raise AgenticError('pose_precondition','Changed collision scene requires placement.plan',
                 dict(command_may_have_been_sent=False,reason=check.get('reason')))
 

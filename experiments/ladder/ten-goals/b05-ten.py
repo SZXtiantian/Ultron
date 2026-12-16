@@ -59,7 +59,7 @@ def bind(source, current):
     return data.decode(),mapping
 
 
-def resume_transfer(source,sid,plan):
+def resume_transfer(source,sid,plan,revision=None):
     """Reuse the same policy suffix after the native ACB has already retried pickup."""
     import textwrap
     tree=ast.parse(source).body[0]
@@ -67,8 +67,9 @@ def resume_transfer(source,sid,plan):
     body=textwrap.dedent(source[source.index('            missed = False'):source.index('            done.append(sid)')])
     return ('async def main(sdk, apps):\n    '+ast.unparse(plate)+'\n'
             f'    sid = {sid!r}\n    done = []\n'
-            f'    op = await sdk.invoke("operation.read", id={plan!r})\n'
-            '    p = op["result"]["operation_plan"]\n'+textwrap.indent(body,'    ')+
+            f'    op = await sdk.invoke("operation.read", id={plan!r})\n'+
+            ('    p = '+repr(revision)+'\n' if revision else '    p = op["result"]["operation_plan"]\n')+
+            textwrap.indent(body,'    ')+
             '    return {"done":[sid]}\n')
 
 
@@ -125,6 +126,21 @@ class FilePolicy(PlanningAgent):
             (self.folder/f'target-{index}.py').write_text(current)
             feedback=await self.execute(row,lease,dict(source=current))
             save(self.folder/f'feedback-{index}.json',feedback)
+            # The old segment was rejected before dispatch. Only a Kernel-checked
+            # suffix for the still-current grip can resume it, once.
+            w=self.kernel.world
+            grip=self.kernel.effects.grip_operation(key,'ladder')
+            held=w.retention(key,grip) if grip else None
+            revision=(held or {}).get('carry_revision')
+            if (revision and held['subject']==sid and revision['grip']==grip
+                    and revision['frame']==w.robot['artifact_id'] and held['status']!='FAIL'):
+                plan=next(o['result'] for o in self.history(key) if o['id']==revision['plan'])
+                route=next(p for p in [plan['operation_plan'],*plan.get('alternatives',[])]
+                           if p['candidate_id']==revision['candidate'])
+                checked=dict(revision['path'],open_steps=route['open_steps'])
+                suffix=resume_transfer(current,sid,revision['plan'],checked)
+                (self.folder/f'carry-{index}.py').write_text(suffix)
+                await self.execute(self.store.read(key),lease,dict(source=suffix))
             # Let the native ACB finish its bounded reset / replacement / pickup.
             # Resume at transport only for a verified replacement of this target.
             while True:

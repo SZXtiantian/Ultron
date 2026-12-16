@@ -456,6 +456,29 @@ def payload_scene(store,frame,xyz,stamp,sample,grip,*,plate=False):
     return target,scene
 
 
+def repeated_grip_returns(extra,live,previous,original,tcp,support,resolution):
+    """New labels can repeat the same depth samples during a lift. No ID merge."""
+    from scipy.spatial import cKDTree
+    same=np.isin(_point_keys(extra),_point_keys(live))
+    if same.sum()<24:return np.zeros(len(extra),bool)
+    # Preserve low/static returns, independent neighbours and partial new surfaces.
+    same &= extra[:,2]>support+resolution
+    # Original occupancy can include the grasped object itself. Require
+    # the repeated surface to connect to the raised segment at the fingers.
+    from scipy.sparse.csgraph import connected_components
+    same &= cKDTree(previous).query(extra)[0]<=resolution
+    indices=np.flatnonzero(same)
+    if not len(indices):return same
+    tree=cKDTree(extra[indices])
+    _,labels=connected_components(tree.sparse_distance_matrix(tree,resolution,output_type='coo_matrix'),directed=False)
+    near=np.linalg.norm(extra[indices]-tcp,axis=1)<=2*resolution
+    same[indices]=np.isin(labels,labels[near])
+    if (same.sum()<24
+            or np.median(extra[same,2])<=np.median(original[:,2])+2*resolution):
+        same[:]=False
+    return same
+
+
 def check_selected_scene(store,params,load):
     """Revalidate a selected suffix, using this exposure's depth and measured joints."""
     from ladder_kinematics import WidowXModel
@@ -500,19 +523,95 @@ def check_selected_scene(store,params,load):
             scene.payload_stats.update(changed_external=len(scene.points))
         obstacle=ObservedCollision(model.urdf,model,scene,scene.held_points,protected=scene.protected)
     elif params.get('changed_instances'):
-        # Additional check for newly observed obstacles. The original full-scene check
-        # and measured route authorization still apply. Never subtract the payload here.
-        moved=np.vstack([detection(store,folder.name,k)[0].points_m for k in params['changed_instances']])
-        scene=Scene(moved.reshape((-1,1,3)))
+        # Supplemental drift check. A second label does not create new depth.
+        live=params.get('live_source')
+        external=[]
+        duplicate=[]
+        for key in params['changed_instances']:
+            pts=detection(store,folder.name,key)[0].points_m
+            if live and key in live['new']:
+                observed,meta=detection(store,folder.name,live['instance_id'])
+                prev=live['previous']
+                prior,old=detection(store,prev['observation_id'],prev['instance_id'])
+                if (meta['object_id']!=live['object_id'] or old['object_id']!=live['object_id']
+                        or meta['step']!=params['step'] or old['step']!=params['step']-1):
+                    raise ValueError('stale_grip_sample')
+                shared=repeated_grip_returns(pts,observed.points_m,prior.points_m,current.points_m,
+                                              start,meta['support_z_m'],live['resolution'])
+                if shared.any():
+                    duplicate.append(pts[shared])
+                    pts=pts[~shared]
+            external.append(pts)
+        moved=np.vstack(external)
+        if duplicate:
+            # Check both the original load and the actual lifted returns. Keep
+            # every distinct external point, even in a shared downsample voxel.
+            actual=np.vstack(duplicate)
+            scene=Scene(xyz)
+            scene.points=moved
+            scene.payload_stats=dict(duplicate_returns=len(actual),external=len(moved))
+            contact=route['contact']
+            wrist=Rotation.from_quat(contact['orientation_xyzw'])
+            initial=rot.apply(wrist.inv().apply(current.points_m-contact['position_m']))+start
+            body=np.vstack([initial,actual])
+            center,extent,yaw=fit_box(body,float(body[:,2].min()))
+            current=Detection(current.name,center,extent,yaw,float(body[:,2].max()),body)
+            route['resume_from']=dict(position_m=start.tolist(),orientation_xyzw=rot.as_quat().tolist())
+        else:
+            scene=Scene(moved.reshape((-1,1,3)))
         obstacle=ObservedCollision(model.urdf,model,scene,np.empty((0,3)),protected=moved)
     else:
         scene=Scene(xyz)
         obstacle=ObservedCollision(model.urdf,model,scene,current.points_m,protected=protected_points(folder,xyz))
-    paths=refine_paths([route],[{}],current,scene,model,stamp,state['control_cost'],
-                       start,rot,None,dst,rejections=rejected,obstacle=obstacle,fixed_from=params['stage'])
-    return dict(status='PASS' if paths else 'UNKNOWN',scene=folder.name,
+    obstacles=[obstacle]
+    if getattr(scene,'payload_stats',{}).get('duplicate_returns'):
+        original_frame=store/params['object_frame']
+        before=json.loads((original_frame/'metadata.json').read_bytes())
+        prev=WidowXModel(params['urdf'],before['proprioception'])
+        _,data=load(original_frame)
+        initial_scene=Scene(data)
+        initial_obstacle=ObservedCollision(prev.urdf,prev,initial_scene,
+                   detection(store,params['object_frame'],params['instance'])[0].points_m,
+                   protected=protected_points(original_frame,data,exclude=params['instance']))
+        obstacles.append(initial_obstacle)
+    def checked(path,stage):
+        return all(refine_paths([dict(path)],[{}],current,scene,model,stamp,state['control_cost'],
+                       start,rot,None,dst,rejections=rejected,obstacle=obs,fixed_from=stage)
+                   for obs in obstacles)
+    ok=checked(route,params['stage'])
+    result=dict(status='PASS' if ok else 'UNKNOWN',scene=folder.name,
                 payload=getattr(scene,'payload_stats',None),
-                reason='checked_current_scene' if paths else next(iter(rejected),'path_not_feasible'))
+                reason='checked_current_scene' if ok else next(iter(rejected),'path_not_feasible'))
+    if (not ok and len(obstacles)==2 and params.get('allow_carry_revision')
+            and params['stage'] in ('clearance','transit') and route.get('plate_destination')
+            and not route.get('plate_action')):
+        # Never dispatch the rejected command. Check a bounded replacement
+        # from the measured pose against both the pickup and the live change set.
+        from control_cost import interpolation_fits
+        target=np.array(route['transit']['position_m'])
+        quat=rot.as_quat()
+        end=route['transit']['orientation_xyzw']
+        cost=state['control_cost']
+        result['alternatives']=[]
+        for rise in (.02,.04,.06):
+            via=start.copy()
+            via[2]=max(start[2],target[2])+rise
+            dest=target.copy()
+            dest[2]=via[2]
+            if (np.any(np.minimum(via,dest)<state['workspace_min_m']) or
+                    np.any(np.maximum(via,dest)>state['workspace_max_m'])):continue
+            speed=route['transit']['speed_scale']
+            if not (interpolation_fits(start,via,quat,quat,speed,cost)
+                    and interpolation_fits(via,dest,quat,end,speed,cost)):continue
+            candidate=dict(route,clearance=dict(position_m=via.tolist(),orientation_xyzw=quat.tolist(),speed_scale=speed),
+                           transit=dict(route['transit'],position_m=dest.tolist()))
+            rejected.clear()
+            safe=checked(candidate,'clearance')
+            result['alternatives'].append(dict(rise=rise,reason=next(iter(rejected),'clear')))
+            if safe:
+                result['replacement']={k:candidate[k] for k in ('resume_from','clearance','transit')}
+                break
+    return result
 
 
 def settled_on_plate(receipt,info,gap,overlap,contact):

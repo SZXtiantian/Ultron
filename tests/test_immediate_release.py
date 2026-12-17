@@ -45,6 +45,23 @@ class FootprintOnly(unittest.TestCase):
         paths[0]['plate_destination']=False
         self.assertEqual(tp.prefer_upright_plate(paths,c),paths)
 
+    def test_leave_contiguous_space_for_the_remaining_load(self):
+        dst=NS(points_m=self.floor)
+        def body(r):
+            return NS(points_m=plates.grid(range(-r,r+1),range(-r,r+1),.02),
+                      center_m=np.zeros(3),extent_m=[r*.002,r*.002,.01])
+        sites=[(0.,np.zeros(2),0.,.05),(.01,np.array([.03,0.]),0.,.02)]
+        args=(sites,dst,body(5))
+        future=[body(18)]
+        ranked,log=tp.reserve_plate_space(*args,self.floor,future,.005)
+        self.assertIs(ranked[0],sites[1])
+        self.assertGreater(log[0]['remaining_fit_fractions'],log[1]['remaining_fit_fractions'])
+        # Real displacement into this slot changes the preferred site.
+        occupied=np.vstack((self.floor,body(5).points_m+[.03,0.,0.]))
+        ranked,_=tp.reserve_plate_space(*args,occupied,future,.005)
+        self.assertIs(ranked[0],sites[0])
+        self.assertIs(tp.reserve_plate_space(*args,self.floor,[],.005)[0],sites)
+
     def test_flat_tool_checks_entry_corridor_before_pick(self):
         tool=NS(points_m=self.body,center_m=np.zeros(3),extent_m=[.100,.020,.010])
         site=np.array([.25,0.])

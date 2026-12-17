@@ -106,6 +106,67 @@ def _natural_sites(dst, target, obstacle,center_hint=None):
     return sorted(sites,key=lambda v:v[0])
 
 
+def reserve_plate_space(sites,dst,target,points,remaining,cell):
+    """Compare the existing sites by support now and room for later drops.
+    This is a ranking hint only. No synthetic points enter collision or release.
+    """
+    if not remaining or len(sites)<2 or cell<=0:return sites,[]
+    floor=dst.points_m
+    z=np.quantile(floor[:,2],.1)
+    floor=floor[np.abs(floor[:,2]-z)<=cell,:2]
+    if len(floor)<24:return sites,[]
+    origin=floor.min(0)-2*cell
+    shape=np.ceil(np.ptp(floor,axis=0)/cell).astype(int)+5
+    if max(shape)>512:return sites,[]
+    def grid(xy):return np.rint((xy-origin)/cell).astype(int)
+    def paint(canvas,coords,value):
+        use=coords[np.all((coords>=0)&(coords<shape),axis=1)]
+        canvas[tuple(use.T)]=value
+        return len(use)
+    free=np.zeros(tuple(shape),np.uint8)
+    paint(free,grid(floor),1)
+    free=cv2.morphologyEx(free,cv2.MORPH_CLOSE,np.ones((3,3),np.uint8))
+    paint(free,grid(points[points[:,2]>z+cell,:2]),0)
+    # Reserve one measured placement tolerance around obstacles and the rim.
+    free=cv2.erode(free,np.ones((3,3),np.uint8),borderType=cv2.BORDER_CONSTANT,borderValue=0)
+    if not free.any():return sites,[]
+    def offsets(item):
+        xy=item.points_m[:,:2]-item.center_m[:2]
+        return np.unique(np.rint(xy/cell).astype(int),axis=0)
+    def choices(item):
+        xy=offsets(item)
+        size=np.ptp(xy,axis=0)+1
+        if np.any(size>shape):return
+        footprint=np.zeros(tuple(size),np.uint8)
+        footprint[tuple((xy-xy.min(0)).T)]=1
+        # Counts feasible translations, never rotates a future grasp.
+        def count(space):
+            return cv2.countNonZero(cv2.erode(space,footprint,borderType=cv2.BORDER_CONSTANT,borderValue=0))
+        total=count(free)
+        if total:return count,total
+    future=list(filter(None,(choices(item) for item in remaining)))
+    body=offsets(target)
+    margin=cv2.distanceTransform(free,cv2.DIST_L2,5)*cell
+    rows=[]
+    for site in sites:
+        cost,xy,top,edge=site
+        at=body+grid(xy)
+        after=free.copy()
+        inside=paint(after,at,0)
+        clear=(int(free.sum())-int(after.sum()))/len(body)
+        room=[count(after)/total for count,total in future]
+        # For equally clear sites, avoid taking the last flat slot of any
+        # pending body. Then prefer clearance against roll and more options.
+        gap=float(margin[tuple(at.T)].min()) if inside==len(body) else 0.
+        buffer=min(target.extent_m[1:])/2
+        tightest=min(room,default=1.)
+        key=(clear,tightest>0,gap>=buffer,tightest,sum(room),-cost)
+        rows.append((key,site,dict(center_m=xy.tolist(),clear_fraction=clear,
+                    margin_m=gap,remaining_fit_fractions=room)))
+    rows.sort(key=lambda x:x[0],reverse=True)
+    return [row[1] for row in rows],[row[2] for row in rows]
+
+
 def plate_entry_height(target,xy,points,surface):
     # A thin tool can turn in the jaws. Bound its swept last body length
     # over a populated plate by its measured turning radius. Keep the site
@@ -125,13 +186,16 @@ def plate_entry_height(target,xy,points,surface):
 
 
 def _natural_paths(result,info,target,dst,dst_info,scene,model,stamp,control,start,start_rot,
-                   next_obj,motion_audit,held=None,retry=False,center_hint=None):
+                   next_obj,motion_audit,held=None,retry=False,center_hint=None,reserve=(),resolution=.005):
     from observed_collision import ObservedCollision
     from transfer_routes import refine_paths
     from collections import Counter
     collision=ObservedCollision(model.urdf,model,scene,
         scene.held_points if held else target.points_m,protected=scene.protected if held else None)
     sites=_natural_sites(dst,target,collision,center_hint)
+    layout=[]
+    if not held and reserve and is_plate(dst.name):
+        sites,layout=reserve_plate_space(sites,dst,target,collision.points,reserve,resolution)
     if retry and len(sites)>1:sites=sites[1:]
     if not held and is_plate(dst.name):
         sites=[(cost,xy,plate_entry_height(target,xy,collision.points,z),edge)
@@ -182,7 +246,7 @@ def _natural_paths(result,info,target,dst,dst_info,scene,model,stamp,control,sta
     rejected=Counter()
     found=refine_paths(paths,result['candidates'],target,scene,model,stamp,control,start,start_rot,
                        next_obj,dst,motion_audit=motion_audit,obstacle=collision,rejections=rejected)
-    return found,dict(strategy='natural',sites=len(sites),candidates=len(result['candidates']),
+    return found,dict(strategy='natural',sites=len(sites),layout=layout,candidates=len(result['candidates']),
                       evaluated=sum(rejected.values())+len(found),rejected=dict(rejected),feasible=len(found))
 
 
@@ -497,9 +561,18 @@ def complete_plans(store,args,info,target,scene,model,stamp,result,*,expanded=Fa
                 keep=np.isfinite(pts).all(1)&(np.linalg.norm(pts[:,:2]-xy,axis=1)<=r)
                 scene=copy(scene)
                 scene.points=np.vstack([scene.points,pts[keep]])
+        ref=args.get('_plate_reference') or {}
+        reserve=[]
+        for iid in ref.get('reserve',[]):
+            try:other,meta=detection(store,frame,iid)
+            except (OSError,ValueError,KeyError):continue
+            if (meta['observation_id']==frame and meta['step']==info['step']
+                    and other.center_m[2]<dst.top_m+other.extent_m[2]
+                    and np.linalg.norm(other.center_m[:2]-dst.center_m[:2])>max(dst.extent_m[:2])/2):
+                reserve.append(other)
         paths,search=_natural_paths(result,info,target,dst,dst_info,scene,model,stamp,control,
                                     start,start_rot,next_obj,motion_audit,retry=args.get('retry_release',False),
-                                    center_hint=hint)
+                                    center_hint=hint,reserve=reserve,resolution=ref.get('resolution',.005))
         if not paths:
             return dict(status="UNKNOWN",reason="no_feasible_observed_transfer",observation_id=frame,
                         instance_id=info["instance_id"],candidates=[],placement_search=search,

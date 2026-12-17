@@ -119,6 +119,24 @@ def untouched_slot(world,item,initial,release):
     return bool(earlier and earlier['raw_object_id']==item['raw_object_id'] and same_slot(earlier,initial,set()))
 
 
+def support_demand(world,item,resolution):
+    # Estimate a support footprint from observed surface cells. Give a broad,
+    # tall body the level floor before a thin item occupies it. Bounding
+    # boxes overestimate thin handles and partial masks include table pixels.
+    import numpy as np
+    length,width,height=item['extent_m']
+    cloud=world._array(item['observation_id'],item['point_cloud_ref'])
+    base=item.get('support_z_m')
+    if base is None:base=item['center_m'][2]-height/2
+    high=cloud[cloud[:,2]>base+resolution,:2]
+    if not len(high):return 0.,0.
+    cells=np.unique(np.rint(high/resolution),axis=0)
+    area=min(length*width,len(cells)*resolution**2)
+    # A contiguous strip as wide as the mean cross section must stay
+    # available. Long thin tools can straddle gaps between these strips.
+    return area/max(length,resolution)*height,area
+
+
 def next_transfer(queue,initial,current,tolerance):
     # Table drift is not a placement failure. Give moving, still measurable
     # objects a turn before they leave reach. Preserve user order within ties.
@@ -162,17 +180,8 @@ class FilePolicy(PlanningAgent):
         lines=source.splitlines(True)
         outcomes=[]
         # Revisit a deferred goal only after the relevant physical state changes.
-        # Do the nearest row first, before drift leaves too little reach.
-        # Break ties by policy order and keep long tools ahead of compact items.
-        views={sid:self.kernel.world.measurement(sid) for sid in goals}
-        nearest=min(view['center_m'][0] for view in views.values() if view)
-        def priority(sid):
-            view=views[sid]
-            if not view:return 3
-            length,width=view['extent_m'][:2]
-            if view['center_m'][0]-nearest<width and length>2*width:return 0
-            return 1 if length>2*width else 2
         w=self.kernel.world
+        views={sid:w.measurement(sid) for sid in goals}
         tol=self.kernel.catalog.get('robot.move_tip').metadata['physical_contract']['position_resolution_m']
         with self.store.edit(key,lease=lease) as (_,parent):
             book=parent['grasp_recovery']
@@ -180,7 +189,7 @@ class FilePolicy(PlanningAgent):
             book['pose_resolution']=tol
             book.setdefault('deferred',{})
             book.setdefault('return_visits',{})
-        queue=sorted(goals,key=priority)
+        queue=list(goals)
         reserved=set(goals)
         reason='unresolved_action'
         while True:
@@ -199,7 +208,15 @@ class FilePolicy(PlanningAgent):
             # Consume the visit only when the current target can actually be selected.
             queue=[oid for oid in queue if oid not in book['completed']]
             if queue:
+                # Recompute after each transfer. A moving piece at risk of
+                # leaving reach still takes priority over static targets.
+                demand={oid:support_demand(w,observed[oid],tol) for oid in queue
+                        if tabletop_match(views.get(oid),observed[oid],tol)}
+                queue.sort(key=lambda oid:demand.get(oid,(0.,0.)),reverse=True)
                 sid=next_transfer(queue,views,observed,tol)
+                with self.store.transaction() as db:
+                    self.store.event(db,key,'transfer.support_order',dict(target=sid,
+                                    step=w.latest_device_step,demand=demand))
                 queue.remove(sid)
             else:
                 # Recheck at most once per release. Only direct evidence of a

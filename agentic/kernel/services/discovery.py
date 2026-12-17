@@ -394,6 +394,20 @@ class Discovery:
                                 else:rejected=[]
                         if world and _name in ('grasp.plan','placement.plan') and params.get('destination_id'):
                             ref=world.plate_reference(op.task_id,params['destination_id'])
+                            if ref and _name=='grasp.plan' and book.get('episode')==world.episode:
+                                # Only current authorized geometry of pending, independent
+                                # goals sharing this destination. Never reuse a pickup pose.
+                                reserve=[]
+                                dst=world.resolve_id(params['destination_id'])
+                                for oid,goal in book.get('destinations',{}).items():
+                                    if (goal!=dst or oid==target or oid in book.get('completed',{})
+                                            or oid in book.get('blocked',{}) or book.get('attempts',{}).get(oid)):continue
+                                    item=world.measurement(oid)
+                                    if not item or item['observation_id']!=params['before']:continue
+                                    try:world.resource(item['resource_handle'],op.task_id)
+                                    except (ValueError,OSError):continue
+                                    reserve.append(item['instance_id'])
+                                if reserve:ref=dict(ref,reserve=sorted(set(reserve)))
                             if ref:feedback['_plate_reference']=ref
                         if _name=='placement.plan' and world:
                             try:

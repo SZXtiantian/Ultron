@@ -20,6 +20,25 @@ class IndependentTransfers(unittest.TestCase):
         current.update(drifting=dict(item,center_m=[.18,.1,.02]))
         self.assertEqual(select(queue,init,current,.005),'drifting')
 
+    def test_support_rank_follows_cross_section_not_name_or_length(self):
+        import numpy as np
+        from types import SimpleNamespace as NS
+        path=Path(__file__).resolve().parents[1]/'experiments/ladder/ten-goals/b05-ten.py'
+        rank=runpy.run_path(str(path))['support_demand']
+        def measure(name,length,width,height):
+            pts=np.indices((length,width)).reshape(2,-1).T*.005
+            cloud=np.column_stack((pts,np.full(len(pts),height)))
+            world=NS(_array=lambda *args:cloud)
+            item=dict(name=name,extent_m=[length*.005,width*.005,height],
+                      point_cloud_ref='p',observation_id='now',support_z_m=0.)
+            return rank(world,item,.005)
+        thick=measure('a',12,7,.035)
+        thin=measure('b',28,4,.020)
+        self.assertLess(thick[1],thin[1])
+        self.assertGreater(thick,thin)
+        self.assertEqual(thick,measure('b',12,7,.035))
+        self.assertEqual(thin,measure('a',28,4,.020))
+
     def test_carry_suffix_has_no_new_pickup(self):
         folder=Path(__file__).resolve().parents[1]/'experiments/ladder/ten-goals'
         resume=runpy.run_path(str(folder/'b05-ten.py'))['resume_transfer']

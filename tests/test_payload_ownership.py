@@ -165,6 +165,19 @@ class SwitchedTrack(unittest.TestCase):
         frames[0]=(live,frames[0][1],r)
         self.assertFalse(select(live).any())
 
+    def test_flat_item_uses_shorter_lever_only_inside_quality_spread(self):
+        from transfer_planning import balanced_plate_contact
+        def chosen(h,quality):
+            paths=[dict(plate_destination=True,candidate_index=i,contact=dict(position_m=[x,0.,0.]))
+                   for i,x in enumerate([.05,.01])]
+            candidates=[dict(reliability_score=.5,robustness=dict(quality_samples=[.4,.6])),
+                        dict(reliability_score=quality)]
+            balanced_plate_contact(paths,candidates,NS(center_m=[0.,0.,0.],extent_m=[.13,.03,h]))
+            return paths[0]['candidate_index']
+        self.assertEqual(chosen(.02,.45),1)
+        self.assertEqual(chosen(.02,.30),0)
+        self.assertEqual(chosen(.04,.45),0)
+
     def test_prefer_bent_elbow_when_leaving_the_plate(self):
         from transfer_routes import extended_exit
         elbow=np.eye(4)
@@ -247,6 +260,22 @@ class PayloadTests(unittest.TestCase):
         sample=self.w._retention_sample(rel,3,[self.core,self.part])
         self.w.relations['a','held_by','gripper']=sample
         return sample
+
+    def test_edge_crossing_needs_earlier_free_space_and_contact_depth(self):
+        def change(step,region,val):
+            file=self.store/str(step)/'rgbd.npz'
+            with np.load(file) as data:depth=data['depth_m']
+            depth[region]=val
+            np.savez(file,depth_m=depth,base_from_camera=self.cam,intrinsics=self.intr)
+        # The leading edge occupies the same image ray one step earlier.
+        area=np.s_[45:55,100:101]
+        change(2,area,.5)
+        self.assertEqual(self.sample()['members'][0]['count'],36)
+        change(1,area,.5)
+        self.assertEqual(self.sample()['members'][0]['count'],30)
+        change(1,area,.6)
+        change(0,np.s_[:,:],.6)
+        self.assertEqual(self.sample()['members'][0]['count'],30)
 
     def test_co_motion_before_semantic_pass(self):
         sample=self.lifted()

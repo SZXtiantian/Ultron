@@ -819,14 +819,34 @@ class WorldState:
             if anchor['step']<step:
                 diff=rays(cloud,*reference)
                 clear=np.isfinite(diff)&(diff>2*error)
+            ambiguous=np.zeros(len(cloud),bool)
+            earlier_free=np.zeros(len(cloud),bool)
             for _,r,p,_,depth,intr,tf in views:
                 predicted=r.apply(body)+p
                 keep &= np.linalg.norm(predicted-cloud,axis=1)>4*error
                 static=rays(cloud,depth,intr,tf)
                 moving=surface_match(predicted,depth,intr,tf)
-                clear |= np.isfinite(static)&(static>2*error)
-                keep &= moving & ~(abs(static)<=error)
-            return keep & clear
+                free=np.isfinite(static)&(static>2*error)
+                earlier_free |= ambiguous & free
+                ambiguous |= abs(static)<=error
+                clear |= free
+                keep &= moving
+            owned=keep & clear & ~ambiguous
+            # A thick object can move through its future location. Only
+            # recover edges of an already proven primary surface when both
+            # displaced views agree, the older view saw free space and the
+            # same local surface was also measured at closure.
+            edge=keep & earlier_free
+            if cloud is points and owned.sum()>=24 and edge.any() and views[-1][0]>rel['close_step']:
+                close=self.frames[rel['close_step']]
+                if close['episode_id']==self.episode and close['camera_id']==frame['camera_id']:
+                    ids=np.flatnonzero(edge)
+                    ids=ids[cKDTree(cloud[owned]).query(cloud[ids])[0]<=error]
+                    if len(ids):
+                        expected=Rotation.from_quat(close['tcp_orientation_xyzw']).apply(body[ids])+close['tcp_position_m']
+                        with np.load(store/close['artifact_id']/'rgbd.npz',allow_pickle=False) as data:
+                            owned[ids]=surface_match(expected,data['depth_m'],data['intrinsics'],data['base_from_camera'])
+            return owned
 
         def entry(item,mask):
             return dict(instance_id=item['instance']['instance_id'],track_id=item['track_id'],

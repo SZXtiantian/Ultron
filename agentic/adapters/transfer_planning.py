@@ -484,7 +484,7 @@ def complete_plans(store,args,info,target,scene,model,stamp,result,*,expanded=Fa
                         instance_id=info["instance_id"],candidates=[],placement_search=search,
                         rejected_stages=search.get('rejected') or {'missing_release_geometry':1})
         result['placement_search']=search
-        return _select(paths,result,args,control,start_rot,'robustness' in result['candidates'][0])
+        return _select(paths,result,args,control,start_rot,'robustness' in result['candidates'][0],target)
     hull=cv2.convexHull(dst.points_m[:,:2].astype("float32"))
     # Sample measured destination cells and require support under the payload's visible footprint.
     footprint=target.points_m[::max(1,len(target.points_m)//70),:2]-target.center_m[:2]
@@ -645,12 +645,32 @@ def prefer_upright_plate(paths,candidates):
     return [paths[best],*paths[:best],*paths[best+1:]]
 
 
-def _select(paths,result,args,control,start_rot,guarded):
+def balanced_plate_contact(paths,candidates,target):
+    # Flat, long items can pivot at an end grip during the lift. Break
+    # near ties inside the existing checked shortlist, within the same
+    # measured quality spread as the upright preference.
+    if target is None or len(paths)<2 or not paths[0].get('plate_destination'):return
+    length,width,height=target.extent_m
+    if height>=width or length<=2*width:return
+    best=candidates[paths[0]['candidate_index']]
+    spread=(best.get('robustness') or {}).get('quality_samples')
+    if not spread:return
+    low=best['reliability_score']-float(np.std(spread))
+    def lever(path):
+        if candidates[path['candidate_index']]['reliability_score']<low:return math.inf
+        return math.dist(path['contact']['position_m'][:2],target.center_m[:2])
+    if lever(paths[0])>width:
+        i=min(range(len(paths)),key=lambda k:lever(paths[k]))
+        paths.insert(0,paths.pop(i))
+
+
+def _select(paths,result,args,control,start_rot,guarded,target=None):
     paths.sort(key=lambda p:contact_rank_key(result['candidates'][p['candidate_index']]))
     if guarded:
         paths=prefer_short_turn(paths,lambda p:result['candidates'][p['candidate_index']],start_rot)
         paths=paths[:args.get("top_k",3)]
         paths=prefer_upright_plate(paths,result['candidates'])
+        balanced_plate_contact(paths,result['candidates'],target)
         # Stable partition within the already checked shortlist. Keep the
         # original order if every route has the same exit limitation.
         paths.sort(key=lambda path:path.get('_extended_exit',False))

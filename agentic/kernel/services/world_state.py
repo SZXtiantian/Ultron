@@ -1312,6 +1312,10 @@ class WorldState:
                     or abs(f['gripper_opening']-origin)>=.08):return
         return step
 
+    @staticmethod
+    def _opening_waypoint(route):
+        return route['release'] if route.get('place_on_support') else route['transit']
+
     def _registered_transit(self,rel,history):
         """Stationary opening only. Require fresh depth registration even after a label switch."""
         switched=(rel.get('monitor_status')=='SUSPECTED_LOSS' and rel.get('reason')=='separated_cloud')
@@ -1324,7 +1328,7 @@ class WorldState:
         if (not route or not route.get('plate_destination') or route.get('plate_action')
                 or last['task_id']!=rel['owner_acb'] or last['state']!='succeeded'
                 or last['capability']!='robot.move_tip' or not self._measured_start(last)
-                or last['result'].get('target_position_m')!=route['transit']['position_m']
+                or last['result'].get('target_position_m')!=self._opening_waypoint(route)['position_m']
                 or self._grip_fence.get(rel['owner_acb'])!=rel['grip_operation_id']):return
         seen=rel.get('last_positive_step')
         anchor=self._carry_anchor(rel)
@@ -1421,7 +1425,7 @@ class WorldState:
         if (not last or last['task_id']!=rel['owner_acb'] or last['state']!='succeeded'
                 or last['capability']!='robot.move_tip' or not self._measured_start(last)
                 or not last['result'].get('target_reached')
-                or last['result'].get('target_position_m')!=route['transit']['position_m']):
+                or last['result'].get('target_position_m')!=self._opening_waypoint(route)['position_m']):
             return
         current=self._current(rel['subject'])
         if not current or current.get('track_id') is None:return
@@ -1475,6 +1479,15 @@ class WorldState:
         if not route or not route.get('plate_destination') or route.get('plate_action'):return
         grip=relation['grip_operation_id']
         frame=self.robot
+        if route.get('place_on_support'):
+            from agentic.kernel.services.physical_evidence import _matching_contacts
+            last=next((o for o in reversed(history) if o['id']==frame.get('operation_id')),None)
+            if (not last or last['capability']!='robot.move_tip' or last['state']!='succeeded'
+                    or last['task_id']!=op.task_id or not self._measured_start(last)
+                    or last['result'].get('target_position_m')!=route['release']['position_m']
+                    or not _matching_contacts([route['release']],last)):
+                raise AgenticError('pose_precondition','Checked set-down has not been reached',
+                                   dict(command_may_have_been_sent=False))
         dest=self.measurement(route['destination_id'])
         if not dest:raise AgenticError('pose_precondition','Missing current plate measurement')
         # An end-of-motion SWS exposure need not have a separate robot.snapshot.
@@ -1501,7 +1514,7 @@ class WorldState:
                   _plate_reference=self.plate_reference(op.task_id,route['destination_id']),
                   _held=dict(grip_operation_id=grip,payload=sample,plate_overlap=threshold,
                              reached_transit=transit,registered_grip=registration))
-        if (sample and self.kernel.config.vision.get('kinematics_urdf') and not relation.get('carry_revision') and not relation.get('placement_operation')
+        if (sample and not route.get('place_on_support') and self.kernel.config.vision.get('kinematics_urdf') and not relation.get('carry_revision') and not relation.get('placement_operation')
                 and not sample.get('projection_only')):
             args.update(correct_transit=route,urdf=self.kernel.config.vision['kinematics_urdf'])
         result=await cpu_geometry(self.kernel.config.vision['geometry_python'],self.root/'var/data/photos',args)
@@ -1611,9 +1624,9 @@ class WorldState:
             end=route['release']
             return (last['result'].get('target_position_m')==end['position_m']
                     and bool(_matching_contacts([end],last)))
-        # Plate release is an aperture action at transit, never an arm segment.
+        # Only a plan with a checked set-down may descend from plate transit.
         path=[route[k] for k in ('resume_from','inspection','clearance','transit') if k in route]
-        if not route.get('plate_destination'):path.append(route['release'])
+        if not route.get('plate_destination') or route.get('place_on_support'):path.append(route['release'])
         # A repeated waypoint is eligible only for a state read. The adapter
         # must refuse it if any physical intervention or pose drift occurred.
         for waypoint in path:

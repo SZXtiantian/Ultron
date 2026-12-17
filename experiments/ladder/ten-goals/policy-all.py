@@ -64,6 +64,13 @@ async def main(sdk, apps):
                 else:
                     return {"stage": "transit", "blocked": sid, "done": done}
             op = None
+            if p.get("place_on_support"):
+                if not reached:
+                    return {"stage": "transit_missed", "blocked": sid, "done": done}
+                low = p["release"]
+                down = await sdk.robot.move_tip(position_m=low["position_m"], orientation_xyzw=low["orientation_xyzw"], speed_scale=low["speed_scale"])
+                if not down.get("target_reached"):
+                    return {"stage": "set_down_missed", "blocked": sid, "done": done}
             if reached:
                 op = await sdk.robot.set_gripper(opening=1.0, settle_steps=p["open_steps"])
                 if not op.get("target_reached"):

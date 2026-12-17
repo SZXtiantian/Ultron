@@ -21,7 +21,7 @@ def project(value):
     if isinstance(value.get('operation_plan'),dict) and isinstance(value.get('candidates'),list) and 'candidate_index' in value['operation_plan']:
         plan=value['operation_plan']
         return {**{k:value[k] for k in ('status','reason','instance_id','object_id','observation_id','recovery_operation') if k in value},
-                'operation_plan':{k:v for k,v in plan.items() if k in ('approach','contact','inspection','clearance','transit','release','retreat','trajectory_check','effect_requirements')},
+                'operation_plan':{k:v for k,v in plan.items() if k in ('approach','contact','inspection','clearance','transit','release','retreat','plate_destination','place_on_support','open_steps','close_steps','trajectory_check','effect_requirements')},
                 'selected_index':plan.get('candidate_index'),
                 'candidate_count':len(value.get('candidates',[])),
                 'alternatives':[{k:p.get(k) for k in ('candidate_index','candidate_id')} for p in value.get('alternatives',[])]}

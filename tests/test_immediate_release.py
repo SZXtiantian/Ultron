@@ -121,6 +121,36 @@ class FootprintOnly(unittest.TestCase):
         self.assertEqual(path['inspection']['orientation_xyzw'],[0,0,0,1])
         self.assertEqual(path['opening_samples'],17)
         self.assertIn(.5,seen)
+        self.assertTrue(path['place_on_support'])
+        self.assertEqual(pose['position_m'][:2],path['release']['position_m'][:2])
+        self.assertEqual(pose['orientation_xyzw'],path['release']['orientation_xyzw'])
+        self.assertGreater(pose['position_m'][2],path['release']['position_m'][2])
+        self.assertAlmostEqual(path['drop']['bottom_gap_m'],.008)
+        self.assertGreater(path['retreat']['position_m'][2],path['release']['position_m'][2])
+
+        # A collision midway through opening at the lower pose must reject
+        # that placement, even when opening at transit would have been safe.
+        obstacle.arm_clear=lambda q,o:o!=.5 or q[0]>.035
+        with patch('observed_collision.ObservedCollision',return_value=obstacle):
+            paths,search=tp._natural_paths(dict(candidates=[c]),dict(observation_id='f',object_id='x'),
+                 load,plate,dict(object_id='y'),None,model,stamp,dict(max_step_m=.04),
+                 np.zeros(3),Rotation.identity(),None,None,reserve=[])
+        self.assertEqual(paths,[])
+        self.assertGreater(search['rejected']['opening_collision'],0)
+
+    def test_support_uses_observed_height_under_rotated_load(self):
+        load=NS(points_m=self.body,center_m=self.body.mean(0))
+        points=self.floor.copy()
+        points[points[:,1]>.03,2]=.02
+        points[points[:,1]>.048,2]=np.nan
+        def floor(turn,cloud):
+            return tp.landing_surface(load,np.zeros(2),turn,cloud,.005)
+        self.assertAlmostEqual(floor(0.,points),0.)
+        self.assertAlmostEqual(floor(np.pi/2,points),.02)
+        self.assertIsNone(floor(0.,points[points[:,1]>.03]))
+        high=np.vstack([points,[0.,0.,.12]])
+        self.assertAlmostEqual(floor(0.,high),0.)
+        self.assertEqual(high[-1,2],.12)
 
     def test_flat_tool_checks_entry_corridor_before_pick(self):
         tool=NS(points_m=self.body,center_m=np.zeros(3),extent_m=[.100,.020,.010])
@@ -360,6 +390,35 @@ class ApertureAdmission(unittest.IsolatedAsyncioTestCase):
                               owner=self.owner,source_node='opening',timeout=10)
             await asyncio.wait_for(self.s.events[key].wait(),3)
             return self.s.operations[key]
+
+    def require_set_down(self):
+        with self.t.store.transaction() as db:
+            db.execute("""UPDATE native_operations SET body=json_set(body,
+                '$.result.operation_plan.place_on_support',json('true')) WHERE id='plan'""")
+
+    async def test_set_down_does_not_allow_high_open(self):
+        self.require_set_down()
+        result=await self.opening()
+        self.assertNotEqual(result.state,'succeeded')
+        self.assertIn('set-down',str(result.error))
+        self.assertEqual(self.calls,[])
+
+    async def test_set_down_allows_checked_descent_then_open(self):
+        self.require_set_down()
+        self.t.move('release')
+        self.t.instance('plate')
+        result=await self.opening()
+        self.assertEqual(result.state,'succeeded',result.error)
+        self.assertEqual(len(self.calls),1)
+        self.assertAlmostEqual(result.result['plate_retreat']['position_m'][2],.09)
+
+    async def test_set_down_requires_measured_arrival(self):
+        self.require_set_down()
+        self.t.move('release',actual=.082)
+        self.t.instance('plate')
+        result=await self.opening()
+        self.assertNotEqual(result.state,'succeeded')
+        self.assertEqual(self.calls,[])
 
     async def test_single_device_open_and_real_effect_path(self):
         result=await self.opening()

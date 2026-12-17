@@ -411,6 +411,8 @@ class FilePolicy(PlanningAgent):
                 route=next(p for p in [plan['operation_plan'],*plan.get('alternatives',[])]
                            if p['candidate_id']==revision['candidate'])
                 checked=dict(revision['path'],open_steps=route['open_steps'])
+                if route.get('place_on_support'):
+                    checked.update(place_on_support=True,release=route['release'])
                 suffix=resume_transfer(current,sid,revision['plan'],checked)
                 (self.folder/f'carry-{index}.py').write_text(suffix)
                 await self.execute(self.store.read(key),lease,dict(source=suffix))

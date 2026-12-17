@@ -70,9 +70,9 @@ def refine_paths(paths,candidates,target,scene,model,stamp,control,start,start_r
             route={k:plan[k] for k in names[names.index(fixed_from):] if k in plan}
             if plan.get('plate_action')=='adjust':
                 route={'transit':route['transit']}
-            elif held and plan.get('plate_destination') and not plan.get('plate_action') and fixed_from in ('clearance','transit'):
-                # The legacy descent is never issued for plates. Check the entire
-                # transport to transit; placement.plan checks the measured suffix.
+            elif (held and plan.get('plate_destination') and not plan.get('plate_action')
+                  and not plan.get('place_on_support') and fixed_from in ('clearance','transit')):
+                # Previously issued transit-only routes have no descent.
                 route={k:v for k,v in route.items() if k not in ('release','retreat')}
             coords=[(k,point(k),Rotation.from_quat(v['orientation_xyzw'])) for k,v in route.items()]
             if not coords or coords[0][0]!=fixed_from:continue
@@ -91,7 +91,7 @@ def refine_paths(paths,candidates,target,scene,model,stamp,control,start,start_r
                 if via is not None:options.append((None,upper))
                 # A measured landing column can be below the inspection lift.
                 # Prefer one checked diagonal transfer, with the same 20 mm
-                # transit clearance over the measured drop. Never append a descent.
+                # transit clearance over the measured drop.
                 if (plan.get('plate_destination') and plan.get('drop') and not held
                         and dst[2]<probe[2] and dst[2]>plan['drop']['obstacle_z_m']):
                     options.insert(0,(None,dst))
@@ -103,9 +103,11 @@ def refine_paths(paths,candidates,target,scene,model,stamp,control,start,start_r
                         mid=c['approach_via']
                         coords.insert(0,('approach_via',np.asarray(mid['position_m']),Rotation.from_quat(mid['orientation_xyzw'])))
                     if via is not None:coords.append(('clearance',via,rot))
-                    # Immediate plate opening occurs at transit. Check the actual
-                    # finger sweep and retreat there, without a fictitious descent.
-                    opening_at=transit if natural and plan.get('plate_destination') and not plan.get('plate_action') else release
+                    # New routes include the loaded descent, opening sweep and
+                    # empty retreat. Keep old transit-only receipts replayable.
+                    immediate=(natural and plan.get('plate_destination') and not plan.get('plate_action')
+                               and not plan.get('place_on_support'))
+                    opening_at=transit if immediate else release
                     coords.extend([('transit',transit,end),('release',opening_at,end),('retreat',opening_at+retreat_dir,end)])
                     pos=start;q=start_rot.as_quat();route={}
                     for name,pt,r in coords:

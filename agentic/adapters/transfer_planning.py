@@ -230,6 +230,22 @@ def reserve_plate_space(sites,dst,target,points,remaining,cell,*,obstacle=None,c
     return [row[1] for row in rows],[row[2] for row in rows]
 
 
+def landing_surface(target,xy,turn,points,resolution):
+    """Local upper surface under the rotated load, including prior placements."""
+    from scipy.spatial import cKDTree
+    footprint=Rotation.from_euler('z',turn).apply(target.points_m-target.center_m)[:,:2]+xy
+    near=points[np.all((points[:,:2]>=footprint.min(0)-resolution)&
+                       (points[:,:2]<=footprint.max(0)+resolution),axis=1)]
+    near=near[np.isfinite(near).all(axis=1)]
+    distances=cKDTree(footprint).query(near[:,:2],distance_upper_bound=resolution)[0]
+    heights=near[np.isfinite(distances),2]
+    if len(heights)<3:return None
+    # Use the same upper quantile as measured_support. A stray high
+    # return remains a collision obstacle but cannot support the load.
+    band=heights[heights<=np.percentile(heights,90)+resolution]
+    if len(band)>=3:return float(band.max())
+
+
 def plate_entry_height(target,xy,points,surface):
     # A thin tool can turn in the jaws. Bound its swept last body length
     # over a populated plate by its measured turning radius. Keep the site
@@ -261,9 +277,15 @@ def _natural_paths(result,info,target,dst,dst_info,scene,model,stamp,control,sta
         sites,layout=reserve_plate_space(sites,dst,target,collision.points,reserve,resolution,
                                           obstacle=collision,center_hint=center_hint)
     if retry and len(sites)>1:sites,layout=sites[1:],layout[1:]
-    if not held and is_plate(dst.name):
-        sites=[(cost,xy,plate_entry_height(target,xy,collision.points,z),edge)
-               for cost,xy,z,edge in sites]
+    # Entry clearance protects the swept load on approach. The actual
+    # landing column is the observed support under the selected footprint.
+    landing=is_plate(dst.name)
+    levels=[]
+    for index,(_,xy,z,_) in enumerate(sites):
+        turn=layout[index]['turn_rad'] if layout else 0.
+        floor=landing_surface(target,xy,turn,collision.points,resolution) if landing else z
+        entry=plate_entry_height(target,xy,collision.points,z) if landing else z
+        levels.append((floor,entry))
     frame=info['observation_id']
     # Finger vertices in TCP coordinates at the limits of the prismatic sweep.
     fingers=[]
@@ -288,13 +310,19 @@ def _natural_paths(result,info,target,dst,dst_info,scene,model,stamp,control,sta
         low=min(bottom-tip[2],finger_low)
         def pose(p,orientation=rot):
             return dict(position_m=p.tolist(),orientation_xyzw=orientation.as_quat().tolist(),speed_scale=1.)
-        for index,(_,xy,surface,edge) in enumerate(sites):
+        for index,(_,xy,_,edge) in enumerate(sites):
+            surface,entry=levels[index]
+            if surface is None:continue
             turn=layout[index]['turn_rad'] if layout else 0.
             yaw=Rotation.from_euler('z',turn)
             end=yaw*rot if turn else rot
-            release=np.r_[xy-yaw.apply(offset)[:2],surface+.003+.005+MIN_ABOVE_SUPPORT_M-low]
+            # Preserve transport clearance. At set-down leave the 3 mm
+            # collision margin plus the TCP arrival tolerance. The lower of
+            # the object and the finger sweep determines the safe opening.
+            gap=.003+.005+(0. if landing else MIN_ABOVE_SUPPORT_M)
+            release=np.r_[xy-yaw.apply(offset)[:2],surface+gap-low]
             transit=release.copy()
-            transit[2]+=PLACE_CLEARANCE_M
+            transit[2]=entry+.003+.005+MIN_ABOVE_SUPPORT_M-low+PLACE_CLEARANCE_M
             path=dict(strategy='natural',candidate_index=rank,candidate_id=c.get('candidate_id'),
                       object_id=info['object_id'],destination_id=dst_info['object_id'],observation_id=frame,
                       open_steps=3,transit=pose(transit,end),release=pose(release,end),
@@ -302,7 +330,9 @@ def _natural_paths(result,info,target,dst,dst_info,scene,model,stamp,control,sta
                                 bottom_z_m=float(release[2]+bottom-tip[2]),finger_z_m=float(release[2]+finger_low),
                                 bottom_gap_m=float(release[2]+bottom-tip[2]-surface)))
             if layout:path['drop']['support_rank']=index
-            if is_plate(dst.name):path['plate_destination']=True
+            if landing:
+                path.update(plate_destination=True,place_on_support=True)
+                path['drop'].update(entry_z_m=entry,support_z_m=surface)
             if held:
                 path.update(resume_from=pose(start),grip_operation_id=held['grip_operation_id'],
                             start_operation_id=held['start_operation_id'])

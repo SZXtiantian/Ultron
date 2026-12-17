@@ -71,6 +71,46 @@ class IndependentTransfers(unittest.TestCase):
         self.assertNotIn('opening=0.0',code)
         self.assertIn('supported_by',code)
 
+    def test_model_receives_set_down_requirement(self):
+        from agentic.execution.acb.context import project
+        plan=dict(candidate_index=0,plate_destination=True,place_on_support=True,open_steps=3)
+        visible=project(dict(operation_plan=plan,candidates=[]))['operation_plan']
+        self.assertTrue(visible['place_on_support'])
+        self.assertEqual(visible['open_steps'],3)
+
+    def test_checked_set_down_in_resumed_policy(self):
+        import asyncio
+        from types import SimpleNamespace as NS
+        folder=Path(__file__).resolve().parents[1]/'experiments/ladder/ten-goals'
+        resume=runpy.run_path(str(folder/'b05-ten.py'))['resume_transfer']
+        def point(z):
+            return dict(position_m=[.3,.1,z],orientation_xyzw=[1.,0.,0.,0.],speed_scale=1.)
+        path=dict(transit=point(.13),release=point(.08),open_steps=3,place_on_support=True)
+        code=resume((folder/'policy-all.py').read_text(),'source','plan',path)
+        scope={}
+        exec(code,scope)
+        async def invoke(*args,**kw):return {}
+        async def move(**pose):
+            z=pose['position_m'][2]
+            calls.append(z)
+            return dict(target_reached=z!=miss,command_completed=True)
+        async def aperture(**params):
+            calls.append(('open',params['opening']))
+            return dict(target_reached=True,plate_retreat=point(.14))
+        async def snapshot():return dict(artifact_id='after')
+        async def verify(**args):
+            calls.append(args['effect'])
+            return dict(status=verdict)
+        sdk=NS(invoke=invoke,robot=NS(move_tip=move,set_gripper=aperture,snapshot=snapshot),
+               evidence=NS(verify=verify))
+        for miss,verdict,expected in [(.13,'PASS',[.13]),(.08,'PASS',[.13,.08]),
+                                     (None,'PASS',[.13,.08,('open',1.),.14,'supported_by']),
+                                     (None,'FAIL',[.13,.08,('open',1.),.14,'supported_by'])]:
+            calls=[]
+            result=asyncio.run(scope['main'](sdk,None))
+            self.assertEqual(calls,expected)
+            self.assertEqual(result['done'],['source'] if not miss and verdict=='PASS' else [])
+
     def test_no_candidate_needs_independent_progress_and_remaining_budget(self):
         path=Path(__file__).resolve().parents[1]/'experiments/ladder/ten-goals/b05-ten.py'
         resume=runpy.run_path(str(path))['revisit_no_candidate']

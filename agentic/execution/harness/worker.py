@@ -26,10 +26,17 @@ def serve():
             result = handle.run(json.loads(line))
             if result.finish_reason != 'completed':
                 raise RuntimeError('incomplete reply')
-            entry = json.loads((work/'calls.jsonl').read_text().splitlines()[-1])
+            entry = next(e for e in map(json.loads,(work/'calls.jsonl').read_text().splitlines()[::-1]) if e['session']==session)
             if entry != dict(session=session, tools=[]):
                 raise RuntimeError('unexpected provider scope')
-            send(reply=result.final_response, **entry)
+            reply = result.final_response
+            if (work/'deliveries.jsonl').exists():
+                request = json.loads(json.loads(line))
+                response = json.loads((work/'deliveries.jsonl').read_text().splitlines()[-1])
+                if request['id'] != response['id']:
+                    raise RuntimeError('stale response')
+                reply = response
+            send(reply=reply, **entry)
 
 
 if __name__ == '__main__':

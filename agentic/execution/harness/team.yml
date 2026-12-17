@@ -1,0 +1,28 @@
+- id: llm-deepseek
+  disabled: true
+- id: tool-fs
+  disabled: true
+- id: persistent-bash
+  disabled: true
+- id: persistent-pwsh
+  disabled: true
+- id: session-title
+  disabled: true
+- insert:
+    - id: session-query
+      name: '@SOURCE@/packages/session-query/session-query/lib/index.js'
+    - id: subagent
+      name: '@SOURCE@/packages/subagent/subagent/lib/index.js'
+      config: {maxDepth: 1, maxActiveSubagents: 2}
+    - id: subagent-spawn-in-process
+      name: '@SOURCE@/packages/subagent/subagent-spawn-in-process/lib/index.js'
+    - id: llm-replay
+      name: '@HOME@/offline.mjs'
+      config:
+        file: @SOURCE@/snapshots/sdk/session-resume/session.v4.jsonl
+        providers:
+          - id: deepseek-official
+            name: Local
+            models:
+              - id: deepseek-v4-flash
+                contextWindow: 1000000

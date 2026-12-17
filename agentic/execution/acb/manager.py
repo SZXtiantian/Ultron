@@ -210,7 +210,7 @@ class ACBManager:
                     current['agent_context'].append(message({'reconciled_operations':[
                         {k:o[k] for k in ('id','capability','state','result','error')} for o in history if o['kind']!='model'],
                         'execution_state':current['execution_state'],'uncertain':[o['id'] for o in unresolved]}))
-            if row.get('runtime_kind', 'native') == 'offline':
+            if row.get('runtime_kind', 'native') in ('offline', 'offline-team'):
                 from ..harness.runtime import offline_turn
                 task = asyncio.create_task(offline_turn(self, key, lease))
                 while not task.done():

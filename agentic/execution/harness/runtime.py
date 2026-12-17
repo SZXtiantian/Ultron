@@ -32,6 +32,7 @@ class Runtime:
         self.store, self.key, self.lease = store, key, lease
         self.base = Path(install).resolve()
         self.root = directory(directory(store.path.absolute().parent/'harness')/key)
+        self.team = store.read(key).get("runtime_kind") == "offline-team"
         self.instance = uuid4().hex
         self.proc = None
         self.lock = asyncio.Lock()
@@ -54,7 +55,10 @@ class Runtime:
         for d in ('home','work','tmp'):
             directory(self.root/d)
         for name in ('offline.mjs','profile.yml'):
-            text = (HERE/name).read_text().replace('@SOURCE@',str(src)).replace('@HOME@',str(self.root))
+            file = HERE/name
+            if self.team:
+                file = HERE/'team.yml' if name=='profile.yml' else HERE.parents[2]/'plugins/deepseek-harness/team.mjs'
+            text = file.read_text().replace('@SOURCE@',str(src)).replace('@HOME@',str(self.root))
             (self.root/name).write_text(text)
         return src
 
@@ -82,7 +86,7 @@ class Runtime:
             r.update(runtime_instance_id=self.instance, home_ref=self.key,
                      harness_build=BUILD, runtime_status='starting')
         node = self.base/'tools/node_modules/node/bin'
-        env = dict(HOME=str(self.root), TMPDIR=str(self.root/'tmp'), OPENSSL_CONF='/dev/null',
+        env = dict(ULTRON_ROOT=self.session, HOME=str(self.root), TMPDIR=str(self.root/'tmp'), OPENSSL_CONF='/dev/null',
                    PYTHONPATH=str(src/'python/sdk/src'), PATH=str(node)+':/usr/bin')
         with (self.root/'worker.log').open('ab') as log:
             spawn = asyncio.create_task(asyncio.create_subprocess_exec(
@@ -138,7 +142,11 @@ async def offline_turn(manager, key, lease):
         with store.edit(key, lease=lease) as (_, row):
             message = row.pop('test_message', None)
         if message is not None:
-            await rt.run(message)
+            if rt.team:
+                from .team import delegate
+                await delegate(rt, message)
+            else:
+                await rt.run(message)
         with store.edit(key, lease=lease) as (_, row):
             row['status'] = 'WAITING_HUMAN'
     finally:

@@ -1254,12 +1254,13 @@ class WorldState:
         return step
 
     def _registered_transit(self,rel,history):
-        """A stationary opening only, after a measured but missed plate transit."""
+        """Stationary opening only. Require fresh depth registration even after a label switch."""
+        switched=(rel.get('monitor_status')=='SUSPECTED_LOSS' and rel.get('reason')=='separated_cloud')
         if (rel.get('payload') or rel.get('plate_projection') or not self._carrying(rel)
-                or rel['monitor_status'] not in ('OCCLUDED','CONSISTENT')):return
+                or not switched and rel['monitor_status'] not in ('OCCLUDED','CONSISTENT')):return
         frame=self.robot
         last=next((o for o in reversed(history) if o['id']==frame.get('operation_id')),None)
-        if not last or (last.get('result') or {}).get('target_reached') is not False:return
+        if not last or (not switched and (last.get('result') or {}).get('target_reached') is not False):return
         route=self._active_route(rel,history)
         if (not route or not route.get('plate_destination') or route.get('plate_action')
                 or last['task_id']!=rel['owner_acb'] or last['state']!='succeeded'
@@ -1270,6 +1271,17 @@ class WorldState:
         anchor=self._carry_anchor(rel)
         if not anchor and (not seen or seen<=rel['close_step'] or self.frames.get(seen,{}).get('operation_id')!=last['id']):return
         close=self.frames[rel['close_step']]
+        if switched:
+            # A different tabletop body was already visible at this position
+            # during closure. It cannot be the source that just left the jaws.
+            other=self.measurement(rel['subject'])
+            earlier=self.measurement(rel['subject'],close['artifact_id'])
+            tol=self.kernel.catalog.get('robot.move_tip').metadata['physical_contract']['position_resolution_m']
+            if (not other or not earlier or other['raw_object_id']!=earlier['raw_object_id']
+                    or math.dist(other['center_m'],earlier['center_m'])>2*tol
+                    or math.dist(other['extent_m'],earlier['extent_m'])>2*tol
+                    or math.dist(earlier['center_m'][:2],close['tcp_position_m'][:2])<=max(earlier['extent_m'])
+                    or not seen or self.frames.get(seen,{}).get('operation_id')!=last['id']):return
         if not anchor:
             for step in range(seen,frame['step']+1):
                 f=self.frames.get(step)

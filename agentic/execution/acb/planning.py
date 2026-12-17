@@ -349,7 +349,7 @@ def revisit_transfer(book,sid,views,plate,robot):
     # Even if the plate is partially occluded, do not pick a placed neighbour.
     if not any(abs(current['center_m'][i]-plate['center_m'][i])>
                plate['extent_m'][i]/2+tol for i in (0,1)):return
-    if book['attempts'].get(sid) and old['reason']!='plate_outside' and (
+    if book['attempts'].get(sid) and old['reason'] not in ('plate_outside','untouched_slot') and (
             book['blocked'].get(sid)!='no_legal_candidate'):return
     return revisit_reason(old,transfer_evidence(sid,views,robot,''),tol)
 

@@ -195,6 +195,26 @@ class MissedTransit(unittest.IsolatedAsyncioTestCase):
         frames[t.step-1]['operation_id']='other'
         self.assertIsNone(check())
 
+    def test_switched_label_requires_distinct_preexisting_body_and_live_depth_check(self):
+        t=self.t
+        rel=t.monitor()
+        rel.update(status='UNKNOWN',monitor_status='SUSPECTED_LOSS',reason='separated_cloud',
+                   last_positive_step=t.step-1,payload=None,plate_projection=None)
+        history=t.k.acbs.agent.history(t.owner)
+        frames=t.w.frames
+        frames[t.step-1]=dict(t.w.robot,step=t.step-1,gripper_opening=.4)
+        frames[rel['close_step']]['gripper_opening']=.4
+        t.w.robot['gripper_opening']=.4
+        earlier=dict(center_m=[.1,-.3,.01],raw_object_id='a',extent_m=[.09,.04,.04])
+        def check(current):
+            with patch.object(t.k.catalog,'get',return_value=t.motion),patch.object(t.w,'measurement',side_effect=[current,earlier]):
+                return t.w._registered_transit(rel,history)
+        self.assertIsNone(check(None))
+        self.assertIsNone(check(dict(earlier,raw_object_id='b')))
+        self.assertIsNone(check(dict(earlier,center_m=[.1,.3,.01])))
+        self.assertIn('contact',check(earlier))
+        self.assertNotIn('plate_open',rel)
+
     async def test_missing_payload_keeps_closed_even_with_hold_pass(self):
         self.samples=None
         result=await self.opening()

@@ -83,6 +83,19 @@ class RemainingGoals(unittest.TestCase):
         self.book['initial_views'].pop('x')
         self.assertIsNone(self.check())
 
+    def test_untouched_slot_requires_distant_real_close_and_original_body(self):
+        from types import SimpleNamespace as NS
+        path=Path(__file__).resolve().parents[1]/'experiments/ladder/ten-goals/b05-ten.py'
+        untouched=runpy.run_path(str(path))['untouched_slot']
+        item=dict(self.view,raw_object_id='x',canonical_object_id='x')
+        frame=dict(operation_id='grip',tcp_position_m=[.4,.15,.01],step=2,artifact_id='close')
+        w=NS(frames={2:frame},measurement=lambda k,f:item)
+        receipt=dict(grip='grip',step=10)
+        self.assertTrue(untouched(w,item,self.view,receipt))
+        frame['tcp_position_m']=self.view['center_m']
+        self.assertFalse(untouched(w,item,self.view,receipt))
+        self.assertFalse(untouched(w,item,self.view,dict(receipt,grip='other')))
+
     def test_visible_again_with_no_new_success(self):
         self.old['center']=None
         self.robot['step']+=1

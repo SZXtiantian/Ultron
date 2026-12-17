@@ -108,6 +108,17 @@ def replacement_target(world,view,reserved):
     if len(hits)==1:return hits[0]
 
 
+def untouched_slot(world,item,initial,release):
+    # A track can cover a displaced neighbour during a pick and return to
+    # its untouched original slot. Do not charge that slot as already placed.
+    if not same_slot(item,initial,set()):return False
+    close=next((f for f in reversed(world.frames.values()) if f.get('operation_id')==release['grip']),None)
+    if not close or close['step']>=release['step']:return False
+    if math.dist(close['tcp_position_m'][:2],item['center_m'][:2])<=max(item['extent_m']):return False
+    earlier=world.measurement(item['canonical_object_id'],close['artifact_id'])
+    return bool(earlier and earlier['raw_object_id']==item['raw_object_id'] and same_slot(earlier,initial,set()))
+
+
 def next_transfer(queue,initial,current,tolerance):
     # Table drift is not a placement failure. Give moving, still measurable
     # objects a turn before they leave reach. Preserve user order within ties.
@@ -211,8 +222,10 @@ class FilePolicy(PlanningAgent):
                     snap=await call('robot.snapshot')
                     check=await call('evidence.verify',effect='supported_by',object_id=oid,
                                      destination_object_id=dst,artifact_id=snap['artifact_id'],methods=['geometry'])
-                    if check.get('status')=='FAIL' and check.get('reason')=='plate_outside':
-                        state=transfer_evidence(oid,observed,w.robot,'plate_outside')
+                    missed=check.get('status')=='FAIL' and check.get('reason')=='plate_outside'
+                    untouched=check.get('status')!='PASS' and untouched_slot(w,item,views[oid],release)
+                    if missed or untouched:
+                        state=transfer_evidence(oid,observed,w.robot,'untouched_slot' if untouched else 'plate_outside')
                         state.update(step=release['step'],center=release['origin']['position_m'])
                         with self.store.edit(key,lease=lease) as (_,parent):
                             parent['grasp_recovery']['deferred'][oid]=state

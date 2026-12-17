@@ -45,6 +45,16 @@ class FootprintOnly(unittest.TestCase):
         paths[0]['plate_destination']=False
         self.assertEqual(tp.prefer_upright_plate(paths,c),paths)
 
+    def test_flat_tool_checks_entry_corridor_before_pick(self):
+        tool=NS(points_m=self.body,center_m=np.zeros(3),extent_m=[.100,.020,.010])
+        site=np.array([.25,0.])
+        depth=np.array([[.18,.04,.07],[.18,.09,.2],[.04,0.,.15]])
+        self.assertEqual(tp.plate_entry_height(tool,site,depth,.04),.07)
+        self.assertEqual(tp.plate_entry_height(tool,site,depth[1:],.04),.04)
+        self.assertEqual(tp.plate_entry_height(tool,site,depth,.10),.10)
+        tool.extent_m=[.100,.020,.030]
+        self.assertEqual(tp.plate_entry_height(tool,site,depth,.04),.04)
+
     def test_prefer_clear_lane_over_pile_before_pickup(self):
         plate=NS(name='plate',points_m=self.floor,top_m=.005)
         load=NS(points_m=self.body*.6,center_m=np.zeros(3),yaw_rad=0.)

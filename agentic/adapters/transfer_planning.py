@@ -106,6 +106,24 @@ def _natural_sites(dst, target, obstacle,center_hint=None):
     return sorted(sites,key=lambda v:v[0])
 
 
+def plate_entry_height(target,xy,points,surface):
+    # A thin tool can turn in the jaws. Bound its swept last body length
+    # over a populated plate by its measured turning radius. Keep the site
+    # ranking, IK and sampled trajectory checks independent of this estimate.
+    length,width,height=target.extent_m
+    if height>=width or length<=2*width:return surface
+    radius=np.linalg.norm(target.points_m[:,:2]-target.center_m[:2],axis=1).max()
+    axis=target.center_m[:2]-xy
+    travel=np.linalg.norm(axis)
+    if not travel:return surface
+    axis=axis/travel
+    nearby=points[points[:,2]>surface]
+    delta=nearby[:,:2]-xy
+    along=np.clip(delta@axis,0.,min(travel,length))
+    inside=np.linalg.norm(delta-along[:,None]*axis,axis=1)<=radius
+    return float(nearby[inside,2].max()) if inside.any() else surface
+
+
 def _natural_paths(result,info,target,dst,dst_info,scene,model,stamp,control,start,start_rot,
                    next_obj,motion_audit,held=None,retry=False,center_hint=None):
     from observed_collision import ObservedCollision
@@ -115,6 +133,9 @@ def _natural_paths(result,info,target,dst,dst_info,scene,model,stamp,control,sta
         scene.held_points if held else target.points_m,protected=scene.protected if held else None)
     sites=_natural_sites(dst,target,collision,center_hint)
     if retry and len(sites)>1:sites=sites[1:]
+    if not held and is_plate(dst.name):
+        sites=[(cost,xy,plate_entry_height(target,xy,collision.points,z),edge)
+               for cost,xy,z,edge in sites]
     frame=info['observation_id']
     # Finger vertices in TCP coordinates at the limits of the prismatic sweep.
     fingers=[]

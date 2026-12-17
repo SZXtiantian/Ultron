@@ -651,6 +651,10 @@ def _select(paths,result,args,control,start_rot,guarded):
         paths=prefer_short_turn(paths,lambda p:result['candidates'][p['candidate_index']],start_rot)
         paths=paths[:args.get("top_k",3)]
         paths=prefer_upright_plate(paths,result['candidates'])
+        # Stable partition within the already checked shortlist. Keep the
+        # original order if every route has the same exit limitation.
+        paths.sort(key=lambda path:path.get('_extended_exit',False))
+    for path in paths:path.pop('_extended_exit',None)
     for path in paths:
         path["source_rank"]=path["candidate_index"]
         options=[]

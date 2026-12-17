@@ -79,6 +79,10 @@ class RemainingGoals(unittest.TestCase):
         self.book.update(initial_views={'x':self.view},deferred={'x':self.old},pose_resolution=.005)
         self.check=lambda:revisit_transfer(self.book,'x',{'x':self.view},self.plate,self.robot)
 
+    def test_legacy_deferred_alias_cannot_abort_other_revisits(self):
+        self.book['initial_views'].pop('x')
+        self.assertIsNone(self.check())
+
     def test_visible_again_with_no_new_success(self):
         self.old['center']=None
         self.robot['step']+=1

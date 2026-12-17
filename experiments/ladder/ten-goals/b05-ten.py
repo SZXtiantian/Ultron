@@ -251,7 +251,9 @@ class FilePolicy(PlanningAgent):
                             other=now['canonical_object_id']
                 if other and not book['attempts'].get(other) and other not in book['blocked'] and other not in book['completed']:
                     with self.store.edit(key,lease=lease) as (db,parent):
-                        parent['grasp_recovery']['destinations'][other]=dst
+                        ledger=parent['grasp_recovery']
+                        ledger['destinations'][other]=dst
+                        ledger['initial_views'][other]=initial
                         self.store.event(db,key,'file_policy.rebound',dict(original=sid,target=other,step=w.latest_device_step))
                     reserved.add(other)
                     goals[goals.index(sid)]=other

@@ -125,6 +125,16 @@ class SwitchedTrack(unittest.TestCase):
         frames[0]=(live,frames[0][1],r)
         self.assertFalse(select(live).any())
 
+    def test_prefer_bent_elbow_when_leaving_the_plate(self):
+        from transfer_routes import extended_exit
+        elbow=np.eye(4)
+        elbow[:3,3]=[.04975,0,.25]
+        model=NS(origins=[None,None,elbow])
+        test=lambda stage,q:extended_exit(model,[dict(stage=stage,current_joints_rad=[0,0,q])])
+        self.assertTrue(test('retreat',-1.374))
+        self.assertFalse(test('retreat',-.90))
+        self.assertFalse(test('approach',-1.374))
+
     def test_majority_unrelated_surface_is_left_external(self):
         self.assertFalse(self.matches(n=100).any())
 

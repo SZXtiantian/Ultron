@@ -342,7 +342,7 @@ def revisit_transfer(book,sid,views,plate,robot):
     if (not old or not plate or book.get('active') or sid in book['completed']
             or sid in book.get('return_visits',{}) or recovery_limit(book,sid)
             or book['blocked'].get(sid) not in (None,'no_legal_candidate')):return
-    initial=book['initial_views'][sid]
+    initial=book['initial_views'].get(sid)
     current=views.get(sid)
     tol=book['pose_resolution']
     if not tabletop_match(initial,current,tol):return

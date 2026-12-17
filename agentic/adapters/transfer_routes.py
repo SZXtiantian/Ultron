@@ -6,6 +6,17 @@ from control_cost import interpolation_fits
 from observed_collision import ObservedCollision
 
 
+def extended_exit(model,samples):
+    # WidowX elbow is straight when the upper arm aligns with the
+    # forearm's local +X. A successful release here can strand the next
+    # approach on the opposite elbow branch. Use the measured URDF offsets.
+    if not hasattr(model,'origins'):return False
+    x,_,z=model.origins[2][:3,3]
+    straight=-math.atan2(z,x)
+    return any(s['stage'] in ('transit','retreat') and
+               s['current_joints_rad'][2]<=straight+.10 for s in samples)
+
+
 def refine_paths(paths,candidates,target,scene,model,stamp,control,start,start_rot,next_obj,destination,*,motion_audit=None,obstacle=None,rejections=None,fixed_from=None,plate_support=None):
     if not paths:return []
     collision=obstacle or ObservedCollision(model.urdf,model,scene,target.points_m)
@@ -163,6 +174,8 @@ def refine_paths(paths,candidates,target,scene,model,stamp,control,start,start_r
                 continue
             best=plan.copy()
             if natural:best['opening_samples']=17
+            if natural and not held and not fixed_from and plan.get('plate_destination'):
+                best['_extended_exit']=extended_exit(model,samples)
             best.pop('clearance',None)
             best.update(route,trajectory_check='sampled_urdf_depth',self_filter=collision.removed)
             if 'drop' in plan and 'release' in route:

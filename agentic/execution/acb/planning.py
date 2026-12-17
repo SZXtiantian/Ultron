@@ -881,8 +881,15 @@ class PlanningAgent:
             if ready:break
         await observe()
         photo=await self.call(row,self.owner(row,'local_retreat',call='remeasure'),'robot.snapshot',{})
-        if not photo.get('image_available') or photo['artifact_id']!=world.robot.get('artifact_id'):
+        post=world.robot
+        opened=next((op for op in reversed(self.history(key)) if op['kind']=='command'),None)
+        if (not opened or opened['owner']!=owner or opened['id']!=post.get('operation_id')
+                or not photo.get('image_available') or photo['artifact_id']!=post.get('artifact_id')
+                or world.episode!=failure['episode'] or post['step']<=f['step']
+                or post['artifact_id']==f['artifact_id'] or not .95<=post.get('gripper_opening',0)<=1.
+                or world.latest_perception_step!=post['step'] or self.kernel.effects.grip_operation(key,'ladder')):
             raise AgenticError('unsafe_reset','Missing post-reset observation')
+        active['checked_frame']=f['artifact_id']
         return photo['artifact_id']
 
     def _end_recovery(self,key,lease,ref,reason,**details):
@@ -930,6 +937,8 @@ class PlanningAgent:
         key=row['acb_id']
         book=row['grasp_recovery']
         a=book['active']
+        live=self.store.read(key)['grasp_recovery'].get('active')
+        if not a or not live or (a['ref'],a['stage'],a['target'])!=(live['ref'],live['stage'],live['target']):return
         ref,target=a['ref'],a['target']
         f=book['failures'][a['grip']]
         def stop(reason,**detail):
@@ -947,7 +956,10 @@ class PlanningAgent:
                 frame=await self._local_reset(row,lease,a,f)
                 with self.store.edit(key,lease=lease) as (db,current):
                     live=current['grasp_recovery']
+                    if not live['active'] or live['active']['ref']!=ref or live['active']['stage']!='resetting':return
                     live['active'].update(stage='plan',frame=frame,visited=a['visited'])
+                    live['failures'][a['grip']].update(reset_frame=frame,checked_frame=a.get('checked_frame'),
+                                                       reset_revision=row['graph_revision'])
                     recovery_outcome(current,'reset:'+a['grip'])
                     self.store.event(db,key,'recovery.reset',dict(ref=ref,frame=frame))
                 return
@@ -970,7 +982,7 @@ class PlanningAgent:
                     return stop('no_legal_candidate',detail=result.get('reason','unbound_or_unchecked_route'))
                 choice=next(c for c in result['candidates'] if c['candidate_id']==path['candidate_id'])
                 if any(same_contact(old['contact'],choice) for old in book['failures'].values()
-                       if old['target']==target):
+                       if old.get('retry_target',old['target'])==target):
                     return stop('no_legal_candidate',detail='previously_failed_contact')
                 with self.store.edit(key,lease=lease) as (db,current):
                     live=current['grasp_recovery']
@@ -989,7 +1001,7 @@ class PlanningAgent:
                 await self.execute(row,lease,dict(source=retry_policy(plan['operation_plan'],target),invalidate=invalid))
             current=self.store.read(key)
             live=current['grasp_recovery']
-            if live['active']['ref']!=ref:return
+            if not live['active'] or live['active']['ref']!=ref:return
             grip=live['active'].get('retry_grip')
             if grip:
                 for op in reversed(self.history(key)):

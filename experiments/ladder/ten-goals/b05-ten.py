@@ -108,6 +108,60 @@ def replacement_target(world,view,reserved):
     if len(hits)==1:return hits[0]
 
 
+def rebind_reset(world,book,reserved):
+    """Follow a uniquely re-detected reset surface, without merging SWS tracks."""
+    active=book['active']
+    if not active or active['stage']!='plan' or world.episode!=book['episode']:return
+    sid=active['target']
+    failure=book['failures'][active['grip']]
+    checked=failure.get('checked_frame')
+    prior=world.objects.get(sid,{})
+    if (not checked or failure.get('reset_frame')!=active['frame'] or active['ref']!=failure['ref']
+            or active['frame']!=world.robot.get('artifact_id') or world.measurement(sid)
+            or prior.get('status')!='not_visible' or prior.get('session_id')!=world.session_id
+            or sid in book['completed'] or sid in book['blocked']):return
+    view=world.measurement(sid,checked)
+    if not view:return
+    # Resolve ambiguity before excluding reserved neighbours. A second match
+    # cannot become unique merely because it is another goal.
+    other=replacement_target(world,view,set())
+    if (not other or other in reserved or other in book['attempts'] or other in book['completed']
+            or other in book['blocked'] or other in book['destinations']
+            or world.canonical(other)!=other or world.measurement(other,checked)
+            or world.objects[other].get('first_seen_step',-1)<=view['step']):return
+    live=world.measurement(other)
+    if not live or world.resolve_id(live['instance_id'])!=other:return
+    for field in ('attempts','by_target','initial_views','destinations','deferred','return_visits'):
+        values=book.get(field,{})
+        if sid in values:values[other]=values.pop(sid)
+    for old in book['failures'].values():
+        if old.get('retry_target',old['target'])==sid:old['retry_target']=other
+    book['blocked'][sid]='superseded_track'
+    active['target']=other
+    return other
+
+
+def transfer_ready(kernel,key,graph,book):
+    """Only retire a rejected, unsent segment of this exact reset grip."""
+    w=kernel.world
+    if (kernel.effects.grip_operation(key,'ladder') or w.pending_plate_retreat(key)
+            or w.error or w._ended or w.robot.get('gripper_opening',0)<.95
+            or kernel.scheduler.resources.quarantined or 'UNKNOWN' in graph.states.values()
+            or graph.evidence_wait or book.get('active')):return False
+    for error in graph.errors.values():
+        if error.get('code') in ('pose_precondition','missing_current_measurement','execution_no_progress',
+                                 'perception_blocked','scene_changed_since_observation'):continue
+        details=error.get('details') or {}
+        failure=book['failures'].get(details.get('grip_operation'),{})
+        if not (error.get('code')=='precondition_failed' and details.get('command_may_have_been_sent') is False
+                and failure.get('owner')==key and failure.get('episode')==w.episode
+                and failure.get('grip')==details.get('grip_operation') and failure.get('reset_frame')
+                and failure.get('reset_revision')==graph.revision and failure.get('reset_frame')==w.robot.get('artifact_id')
+                and failure.get('outcome') in ('no_legal_candidate','grasp_attempts_exhausted',
+                                               'target_recovery_models_exhausted','recovery_no_progress')):return False
+    return True
+
+
 def untouched_slot(world,item,initial,release):
     # A track can cover a displaced neighbour during a pick and return to
     # its untouched original slot. Do not charge that slot as already placed.
@@ -206,7 +260,7 @@ class FilePolicy(PlanningAgent):
             plate=w.measurement(dst)
             # Give each original goal its turn, then revisit changed scenes.
             # Consume the visit only when the current target can actually be selected.
-            queue=[oid for oid in queue if oid not in book['completed']]
+            queue=[oid for oid in queue if oid not in book['completed'] and oid not in book['blocked']]
             if queue:
                 # Recompute after each transfer. A moving piece at risk of
                 # leaving reach still takes priority over static targets.
@@ -303,7 +357,11 @@ class FilePolicy(PlanningAgent):
             current=''.join(lines[:ids.lineno]+lines[ids.end_lineno:])
             index=len(outcomes)+1
             (self.folder/f'target-{index}.py').write_text(current)
-            feedback=await self.execute(row,lease,dict(source=current))
+            decision=dict(source=current)
+            previous=self.kernel.graphs.get(key)
+            if previous and any(f.get('reset_revision')==previous.revision for f in book['failures'].values()):
+                decision['invalidate']=[k for k,n in previous.nodes.items() if n['kind']=='call']
+            feedback=await self.execute(row,lease,decision)
             save(self.folder/f'feedback-{index}.json',feedback)
             # The old segment was rejected before dispatch. Only a Kernel-checked
             # suffix for the still-current grip can resume it, once.
@@ -331,7 +389,18 @@ class FilePolicy(PlanningAgent):
                 row=self.store.read(key)
                 book=row['grasp_recovery']
                 if row['status']=='FAILED':return
-                if book['active']:continue
+                if book['active']:
+                    if active['stage']=='reset' and book['active']['stage']=='plan':
+                        with self.store.edit(key,lease=lease) as (db,parent):
+                            other=rebind_reset(w,parent['grasp_recovery'],reserved)
+                            if other:
+                                self.store.event(db,key,'recovery.rebound',dict(original=sid,target=other,
+                                    grip=active['grip'],frame=book['active']['frame']))
+                                goals[goals.index(sid)]=other
+                                reserved.add(other)
+                                views[other]=views[sid]
+                                sid=other
+                    continue
                 if (book['failures'][active['grip']].get('outcome')=='retry_verified'
                         and active.get('plan') and self.kernel.effects.grip_operation(key,'ladder')):
                     suffix=resume_transfer(current,sid,active['plan'])
@@ -347,13 +416,8 @@ class FilePolicy(PlanningAgent):
             print('Goal',index,sid,result.get('stage'),list(graph.errors),flush=True)
             w=self.kernel.world
             w.refresh()
-            if (self.kernel.effects.grip_operation(key,'ladder') or w.pending_plate_retreat(key)
-                or w.error or w.robot.get('gripper_opening',0)<.95 or self.kernel.scheduler.resources.quarantined
-                or 'UNKNOWN' in graph.states.values() or graph.evidence_wait
-                or self.store.read(key).get('grasp_recovery',{}).get('active')):break
-            if any(e.get('code') not in ('pose_precondition','missing_current_measurement','execution_no_progress',
-                                         'perception_blocked','scene_changed_since_observation') for e in graph.errors.values()):break
             book=self.store.read(key)['grasp_recovery']
+            if not transfer_ready(self.kernel,key,graph,book):break
             await w.require_current(self.store.read(key),'transfer.outcome')
             if w._ended or w.error:break
             placed=next((o['result'] for o in reversed(self.history(key))
@@ -361,6 +425,8 @@ class FilePolicy(PlanningAgent):
                     and o['result'].get('object_id')==sid and o['result'].get('effect')=='supported_by'),{})
             failed=next(iter(graph.errors.values()),{})
             why=failed.get('code') or placed.get('reason') or result.get('stage') or 'skipped'
+            if book['blocked'].get(sid)=='no_legal_candidate':
+                why='no_feasible_observed_transfer'
             if sid not in book['completed'] and (not book['attempts'].get(sid)
                     or book['blocked'].get(sid)=='no_legal_candidate' or why=='plate_outside'):
                 latest={oid:w.measurement(oid) for oid in goals}

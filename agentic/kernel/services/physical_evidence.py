@@ -392,7 +392,7 @@ def reserve_grasp(book,target,grip,candidate,plan):
         if target!=active['target'] or active.get('plan')!=plan or active.get('retry_grip'):
             raise AgenticError('recovery_scope','Expected checked replacement plan')
     for failure in book['failures'].values():
-        if failure['target']==target and same_contact(failure['contact'],candidate):
+        if failure.get('retry_target',failure['target'])==target and same_contact(failure['contact'],candidate):
             raise AgenticError('previously_failed_contact','Change the actual grasp')
     attempts.append(grip)
     if active:active['retry_grip']=grip
@@ -452,7 +452,9 @@ def register_failure(world,owner,grip,*,event=None,verify=None):
 def accepted_feedback(row,episode):
     book=row.get('grasp_recovery',{})
     if book.get('episode')!=episode:return []
-    return [v for v in book['failures'].values() if v['owner']==row['acb_id'] and v['episode']==episode]
+    # Keep the recorded failure immutable. Project only its retry scope onto a rebound goal.
+    return [dict(v,target=v.get('retry_target',v['target'])) for v in book['failures'].values()
+            if v['owner']==row['acb_id'] and v['episode']==episode]
 
 
 def unsuccessful_grasps(history,accepted=()):

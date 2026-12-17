@@ -58,7 +58,13 @@ class Models:
                 if acb['conversation_id']!=conversation_id or owner.get('session_id')!=conversation_id:
                     raise AgenticError('unauthorized','Different ACB model session')
                 from agentic.execution.acb.context import measure, shared_messages
-                shared=shared_messages(db,acb,messages,getattr(self.kernel.world,'episode',None),
+                projected=owner.get('source')=='harness'
+                if projected:
+                    if owner.get('runtime_instance_id')!=acb.get('runtime_instance_id') or not owner.get('runtime_instance_id'):
+                        raise AgenticError('stale_attempt','Fenced Harness')
+                    if any(v['state']=='unknown' for v in acb.get('model_reservations',{}).values()):
+                        raise AgenticError('budget','Outstanding usage reconciliation')
+                shared=messages if projected else shared_messages(db,acb,messages,getattr(self.kernel.world,'episode',None),
                                        self.kernel.config.client,max_tokens or 8192,
                                        owner=owner)
                 row['shared_context']=shared is not messages

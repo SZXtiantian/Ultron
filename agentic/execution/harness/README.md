@@ -34,3 +34,28 @@ for restoration. Defaults 8 active and depth 1 are overridden to 2 and 1.
 Settled notices are consumed without redelegating the original prompt.
 No fork, external provider or physical tools. Pending work fails closed
 on restart. Advice is journaled separately from Operation receipts.
+
+## Metered provider
+
+Gateway(runtime,kernel,facts) before start enables the host transport.
+An isolated CLI has only the registered local adapter. No network, provider
+key or general invoke tool. Native Models.start owns the scheduled request,
+attempt, output cap, cancellation, reservation and actual usage. A missing
+usage receipt leaves the reservation unresolved. The role and live
+activation are taken from the owning row. Test-only offline-team can route
+child inference to the same host. Its deterministic root dispatch is not
+a billable model invocation. Normal root uses the gateway profile directly.
+An adapter exchange is serialized through private FIFOs. Use the compact
+command explicitly. Never trust a summary over the next host projection.
+
+Only host views task.read, operation.read and episode-scoped world.read
+are allowed. No raw artifact paths are requested by this provider.
+grasp.plan, placement.plan and evidence.verify can bind evidence or change
+state. They stay on the controlled execution path. No SDK device methods.
+The text bridge does not advertise arbitrary tools, image upload or
+streaming. Existing native VLM image handling stays under Models.start.
+
+For test_harness_gateway the loopback provider reports a synthetic 25+5
+per attempt. Cache hits and cost per completed physical goal unavailable.
+No actual goals completed. The 50-turn input reports exclude the separate
+compaction request from the bytes series and include it in the bill.

@@ -1,3 +1,4 @@
+import {exchange} from './ipc.mjs'
 import { installLlmReplay } from '@SOURCE@/packages/test-support/llm-replay/lib/index.js'
 import { appendFileSync } from 'node:fs'
 export const name = 'team'
@@ -53,6 +54,14 @@ export function apply(ctx, config) {
     const tools = Object.keys(options.tools ?? {})
     appendFileSync('calls.jsonl', JSON.stringify({session:id,tools})+'\n')
     if(tools.length) throw Error('forbidden tools')
+    if(process.env.ULTRON_METERED && id!==root) {
+      const job=children.get(id)
+      if(!job) throw Error('foreign session')
+      const reply=exchange({session:id,activation:job.activation_id,messages:options.messages})
+      if(reply.error) throw Error(reply.error)
+      yield* answer({advice:reply.content})
+      return
+    }
     if(id !== root) {
       const job = children.get(id)
       if(!job) throw Error('unbound child')

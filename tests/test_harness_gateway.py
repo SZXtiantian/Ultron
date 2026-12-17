@@ -1,0 +1,131 @@
+import asyncio
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import json
+import os
+from pathlib import Path
+import tempfile
+import threading
+import unittest
+from agentic.config import Config, initialize, private_write
+from agentic.kernel.runtime import Kernel
+from agentic.execution.harness.runtime import Runtime
+from agentic.execution.harness.gateway import Gateway
+
+BASE = os.getenv('ULTRON_HARNESS_BUILD')
+
+
+@unittest.skipUnless(BASE,'needs pinned SDK')
+class GatewayTests(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        tmp=tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root=initialize(Path(tmp.name))
+        self.received=received=[]
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self,*args):pass
+            def do_POST(self):
+                body=json.loads(self.rfile.read(int(self.headers['content-length'])))
+                received.append(body['messages'])
+                data=dict(choices=[dict(message=dict(content='advice'),finish_reason='stop')],
+                          usage=dict(total_tokens=30,prompt_tokens=25,completion_tokens=5))
+                self.send_response(200)
+                self.end_headers()
+                self.wfile.write(json.dumps(data).encode())
+        server=ThreadingHTTPServer(('127.0.0.1',0),Handler)
+        threading.Thread(target=server.serve_forever,daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addAsyncCleanup(asyncio.to_thread,server.shutdown)
+        path=root/'config/agentic.toml'
+        private_write(path,path.read_text().replace('https://api.deepseek.com/v1',
+            'http://127.0.0.1:'+str(server.server_port)+'/v1').replace('model = ""','model = "fake"'))
+        private_write(root/'config/secrets.env','AGENTIC_LLM_API_KEY=test')
+        self.k=Kernel(Config(root))
+        self.addAsyncCleanup(self.k.stop)
+
+    async def test_projection(self):
+        store=self.k.acbs.store
+        for mode in ('full','project','compact'):
+            key=store.create(mode,'test','pick',[],{})['acb_id']
+            lease=store.acquire(key,'host',600)
+            with store.edit(key,lease=lease) as (_,r):
+                r.update(runtime_kind='gateway',test_limit=100)
+            start=len(self.received)
+            sizes=[]
+            state={}
+            calls=0
+            for i in range(50):
+                if i in (0,25):
+                    rt=Runtime(store,key,lease,BASE)
+                    self.addAsyncCleanup(rt.dispose)
+                    g=Gateway(rt,self.k,lambda row:state,mode=='full')
+                    await rt.start()
+                state.update(step=i,payload='held' if i<25 else 'empty',
+                             evidence='frame-'+str(i),target='A' if i<25 else 'B')
+                tool=dict(request=i,tool='task.read',response=dict(state),description='scene '*32)
+                reply=await rt.run(json.dumps(tool))
+                self.assertEqual(reply['reply'],'advice')
+                messages=self.received[-1]
+                dynamic=json.loads(messages[-1]['content'])
+                self.assertEqual(dynamic['state'],state)
+                self.assertEqual(json.loads(dynamic['history'][-1]['content'][0]['text']),tool)
+                sizes.append(len(json.dumps(messages).encode()))
+                if i==20 and mode=='compact':
+                    self.assertIn('Compacted',(await rt.run('/compact'))['reply'])
+                if i in (24,49):
+                    calls+=len(g.requests)
+                    await rt.dispose()
+            r=store.read(key)
+            self.assertEqual(len(self.received)-start,calls)
+            self.assertEqual(calls,50+(mode=='compact'))
+            self.assertEqual(r['spent']['model_calls'],calls)
+            self.assertEqual(r['spent']['tokens'],30*calls)
+            print(mode,'bytes',sizes,'sum',sum(sizes),'max',max(sizes),'calls',calls)
+
+    async def test_last_call(self):
+        store=self.k.acbs.store
+        key=store.create('scoped','test','pick',[],dict(model_calls=1))['acb_id']
+        lease=store.acquire(key,'host',60)
+        rt=Runtime(store,key,lease,BASE)
+        rt.session='root'
+        with store.edit(key,lease=lease) as (_,r):
+            r.update(runtime_instance_id=rt.instance,test_limit=5)
+        from agentic.execution.harness.team import reserve
+        jobs=reserve(rt,[('recovery','task','one'),('planner','task','two')])
+        g=Gateway(rt,self.k,lambda row:dict(private='SECRET'))
+        def request(job):
+            return dict(session=job['session_id'],activation=job['activation_id'],messages=[])
+        with self.assertRaises(PermissionError):
+            await g.infer(dict(request(jobs[0]),session='wrong'))
+        results=await asyncio.gather(*(g.infer(request(job)) for job in jobs),return_exceptions=True)
+        self.assertEqual(sum(isinstance(r,dict) for r in results),1)
+        self.assertNotIn('SECRET',str(self.received))
+        self.assertEqual(len(self.received),1)
+        self.assertEqual(store.read(key)['spent']['model_calls'],1)
+
+    async def test_views(self):
+        from agentic.execution.harness.gateway import view
+        store=self.k.acbs.store
+        key=store.create('scoped','test','pick',[],{})['acb_id']
+        store.acquire(key,'host',60)
+        row=store.read(key)
+        self.assertEqual(view(self.k,row,'task.read')['current_goal'],'pick')
+        for name in ('robot.move_tip','grasp.plan','placement.plan','evidence.verify',
+                     'operation.read','world.read'):
+            with self.assertRaises(PermissionError):
+                view(self.k,row,name,operation='foreign')
+
+    async def test_metered_spawn(self):
+        from agentic.execution.harness.team import delegate
+        store=self.k.acbs.store
+        key=store.create('spawn','test','pick',[],{})['acb_id']
+        lease=store.acquire(key,'host',60)
+        with store.edit(key) as (_,r):
+            r.update(runtime_kind='offline-team',test_limit=4)
+        rt=Runtime(store,key,lease,BASE)
+        self.addAsyncCleanup(rt.dispose)
+        Gateway(rt,self.k,lambda row:{})
+        await rt.start()
+        result=await delegate(rt,[('planner','task','one'),('recovery','task','two')])
+        self.assertEqual([x['result']['advice'] for x in result],['advice']*2)
+        self.assertEqual(len(self.received),2)
+        self.assertEqual(store.read(key)['spent']['model_calls'],2)

@@ -37,6 +37,7 @@ class Runtime:
         self.proc = None
         self.lock = asyncio.Lock()
         self.closed = False
+        self.gateway = None
 
     def row(self):
         row = self.store.read(self.key)
@@ -58,12 +59,17 @@ class Runtime:
             file = HERE/name
             if self.team:
                 file = HERE/'team.yml' if name=='profile.yml' else HERE.parents[2]/'plugins/deepseek-harness/team.mjs'
+            if self.gateway and not self.team:
+                file = HERE/'gateway.yml' if name=='profile.yml' else HERE.parents[2]/'plugins/deepseek-harness/gateway.mjs'
             text = file.read_text().replace('@SOURCE@',str(src)).replace('@HOME@',str(self.root))
+            if self.gateway or self.team:
+                ipc = HERE.parents[2]/'plugins/deepseek-harness/ipc.mjs'
+                (self.root/'ipc.mjs').write_text(ipc.read_text())
             (self.root/name).write_text(text)
         return src
 
     async def receive(self):
-        line = await asyncio.wait_for(self.proc.stdout.readline(), 15)
+        line = await asyncio.wait_for(self.proc.stdout.readline(), 70 if self.gateway else 15)
         row = self.row()
         if self.closed or row['runtime_instance_id'] != self.instance:
             raise RuntimeError('fenced runtime')
@@ -85,9 +91,13 @@ class Runtime:
         with self.store.edit(self.key, lease=self.lease) as (_, r):
             r.update(runtime_instance_id=self.instance, home_ref=self.key,
                      harness_build=BUILD, runtime_status='starting')
+        if self.gateway:
+            self.gateway.start()
         node = self.base/'tools/node_modules/node/bin'
         env = dict(ULTRON_ROOT=self.session, HOME=str(self.root), TMPDIR=str(self.root/'tmp'), OPENSSL_CONF='/dev/null',
                    PYTHONPATH=str(src/'python/sdk/src'), PATH=str(node)+':/usr/bin')
+        if self.gateway:
+            env['ULTRON_METERED']='1'
         with (self.root/'worker.log').open('ab') as log:
             spawn = asyncio.create_task(asyncio.create_subprocess_exec(
                 '/opt/conda/bin/python', '-Bs', str(HERE/'worker.py'), str(src),
@@ -105,9 +115,11 @@ class Runtime:
         async with self.lock:
             self.row()
             with self.store.edit(self.key, lease=self.lease) as (_, r):
-                if r.get('test_calls',0) >= r['test_limit']:
-                    raise RuntimeError('test quota exhausted')
-                r.update(test_calls=r.get('test_calls',0)+1, runtime_status='busy')
+                if not self.gateway:
+                    if r.get('test_calls',0) >= r['test_limit']:
+                        raise RuntimeError('test quota exhausted')
+                    r['test_calls']=r.get('test_calls',0)+1
+                r['runtime_status']='busy'
             self.proc.stdin.write((json.dumps(message)+'\n').encode())
             await self.proc.stdin.drain()
             reply = await self.receive()
@@ -120,6 +132,8 @@ class Runtime:
         if self.closed:
             return
         self.closed = True
+        if self.gateway:
+            await self.gateway.close()
         if self.proc:
             self.proc.stdin.close()
             try:

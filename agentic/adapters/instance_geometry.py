@@ -560,6 +560,34 @@ def carried_returns(pts,views,original,tcp,rot,resolution,*,check_close=False,so
     return matched
 
 
+def overlapping_returns(pts,observed,samples,original,tcp,rot,resolution,opening):
+    # Only a co-moving, connected surface at the jaws can duplicate the
+    # bound live observation. Leave nearby or conflicting components external.
+    from scipy.spatial import cKDTree
+    from scipy.sparse.csgraph import connected_components
+    same=np.isin(_point_keys(pts),_point_keys(observed))
+    if same.sum()<24:return np.zeros(len(pts),bool)
+    keep=carried_returns(pts,samples,original,tcp,rot,resolution)
+    idx=np.flatnonzero(keep)
+    if not len(idx):return keep
+    tree=cKDTree(pts[idx])
+    _,labels=connected_components(tree.sparse_distance_matrix(tree,resolution,output_type='coo_matrix'),directed=False)
+    near=np.linalg.norm(pts[idx]-tcp,axis=1)<=.074*opening/2+2*resolution
+    shared=np.bincount(labels[same[idx]],minlength=len(idx))
+    keep[idx]=(shared[labels]>=24)&np.isin(labels,labels[near])
+    if keep.any():
+        # Static and moving depth rays can coincide on a tilted surface.
+        # Only extend to identical live source pixels contiguous with the
+        # confirmed surface and matching both measured poses.
+        fringe=same & (pts[:,2]>np.max(original[:,2])+resolution)
+        fringe &= cKDTree(pts[keep]).query(pts)[0]<=resolution
+        body=rot.inv().apply(pts-tcp)
+        for cloud,pos,orientation in samples:
+            fringe &= cKDTree(orientation.inv().apply(cloud-pos)).query(body)[0]<=2*resolution
+        keep |= fringe
+    return keep
+
+
 def retreat_protection(folder,xyz,model):
     # Preserve the entire measured object, not just its fitted cloud. A
     # disconnected mask island with no measured instance samples can wrongly
@@ -707,14 +735,26 @@ def check_selected_scene(store,params,load):
                     matched.append(key)
                     duplicate.append(pts[shared])
                     pts=pts[~shared]
-            if live and key in live['new']:
+            if live and len(pts) and key in live.get('moving',live['new']):
                 observed,meta=detection(store,folder.name,live['instance_id'])
                 prev=live['previous']
                 prior,old=detection(store,prev['observation_id'],prev['instance_id'])
                 if (meta['object_id']!=live['object_id'] or old['object_id']!=live['object_id']
                         or meta['step']!=params['step'] or old['step']!=params['step']-1):
                     raise ValueError('stale_grip_sample')
-                shared=repeated_grip_returns(pts,observed.points_m,prior.points_m,current.points_m,
+                shared=np.zeros(len(pts),bool)
+                ref=live.get('displaced')
+                if ref:
+                    anchor,info=detection(store,ref['frame'],ref['instance'])
+                    if info['object_id']!=meta['object_id'] or info['step']!=ref['step'] or info['step']>=old['step']:
+                        raise ValueError('stale_grip_sample')
+                    samples=[(a.points_m,np.asarray(v['position']),Rotation.from_quat(v['orientation']))
+                             for a,v in ((anchor,ref),(prior,live))]
+                    shared=overlapping_returns(pts,observed.points_m,samples,current.points_m,
+                                               start,rot,live['resolution'],live['opening'])
+                    if shared.any():matched.append(key)
+                if key in live['new']:
+                    shared |= repeated_grip_returns(pts,observed.points_m,prior.points_m,current.points_m,
                                               start,meta['support_z_m'],live['resolution'])
                 if shared.any():
                     duplicate.append(pts[shared])

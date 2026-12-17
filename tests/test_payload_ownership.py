@@ -109,6 +109,22 @@ class SwitchedTrack(unittest.TestCase):
         w.frames[2]['operation_id']='other'
         self.assertIsNone(w._carry_anchor(rel))
 
+    def test_two_labels_require_same_depth_and_co_motion_at_jaws(self):
+        from instance_geometry import overlapping_returns
+        from scipy.spatial.transform import Rotation
+        r=Rotation.identity()
+        p=np.array([[i*.001,j*.001,.01] for i in range(10) for j in range(10)])
+        tcp=np.array([0.,0.,.075])
+        live=np.vstack([p+tcp,p+tcp+[.06,0,0]])
+        frames=[(live-tcp+[0,0,h],np.array([0.,0.,h]),r) for h in (.03,.075)]
+        def select(points):
+            return overlapping_returns(live,points,frames,p,tcp,r,.005,.4)
+        self.assertTrue(select(live)[:100].all())
+        self.assertFalse(select(live)[100:].any())
+        self.assertFalse(select(live+.0003).any())
+        frames[0]=(live,frames[0][1],r)
+        self.assertFalse(select(live).any())
+
     def test_majority_unrelated_surface_is_left_external(self):
         self.assertFalse(self.matches(n=100).any())
 

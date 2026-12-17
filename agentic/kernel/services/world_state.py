@@ -1959,6 +1959,7 @@ class WorldState:
         changed=[]
         candidates={}
         newly_seen=[]
+        moving=[]
         for obj in self.objects.values():
             if (obj.get('status')!='observed' or not obj.get('visible') or not obj.get('instance')
                     or obj['artifact_id']!=self.robot['artifact_id'] or obj.get('last_seen_step')!=self.latest_device_step
@@ -1969,6 +1970,9 @@ class WorldState:
                 if (not prior and obj.get('track_id') is not None and obj.get('session_id')==self.session_id
                         and self.canonical(obj['object_id'])!=self.canonical(route['destination_id'])):
                     candidates[obj['instance']['instance_id']]=obj['object_id']
+                if (obj.get('track_id') is not None and obj.get('session_id')==self.session_id
+                        and self.canonical(obj['object_id'])!=self.canonical(route['destination_id'])):
+                    moving.append(obj['instance']['instance_id'])
                 if ('close_step' in relation and obj.get('first_seen_step',0)>relation['close_step']
                         and obj.get('session_id')==self.session_id
                         and obj.get('track_id') is not None and self.canonical(obj['object_id'])!=self.canonical(route['destination_id'])):
@@ -1990,9 +1994,25 @@ class WorldState:
                 and self.robot['gripper_opening']>.05 and self.latest_device_step>relation['close_step']+1):
             live=self.measurement(relation['subject'])
             prior=self.measurement(relation['subject'],self.frames[self.latest_device_step-1]['artifact_id'])
-            if newly_seen and live and prior and live['raw_object_id']==prior['raw_object_id']:
+            if moving and live and prior and live['raw_object_id']==prior['raw_object_id']:
+                # A stale semantic label may now duplicate the current source
+                # pixels. Check against an independently displaced source view.
+                displaced=None
+                for step in range(self.robot['step']-1,relation['close_step'],-1):
+                    f=self.frames.get(step)
+                    if not f or not .05<f['gripper_opening']<.95:break
+                    if abs(f['gripper_opening']-self.robot['gripper_opening'])>=.08:break
+                    if (step==self.latest_device_step-1 or math.dist(f['tcp_position_m'],self.robot['tcp_position_m'])<4*resolution):continue
+                    prev=self.measurement(relation['subject'],f['artifact_id'])
+                    if not prev:continue
+                    if prev['raw_object_id']!=live['raw_object_id']:break
+                    displaced=dict(instance=prev['instance_id'],step=step,frame=f['artifact_id'],
+                                   position=f['tcp_position_m'],orientation=f['tcp_orientation_xyzw'])
+                    break
+                last=self.frames[self.robot['step']-1]
                 args.update(live_source=dict(instance_id=live['instance_id'],object_id=live['raw_object_id'],
-                    previous=prior,resolution=resolution,new=newly_seen),
+                    previous=prior,resolution=resolution,new=newly_seen,moving=moving,displaced=displaced,
+                    position=last['tcp_position_m'],orientation=last['tcp_orientation_xyzw'],opening=self.robot['gripper_opening']),
                     allow_carry_revision=not relation.get('carry_revision'))
             elif not live:
                 # A label can switch to an already existing track. Keep both

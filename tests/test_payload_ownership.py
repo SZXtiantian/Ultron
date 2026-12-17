@@ -45,7 +45,7 @@ class SwitchedTrack(unittest.TestCase):
         self.assertFalse(evaluate(p+[.05,0.,0.]).any())
 
     def test_unverified_lift_needs_bound_source_and_two_distinct_views(self):
-        w=NS(robot=dict(step=4,gripper_opening=.4))
+        w=NS(robot=dict(step=4,gripper_opening=.4,tcp_position_m=[0,0,.075]))
         w.frames={j:dict(tcp_position_m=[0,0,z],tcp_orientation_xyzw=[0,0,0,1],
                          gripper_opening=.4,artifact_id=str(j))
                   for j,z in enumerate((0,.02,.025,.06,.075))}

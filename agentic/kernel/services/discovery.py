@@ -407,7 +407,8 @@ class Discovery:
                                     try:world.resource(item['resource_handle'],op.task_id)
                                     except (ValueError,OSError):continue
                                     reserve.append(item['instance_id'])
-                                if reserve:ref=dict(ref,reserve=sorted(set(reserve)))
+                                if book.get('destinations',{}).get(target)==dst:
+                                    ref=dict(ref,reserve=sorted(set(reserve)))
                             if ref:feedback['_plate_reference']=ref
                         if _name=='placement.plan' and world:
                             try:

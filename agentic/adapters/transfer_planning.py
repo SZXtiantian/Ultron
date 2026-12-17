@@ -106,11 +106,49 @@ def _natural_sites(dst, target, obstacle,center_hint=None):
     return sorted(sites,key=lambda v:v[0])
 
 
-def reserve_plate_space(sites,dst,target,points,remaining,cell):
+def support_margins(cloud,height_at,cell):
+    """Static ranking from measured returns, not a release or retention test.
+
+    Approximate mass by uniformly weighted surface voxels. At each small tilt
+    the first contact is where the cloud-to-scene vertical gap is least.
+    Degenerate / unseen contacts cannot establish positive support.
+    """
+    center=cloud.mean(axis=0)
+    result=[]
+    for tilt in ([0.,0.,0.],[5.,0.,0.],[-5.,0.,0.],[0.,5.,0.],[0.,-5.,0.]):
+        rotated=Rotation.from_rotvec(np.deg2rad(tilt)).apply(cloud-center)
+        terrain=height_at(rotated[:,:2]+center[:2])
+        visible=np.isfinite(terrain)
+        if not visible.any():continue
+        gap=rotated[:,2]-terrain
+        close=visible & (gap<=gap[visible].min()+cell)
+        hull=cv2.convexHull(rotated[close,:2].astype('float32'))
+        result.append(cv2.pointPolygonTest(hull,(0.,0.),True) if cv2.contourArea(hull) else 0.)
+    return result
+
+
+def plate_headings(target,free,cell):
+    """Keep the measured resting face. Align its long axis with a free strip."""
+    yield 0.,target
+    from dataclasses import replace
+    _,labels,stats,_=cv2.connectedComponentsWithStats(free)
+    xy=np.argwhere(labels==1+np.argmax(stats[1:,cv2.CC_STAT_AREA]))
+    if len(xy)<3:return
+    values,vectors=np.linalg.eigh(np.cov(xy.T))
+    if np.diff(np.sqrt(np.maximum(values,0)))[0]<1:return
+    heading=math.atan2(*vectors[::-1,-1])
+    delta=math.remainder(heading-target.yaw_rad,math.pi)
+    if abs(delta)*max(target.extent_m[:2])/2<cell:return
+    rotated=Rotation.from_euler('z',delta).apply(target.points_m-target.center_m)
+    yield delta,replace(target,points_m=rotated+target.center_m,yaw_rad=target.yaw_rad+delta)
+
+
+def reserve_plate_space(sites,dst,target,points,remaining,cell,*,obstacle=None,center_hint=None):
     """Compare the existing sites by support now and room for later drops.
     This is a ranking hint only. No synthetic points enter collision or release.
     """
-    if not remaining or len(sites)<2 or cell<=0:return sites,[]
+    orient=obstacle is not None
+    if not (remaining or orient) or len(sites)<2 or cell<=0:return sites,[]
     floor=dst.points_m
     z=np.quantile(floor[:,2],.1)
     floor=floor[np.abs(floor[:,2]-z)<=cell,:2]
@@ -145,25 +183,50 @@ def reserve_plate_space(sites,dst,target,points,remaining,cell):
         total=count(free)
         if total:return count,total
     future=list(filter(None,(choices(item) for item in remaining)))
-    body=offsets(target)
+    # Each cell retains the highest measured surface, including existing
+    # objects. Missing depth does not create a supporting surface.
+    surface=np.full(tuple(shape),-np.inf)
+    pixels=grid(points[:,:2])
+    use=np.all((pixels>=0)&(pixels<shape),axis=1)
+    np.maximum.at(surface,tuple(pixels[use].T),points[use,2])
     margin=cv2.distanceTransform(free,cv2.DIST_L2,5)*cell
     rows=[]
-    for site in sites:
-        cost,xy,top,edge=site
-        at=body+grid(xy)
-        after=free.copy()
-        inside=paint(after,at,0)
-        clear=(int(free.sum())-int(after.sum()))/len(body)
-        room=[count(after)/total for count,total in future]
-        # For equally clear sites, avoid taking the last flat slot of any
-        # pending body. Then prefer clearance against roll and more options.
-        gap=float(margin[tuple(at.T)].min()) if inside==len(body) else 0.
-        buffer=min(target.extent_m[1:])/2
-        tightest=min(room,default=1.)
-        key=(clear,tightest>0,gap>=buffer,tightest,sum(room),-cost)
-        rows.append((key,site,dict(center_m=xy.tolist(),clear_fraction=clear,
-                    margin_m=gap,remaining_fit_fractions=room)))
+    headings=plate_headings(target,free,cell) if orient else [(0.,target)]
+    for turn,item in headings:
+        candidates=sites if not turn else _natural_sites(dst,item,obstacle,center_hint)
+        body=offsets(item)
+        relative=item.points_m-item.center_m
+        _,take=np.unique(np.rint(relative/cell),axis=0,return_index=True)
+        cloud=relative[take]
+        for site in candidates:
+            cost,xy,top,edge=site
+            at=body+grid(xy)
+            after=free.copy()
+            inside=paint(after,at,0)
+            clear=(int(free.sum())-int(after.sum()))/len(body)
+            room=[count(after)/total for count,total in future]
+            gap=float(margin[tuple(at.T)].min()) if inside==len(body) else 0.
+            def height_at(offset):
+                indices=grid(offset+xy)
+                valid=np.all((indices>=0)&(indices<shape),axis=1)
+                heights=np.full(len(indices),-np.inf)
+                heights[valid]=surface[tuple(indices[valid].T)]
+                return heights
+            margins=support_margins(cloud,height_at,cell)
+            supported=sum(m>=cell for m in margins)
+            tightest=min(room,default=1.)
+            # Prefer flat, robust landings before reserving future positions.
+            # The same number of IK candidates and all original checks remain.
+            key=(clear==1.,supported,clear,tightest>0,gap>=min(target.extent_m[1:])/2,
+                 tightest,sum(room),-abs(turn),-cost)
+            rows.append((key,site,dict(center_m=xy.tolist(),clear_fraction=clear,
+                        margin_m=gap,remaining_fit_fractions=room,turn_rad=turn,
+                        support_margins_m=margins)))
     rows.sort(key=lambda x:x[0],reverse=True)
+    # Keep the best original heading as a fallback for reachability.
+    best=next(i for i,r in enumerate(rows) if not r[2]['turn_rad'])
+    if best>=len(sites):rows[len(sites)-1]=rows[best]
+    rows=rows[:len(sites)]
     return [row[1] for row in rows],[row[2] for row in rows]
 
 
@@ -186,7 +249,7 @@ def plate_entry_height(target,xy,points,surface):
 
 
 def _natural_paths(result,info,target,dst,dst_info,scene,model,stamp,control,start,start_rot,
-                   next_obj,motion_audit,held=None,retry=False,center_hint=None,reserve=(),resolution=.005):
+                   next_obj,motion_audit,held=None,retry=False,center_hint=None,reserve=None,resolution=.005):
     from observed_collision import ObservedCollision
     from transfer_routes import refine_paths
     from collections import Counter
@@ -194,9 +257,10 @@ def _natural_paths(result,info,target,dst,dst_info,scene,model,stamp,control,sta
         scene.held_points if held else target.points_m,protected=scene.protected if held else None)
     sites=_natural_sites(dst,target,collision,center_hint)
     layout=[]
-    if not held and reserve and is_plate(dst.name):
-        sites,layout=reserve_plate_space(sites,dst,target,collision.points,reserve,resolution)
-    if retry and len(sites)>1:sites=sites[1:]
+    if not held and reserve is not None and is_plate(dst.name):
+        sites,layout=reserve_plate_space(sites,dst,target,collision.points,reserve,resolution,
+                                          obstacle=collision,center_hint=center_hint)
+    if retry and len(sites)>1:sites,layout=sites[1:],layout[1:]
     if not held and is_plate(dst.name):
         sites=[(cost,xy,plate_entry_height(target,xy,collision.points,z),edge)
                for cost,xy,z,edge in sites]
@@ -222,18 +286,22 @@ def _natural_paths(result,info,target,dst,dst_info,scene,model,stamp,control,sta
         # Put both the lowest payload point and the opening fingers above the
         # measured scene. Keep the detector's 3 mm margin and arrival tolerance.
         low=min(bottom-tip[2],finger_low)
-        def pose(p):
-            return dict(position_m=p.tolist(),orientation_xyzw=rot.as_quat().tolist(),speed_scale=1.)
-        for _,xy,surface,edge in sites:
-            release=np.r_[xy-offset[:2],surface+.003+.005+MIN_ABOVE_SUPPORT_M-low]
+        def pose(p,orientation=rot):
+            return dict(position_m=p.tolist(),orientation_xyzw=orientation.as_quat().tolist(),speed_scale=1.)
+        for index,(_,xy,surface,edge) in enumerate(sites):
+            turn=layout[index]['turn_rad'] if layout else 0.
+            yaw=Rotation.from_euler('z',turn)
+            end=yaw*rot if turn else rot
+            release=np.r_[xy-yaw.apply(offset)[:2],surface+.003+.005+MIN_ABOVE_SUPPORT_M-low]
             transit=release.copy()
             transit[2]+=PLACE_CLEARANCE_M
             path=dict(strategy='natural',candidate_index=rank,candidate_id=c.get('candidate_id'),
                       object_id=info['object_id'],destination_id=dst_info['object_id'],observation_id=frame,
-                      open_steps=3,transit=pose(transit),release=pose(release),
+                      open_steps=3,transit=pose(transit,end),release=pose(release,end),
                       drop=dict(center_xy_m=xy.tolist(),edge_distance_m=edge,obstacle_z_m=surface,
                                 bottom_z_m=float(release[2]+bottom-tip[2]),finger_z_m=float(release[2]+finger_low),
                                 bottom_gap_m=float(release[2]+bottom-tip[2]-surface)))
+            if layout:path['drop']['support_rank']=index
             if is_plate(dst.name):path['plate_destination']=True
             if held:
                 path.update(resume_from=pose(start),grip_operation_id=held['grip_operation_id'],
@@ -572,7 +640,8 @@ def complete_plans(store,args,info,target,scene,model,stamp,result,*,expanded=Fa
                 reserve.append(other)
         paths,search=_natural_paths(result,info,target,dst,dst_info,scene,model,stamp,control,
                                     start,start_rot,next_obj,motion_audit,retry=args.get('retry_release',False),
-                                    center_hint=hint,reserve=reserve,resolution=ref.get('resolution',.005))
+                                    center_hint=hint,reserve=reserve if "reserve" in ref else None,
+                                    resolution=ref.get('resolution',.005))
         if not paths:
             return dict(status="UNKNOWN",reason="no_feasible_observed_transfer",observation_id=frame,
                         instance_id=info["instance_id"],candidates=[],placement_search=search,
@@ -765,9 +834,17 @@ def _select(paths,result,args,control,start_rot,guarded,target=None):
         paths=paths[:args.get("top_k",3)]
         paths=prefer_upright_plate(paths,result['candidates'])
         balanced_plate_contact(paths,result['candidates'],target)
-        # Stable partition within the already checked shortlist. Keep the
-        # original order if every route has the same exit limitation.
         paths.sort(key=lambda path:path.get('_extended_exit',False))
+        if paths and 'support_rank' in paths[0].get('drop',{}):
+            # Only trade comparable contacts for better supported placements.
+            first=result['candidates'][paths[0]['candidate_index']]
+            sample=(first.get('robustness') or {}).get('quality_samples') or []
+            low=first['reliability_score']-(float(np.std(sample)) if sample else 0.)
+            eligible=[i for i,p in enumerate(paths)
+                      if p.get('_extended_exit')==paths[0].get('_extended_exit')
+                      and result['candidates'][p['candidate_index']]['reliability_score']>=low]
+            best=min(eligible,key=lambda i:paths[i]['drop']['support_rank'])
+            paths.insert(0,paths.pop(best))
     for path in paths:path.pop('_extended_exit',None)
     for path in paths:
         path["source_rank"]=path["candidate_index"]

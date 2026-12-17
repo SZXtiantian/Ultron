@@ -62,6 +62,66 @@ class FootprintOnly(unittest.TestCase):
         self.assertIs(ranked[0],sites[0])
         self.assertIs(tp.reserve_plate_space(*args,self.floor,[],.005)[0],sites)
 
+    def test_support_uses_contacts_not_outline_or_category(self):
+        cloud=plates.grid(range(-16,17,4),range(-16,17,4))
+        flat=tp.support_margins(cloud,lambda xy:np.zeros(len(xy)),.005)
+        self.assertGreater(min(flat),.005)
+        # Same footprint, but only the left edge rests on a raised ledge.
+        ledge=tp.support_margins(cloud,lambda xy:.02*(xy[:,0]<-.006),.005)
+        self.assertLess(max(ledge),0.)
+        self.assertEqual(tp.support_margins(cloud,lambda xy:np.full(len(xy),-np.inf),.005),[])
+
+    def test_reorient_for_measured_strip_keep_original_and_bound_search(self):
+        from ladder_geometry import Detection
+        cloud=plates.grid(range(-30,31),range(-6,7),.01)
+        target=Detection('unknown',cloud.mean(0),np.array([.06,.012,.01]),0.,.01,cloud)
+        plate=NS(points_m=self.floor,top_m=.004,name='plate')
+        scene=self.floor.copy()
+        scene[np.abs(scene[:,0])>.021,2]=.025
+        obstacle=NS(points=scene)
+        old=tp._natural_sites(plate,target,obstacle)
+        ranked,log=tp.reserve_plate_space(old,plate,target,scene,[],.005,obstacle=obstacle)
+        self.assertEqual(len(ranked),len(old))
+        self.assertAlmostEqual(abs(log[0]['turn_rad']),np.pi/2)
+        self.assertEqual(log[0]['clear_fraction'],1.)
+        self.assertTrue(any(not row['turn_rad'] for row in log))
+        np.testing.assert_array_equal(cloud,target.points_m)
+        self.assertEqual(target.yaw_rad,0.)
+
+    def test_new_heading_rotates_tcp_offset_and_rechecks_open(self):
+        from ladder_geometry import Detection
+        from scipy.spatial.transform import Rotation
+        points=plates.grid(range(-30,31),range(-6,7),.01)
+        load=Detection('unit',points.mean(0),np.array([.06,.012,.01]),0.,.01,points)
+        plate=NS(points_m=self.floor,top_m=.004,name='plate')
+        points=self.floor.copy()
+        points[np.abs(points[:,0])>.021,2]=.025
+        seen=[]
+        def check(q,opening):
+            seen.append(opening)
+            return True
+        obstacle=NS(points=points,removed={},arm_clear=check,payload_clear=lambda *a:True,
+                    poses=lambda *a:{'finger':np.eye(4)},meshes={'finger':[np.zeros((1,3))]})
+        model=NS(urdf='test',current=np.zeros(6),bounds=(-np.ones(6),np.ones(6)),
+                 solve_rotation=lambda p,r,seed:dict(status='FEASIBLE',joints_rad=[p[2]]*6,
+                     translation_error_m=0.,rotation_error_rad=0.))
+        stamp=dict(proprioception=dict(workspace_min_m=[-1.]*3,workspace_max_m=[1.]*3))
+        c=dict(position_m=[.01,0.,.01],orientation_xyzw=[0,0,0,1],
+               approach_m=[.01,0.,.08],inspection_m=[.01,0.,.085])
+        with patch('observed_collision.ObservedCollision',return_value=obstacle):
+            paths,search=tp._natural_paths(dict(candidates=[c]),dict(observation_id='f',object_id='x'),
+                 load,plate,dict(object_id='y'),None,model,stamp,dict(max_step_m=.04),
+                 np.zeros(3),Rotation.identity(),None,None,reserve=[])
+        path,=paths
+        pose=path['transit']
+        angle=Rotation.from_quat(pose['orientation_xyzw'])
+        self.assertAlmostEqual(angle.magnitude(),np.pi/2)
+        np.testing.assert_allclose((pose['position_m']+angle.apply([-.01,0,0]))[:2],
+                                   path['drop']['center_xy_m'],atol=1.e-10)
+        self.assertEqual(path['inspection']['orientation_xyzw'],[0,0,0,1])
+        self.assertEqual(path['opening_samples'],17)
+        self.assertIn(.5,seen)
+
     def test_flat_tool_checks_entry_corridor_before_pick(self):
         tool=NS(points_m=self.body,center_m=np.zeros(3),extent_m=[.100,.020,.010])
         site=np.array([.25,0.])

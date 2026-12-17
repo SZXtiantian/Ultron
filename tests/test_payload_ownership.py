@@ -327,6 +327,28 @@ class PayloadTests(unittest.TestCase):
         self.assertIs(outside['other'],mix)
         self.assertEqual(links[0]['points'],40)
 
+    def test_merged_target_mask_requires_two_links_and_keeps_unmatched_geometry(self):
+        from scipy.spatial import cKDTree
+        from instance_geometry import mixed_arm_mask
+        from unittest.mock import patch
+        import observed_collision
+        arm=np.array([[.001*i,0.,.19] for i in range(40)])
+        hand=arm+[0.,.02,-.06]
+        mesh=lambda pts:(pts,None,cKDTree(pts))
+        fk=NS(meshes=dict(wrist_link=mesh(arm),gripper_link=mesh(hand)),
+              poses=lambda q,o:dict(wrist_link=np.eye(4),gripper_link=np.eye(4)))
+        model=NS(current=[],opening_fraction=.5,urdf='robot')
+        outside=hand+[0.,.0031,0.]
+        mix=np.vstack([arm,hand,outside])
+        with patch.object(observed_collision,'ObservedCollision',return_value=fk),patch.object(
+                observed_collision,'robot_meshes',return_value=([],{},set())):
+            clean,records=mixed_arm_mask(dict(single=arm,merged=mix),model)
+            self.assertEqual([r['points'] for r in records],[80])
+            np.testing.assert_array_equal(clean['merged'],outside)
+            np.testing.assert_array_equal(clean['single'],arm)
+            model.opening_fraction=None
+            self.assertEqual(mixed_arm_mask(dict(merged=mix),model)[1],[])
+
     def test_multi_link_label_retains_foreign_points_and_checks_edge_motion(self):
         from scipy.spatial import cKDTree
         from scipy.spatial.transform import Rotation

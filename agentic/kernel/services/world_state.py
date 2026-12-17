@@ -2004,10 +2004,20 @@ class WorldState:
         if (changed and route.get('plate_destination') and 'contact' in route
                 and relation['monitor_status'] in ('OCCLUDED','CONSISTENT')
                 and self.robot['gripper_opening']>.05 and self.latest_device_step>relation['close_step']+1):
-            if not payload and relation.get('lift_operation') and self.robot.get('operation_id')==relation['lift_operation']:
+            sample=relation.get('carry_sample') or {}
+            continued=(stage=='transit' and sample.get('grip')==relation['grip_operation_id']
+                       and sample.get('instances') and sample['step']>relation['close_step']
+                       and sample['frame']==self.frames.get(sample['step'],{}).get('artifact_id')
+                       and self.frames[sample['step']]['operation_id']==relation.get('lift_operation')
+                       and all(self.frames.get(k,{}).get('operation_id')==self.robot['operation_id']
+                               and .05<self.frames[k]['gripper_opening']<.95
+                               for k in range(sample['step']+1,self.robot['step']+1)))
+            if ((not payload or not payload.get('source_registered')) and relation.get('lift_operation')
+                    and (self.robot.get('operation_id')==relation['lift_operation'] or continued)):
                 close=self.frames[relation['close_step']]
                 refs=[]
-                for step in range(self.robot['step']-1,close['step'],-1):
+                end=sample['step'] if continued else self.robot['step']
+                for step in range(end-1,close['step'],-1):
                     f=self.frames.get(step)
                     if (not f or f['operation_id']!=relation['lift_operation'] or f['camera_id']!=self.robot['camera_id']
                             or not .05<f['gripper_opening']<.95):break

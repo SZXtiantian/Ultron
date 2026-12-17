@@ -756,6 +756,36 @@ def lifted_surface(store,params,load,groups,original,tcp,rot):
     return dict(zip(groups,np.split(own,np.cumsum(list(map(len,groups.values())))[:-1])))
 
 
+def mixed_arm_mask(groups,model):
+    # Require a measured multi-link image of the robot. Let the ordinary
+    # self filter handle only exact FK hits, never a whole object mask.
+    from types import SimpleNamespace
+    from observed_collision import ObservedCollision,robot_meshes
+    empty=np.empty((0,3))
+    if not groups or model.opening_fraction is None:return groups,[]
+    fk=ObservedCollision(model.urdf,model,SimpleNamespace(points=empty),empty)
+    poses=fk.poses(model.current,model.opening_fraction)
+    surfaces={name:(mesh[2],.003) for name,mesh in fk.meshes.items()}
+    surfaces.update({name:(tree,.001) for name,tree in robot_meshes(model.urdf,visual_only=True)[1].items()})
+    clean={}
+    records=[]
+    for key,pts in groups.items():
+        hits={}
+        matched=np.zeros(len(pts),bool)
+        for name,(tree,tol) in surfaces.items():
+            if name not in poses:continue
+            pose=poses[name]
+            local=(pts-pose[:3,3])@pose[:3,:3]
+            hit=tree.query(local,distance_upper_bound=tol)[0]<tol
+            if hit.sum()>=24:hits[name]=int(hit.sum())
+            matched |= hit
+        if len(hits)>1 and 'wrist_link' in hits and 'gripper_link' in hits:
+            records.append(dict(instance=key,links=hits,points=int(matched.sum())))
+            clean[key]=pts[~matched]
+        else:clean[key]=pts
+    return clean,records
+
+
 def check_selected_scene(store,params,load):
     """Revalidate a selected suffix, using this exposure's depth and measured joints."""
     from ladder_kinematics import WidowXModel
@@ -786,6 +816,26 @@ def check_selected_scene(store,params,load):
     from observed_collision import ObservedCollision
     groups={k:detection(store,folder.name,k)[0].points_m for k in params.get('changed_instances',[])}
     changes,links=external_instances(groups,model)
+    sample=params.get('payload')
+    prepared=lifted=None
+    if sample and params.get('lift_depth') and not sample.get('source_registered'):
+        # A merged wrist + load mask can easily pass co-motion. If the
+        # source mask itself contains the arm, re-partition its actual pixels
+        # together with all changed masks. Without a confirmed moving surface
+        # keep the original conservative collision outcome.
+        prepared=payload_scene(store,folder.name,xyz,stamp,sample,params['grip_operation_id'])
+        combined=dict(changes)
+        for member in sample['members']:
+            key=member['instance_id']
+            combined[key]=detection(store,folder.name,key)[0].points_m
+        filtered,hits=mixed_arm_mask(combined,model)
+        if any(h['instance']==sample['members'][0]['instance_id'] for h in hits):
+            lift=lifted_surface(store,params,load,filtered,current.points_m,start,rot)
+            if lift and lift[sample['members'][0]['instance_id']].sum()>=24:
+                lifted=lift
+                params=dict(params,payload=None)
+                changes=filtered
+                links.extend(hits)
     if params.get('unloaded_plate_retreat'):
         if params['stage']!='retreat':raise ValueError('invalid_unloaded_stage')
         end=np.asarray(route['retreat']['position_m'])
@@ -797,7 +847,7 @@ def check_selected_scene(store,params,load):
         protected,links=retreat_protection(folder,xyz,model)
         obstacle=ObservedCollision(model.urdf,model,scene,np.empty((0,3)),protected=protected)
     elif params.get('payload'):
-        current,scene=payload_scene(store,folder.name,xyz,stamp,params['payload'],params['grip_operation_id'])
+        current,scene=prepared or payload_scene(store,folder.name,xyz,stamp,params['payload'],params['grip_operation_id'])
         # Both fixed and replanned suffixes are based at the measured TCP.
         route['resume_from']=dict(position_m=start.tolist(),orientation_xyzw=rot.as_quat().tolist())
         if params.get('changed_instances'):
@@ -837,7 +887,7 @@ def check_selected_scene(store,params,load):
         external=[]
         duplicate=[]
         matched=[]
-        lifted=lifted_surface(store,params,load,changes,current.points_m,start,rot)
+        if lifted is None:lifted=lifted_surface(store,params,load,changes,current.points_m,start,rot)
         for key,pts in changes.items():
             if key in lifted and lifted[key].any():
                 duplicate.append(pts[lifted[key]])

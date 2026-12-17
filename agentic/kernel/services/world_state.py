@@ -1168,6 +1168,28 @@ class WorldState:
                                     ('step','object_id','observation_id','center_m','extent_m')})
             return ref
 
+    def released_surface(self,owner,key,release,frame):
+        """Only an owned post-open surface can anchor stationary depth in a later frame."""
+        if (not release.get('open_confirmed') or frame!=self.robot['artifact_id']
+                or release['episode']!=self.episode or release['owner']!=owner
+                or self.latest_device_step!=self.latest_perception_step
+                or owner not in self._scene_readers):return
+        oid=self.resolve_id(key)
+        if not oid or self.measurement(oid):return
+        if self.relations.get((oid,'held_by','gripper'),{}).get('plate_release',{}).get('operation')!=release['operation']:return
+        for step in range(self.latest_device_step-1,release['step']-1,-1):
+            stamp=self.frames.get(step)
+            if not stamp or self._motion_owners.get(stamp.get('operation_id'))!=owner:return
+            item=self.measurement(oid,stamp['artifact_id'])
+            if not item:continue
+            rec=self.resources[item['resource_handle']]
+            if (rec.episode!=self.episode or rec.session_id!=self.session_id or rec.owner_acb not in (None,owner)
+                    or rec.artifact!=stamp['artifact_id'] or rec.instance!=item['instance_id']
+                    or rec.producer_object!=item['raw_object_id']
+                    or self._instance_data(rec.artifact,rec.instance)[1]!=rec.metadata_digest):return
+            return dict(instance_id=rec.instance,observation_id=rec.artifact,object_id=rec.producer_object,
+                        name=item['name'],stationary_only=True)
+
     def pending_plate_retreat(self,owner):
         for rel in self.relations.values():
             ref=rel.get('plate_release')
@@ -1381,7 +1403,7 @@ class WorldState:
                   _plate_reference=self.plate_reference(op.task_id,route['destination_id']),
                   _held=dict(grip_operation_id=grip,payload=sample,plate_overlap=threshold,
                              reached_transit=transit,registered_grip=registration))
-        if (transit and sample and not relation.get('carry_revision') and not relation.get('placement_operation')
+        if (sample and not relation.get('carry_revision') and not relation.get('placement_operation')
                 and not sample.get('projection_only')):
             args.update(correct_transit=route,urdf=self.kernel.config.vision['kinematics_urdf'])
         result=await cpu_geometry(self.kernel.config.vision['geometry_python'],self.root/'var/data/photos',args)
@@ -1927,6 +1949,8 @@ class WorldState:
                 if views:
                     args.update(close_views=views,resolution=resolution,
                                 allow_carry_revision=not relation.get('carry_revision'))
+        if payload and not relation.get('carry_revision') and not relation.get('placement_operation'):
+            args['allow_carry_revision']=True
         check=await cpu_geometry(self.kernel.config.vision['geometry_python'],self.root/'var/data/photos',args)
         if (payload or args.get('live_source') or args.get('carry_views') or args.get('close_views')) and (self.retention(op.task_id,relation['grip_operation_id']) is not relation
                         or self.robot['artifact_id']!=args['before']):

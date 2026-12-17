@@ -78,6 +78,12 @@ def refine_paths(paths,candidates,target,scene,model,stamp,control,start,start_r
                 via=np.r_[probe[:2],upper[2]] if upper[2]>probe[2]+1e-6 else None
                 options=[(via,upper)]
                 if via is not None:options.append((None,upper))
+                # A measured landing column can be below the inspection lift.
+                # Prefer one checked diagonal transfer, with the same 20 mm
+                # transit clearance over the measured drop. Never append a descent.
+                if (plan.get('plate_destination') and plan.get('drop') and not held
+                        and dst[2]<probe[2] and dst[2]>plan['drop']['obstacle_z_m']):
+                    options.insert(0,(None,dst))
             for via,transit in options:
                 for retreat_dir in retreat_dirs:
                     # Keep the calibrated contact approach unchanged when a shorter standoff is not verified.

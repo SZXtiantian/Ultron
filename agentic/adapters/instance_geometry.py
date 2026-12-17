@@ -150,6 +150,7 @@ def resolve_instance(store, frame, key, tracks, image, xyz, load, segment):
     from instance_tracking import stationary_mask
     stationary=None if track.get('carry') else stationary_mask(store,source,image,xyz,stamp,load)
     if stationary is None:
+        if track.get('stationary_only'):raise ValueError('released_surface_unconfirmed')
         region,association=project_track(store,source,image,xyz,stamp,load,track.get("carry"))
         info=measure(store,dict(before=frame,target=region),image,xyz,segment)
     else:
@@ -750,9 +751,14 @@ def check_selected_scene(store,params,load):
                 payload=getattr(scene,'payload_stats',None),
                 reason='checked_current_scene' if ok else next(iter(rejected),'path_not_feasible'))
     if links:result['robot_surfaces']=links
-    if (not ok and len(obstacles)==2 and params.get('allow_carry_revision')
+    if (not ok and (len(obstacles)==2 or params.get('payload')) and params.get('allow_carry_revision')
             and params['stage'] in ('clearance','transit') and route.get('plate_destination')
             and not route.get('plate_action')):
+        if params.get('payload'):
+            # The old path was checked against a delta. A different route
+            # needs the complete current scene, not just changed instances.
+            _,full=payload_scene(store,folder.name,xyz,stamp,params['payload'],params['grip_operation_id'])
+            obstacles.append(ObservedCollision(model.urdf,model,full,full.held_points,protected=full.protected))
         # Never dispatch the rejected command. Check a bounded replacement
         # from the measured pose against both the pickup and the live change set.
         from control_cost import interpolation_fits

@@ -17,7 +17,7 @@ sys.path.insert(0,str(SRC))
 from agentic.config import Config,initialize
 from agentic.kernel.runtime import Kernel
 from agentic.kernel.taskgraph import TaskGraph
-from agentic.execution.acb.planning import PlanningAgent
+from agentic.execution.acb.planning import PlanningAgent, transfer_evidence, revisit_transfer, tabletop_match
 from agentic.execution.native_ir import compile_graph
 
 
@@ -141,8 +141,7 @@ class FilePolicy(PlanningAgent):
             book.setdefault('destinations',{}).update(dict.fromkeys(goals,dst))
         lines=source.splitlines(True)
         outcomes=[]
-        # A temporary contact collision must not permanently discard an
-        # unattempted object. Revisit it once, after an independent transfer.
+        # Revisit a deferred goal only after the relevant physical state changes.
         # Do the nearest row first, before drift leaves too little reach.
         # Break ties by policy order and keep long tools ahead of compact items.
         views={sid:self.kernel.world.measurement(sid) for sid in goals}
@@ -153,34 +152,82 @@ class FilePolicy(PlanningAgent):
             length,width=view['extent_m'][:2]
             if view['center_m'][0]-nearest<width and length>2*width:return 0
             return 1 if length>2*width else 2
+        w=self.kernel.world
+        tol=self.kernel.catalog.get('robot.move_tip').metadata['physical_contract']['position_resolution_m']
+        with self.store.edit(key,lease=lease) as (_,parent):
+            book=parent['grasp_recovery']
+            book.setdefault('initial_views',views)
+            book['pose_resolution']=tol
+            book.setdefault('deferred',{})
+            book.setdefault('return_visits',{})
         queue=sorted(goals,key=priority)
-        deferred={}
-        attempted_again=set()
         reserved=set(goals)
-        while queue or set(deferred)-attempted_again:
+        reason='unresolved_action'
+        while True:
             row=self.store.read(key)
+            if time.time()>=row['deadline'] or w._ended:
+                reason='episode_limit'
+                break
+            await w.require_current(row,'transfer.select')
+            if w.error or w._ended:
+                reason='scene_unavailable'
+                break
             book=row['grasp_recovery']
-            # Return to deferred work as soon as the scene has changed, while
-            # the target is still within reach. Never reset its attempt ledger.
-            sid=next((k for k,prior in deferred.items() if k not in attempted_again
-                      and set(book['completed'])-prior),None)
-            if sid is None:
-                if not queue:break
-                sid=queue.pop(0)
-            if sid in deferred:
-                attempted_again.add(sid)
-                if not retry_unattempted(book,sid,deferred[sid]):
-                    with self.store.edit(key,lease=lease) as (db,parent):
-                        if not revisit_no_candidate(parent['grasp_recovery'],sid,deferred[sid]):continue
-                        self.store.event(db,key,'recovery.scene_reopened',dict(target=sid))
-            if time.time()>=row['deadline'] or self.kernel.world._ended:break
-            w=self.kernel.world
-            live=w.measurement(sid)
+            observed={oid:w.measurement(oid) for oid in goals}
+            plate=w.measurement(dst)
+            # Give each original goal its turn, then revisit changed scenes.
+            # Consume the visit only when the current target can actually be selected.
+            queue=[oid for oid in queue if oid not in book['completed']]
+            if queue:
+                sid=next((oid for oid in queue if tabletop_match(views.get(oid),observed[oid],tol)),queue[0])
+                queue.remove(sid)
+            else:
+                # Recheck at most once per release. Only direct evidence of a
+                # misplaced, now independently visible body can reopen a pick.
+                for oid in goals:
+                    item=observed[oid]
+                    if not plate or not item or not book['attempts'].get(oid):continue
+                    release=w.plate_receipt(key,oid,dst)
+                    if not release or not release.get('open_confirmed'):continue
+                    if release['operation'] in book.get('rechecked',[]):continue
+                    if not tabletop_match(views[oid],item,tol):continue
+                    if not any(abs(item['center_m'][j]-plate['center_m'][j])>
+                               max(plate['extent_m'][:2])/2+tol for j in (0,1)):continue
+                    prior=w.frames.get(w.latest_device_step-1)
+                    prev=w.measurement(oid,prior['artifact_id']) if prior else None
+                    if (not prev or prev['raw_object_id']!=item['raw_object_id']
+                            or math.dist(prev['center_m'],item['center_m'])>tol):continue
+                    with self.store.edit(key,lease=lease) as (_,parent):
+                        parent['grasp_recovery'].setdefault('rechecked',[]).append(release['operation'])
+                    snap=await call('robot.snapshot')
+                    check=await call('evidence.verify',effect='supported_by',object_id=oid,
+                                     destination_object_id=dst,artifact_id=snap['artifact_id'],methods=['geometry'])
+                    if check.get('status')=='FAIL' and check.get('reason')=='plate_outside':
+                        state=transfer_evidence(oid,observed,w.robot,'plate_outside')
+                        state.update(step=release['step'],center=release['origin']['position_m'])
+                        with self.store.edit(key,lease=lease) as (_,parent):
+                            parent['grasp_recovery']['deferred'][oid]=state
+                book=self.store.read(key)['grasp_recovery']
+                sid=next((oid for oid in book['deferred']
+                          if revisit_transfer(book,oid,observed,plate,w.robot)),None)
+                if not sid:
+                    reason='verified_all' if set(goals)<=set(book['completed']) else 'no_executable_goal'
+                    break
+                change=revisit_transfer(book,sid,observed,plate,w.robot)
+                with self.store.edit(key,lease=lease) as (db,parent):
+                    ledger=parent['grasp_recovery']
+                    if not revisit_transfer(ledger,sid,observed,plate,w.robot):break
+                    ledger['return_visits'][sid]=dict(step=w.latest_device_step,reason=change,
+                                                      attempts=len(ledger['attempts'].get(sid,[])))
+                    if ledger['blocked'].get(sid)=='no_legal_candidate':del ledger['blocked'][sid]
+                    self.store.event(db,key,'recovery.scene_reopened',dict(target=sid,step=w.latest_device_step,reason=change))
+                row=self.store.read(key)
+            live=observed[sid]
             initial=views.get(sid)
             plate=w.measurement(dst)
             on_plate=live and plate and all(abs(live['center_m'][j]-plate['center_m'][j])<
                      plate['extent_m'][j]/2 for j in range(2))
-            if (sid not in deferred and not book['attempts'].get(sid) and sid not in book['completed']
+            if (sid not in book['deferred'] and not book['attempts'].get(sid) and sid not in book['completed']
                     and sid not in book['blocked'] and initial and
                     (not live or on_plate or live['center_m'][2]>initial['center_m'][2]+initial['extent_m'][2])):
                 other=replacement_target(w,initial,reserved)
@@ -198,11 +245,19 @@ class FilePolicy(PlanningAgent):
                         parent['grasp_recovery']['destinations'][other]=dst
                         self.store.event(db,key,'file_policy.rebound',dict(original=sid,target=other,step=w.latest_device_step))
                     reserved.add(other)
+                    goals[goals.index(sid)]=other
+                    views[other]=initial
                     sid=other
                 elif on_plate:
                     # Never pick a previously placed neighbour after an ID swap.
-                    deferred.setdefault(sid,set(book['completed']))
+                    with self.store.edit(key,lease=lease) as (_,parent):
+                        parent['grasp_recovery']['deferred'][sid]=transfer_evidence(sid,observed,w.robot,'missing_current_measurement')
                     continue
+            live=w.measurement(sid)
+            if (not live or not plate or (initial and live['extent_m'][2]>initial['extent_m'][2]+2*tol)):
+                with self.store.edit(key,lease=lease) as (_,parent):
+                    parent['grasp_recovery']['deferred'][sid]=transfer_evidence(sid,observed,w.robot,'missing_current_measurement')
+                continue
             lines[ids.lineno-1]='    sources = ['+repr(sid)+']\n'
             current=''.join(lines[:ids.lineno]+lines[ids.end_lineno:])
             index=len(outcomes)+1
@@ -258,9 +313,20 @@ class FilePolicy(PlanningAgent):
             if any(e.get('code') not in ('pose_precondition','missing_current_measurement','execution_no_progress',
                                          'perception_blocked','scene_changed_since_observation') for e in graph.errors.values()):break
             book=self.store.read(key)['grasp_recovery']
-            if sid not in deferred and (book['blocked'].get(sid)=='no_legal_candidate'
-                    or not book['attempts'].get(sid) and sid not in book['blocked']):
-                deferred[sid]=set(book['completed'])
+            await w.require_current(self.store.read(key),'transfer.outcome')
+            if w._ended or w.error:break
+            placed=next((o['result'] for o in reversed(self.history(key))
+                    if o['capability']=='evidence.verify' and o['state']=='succeeded'
+                    and o['result'].get('object_id')==sid and o['result'].get('effect')=='supported_by'),{})
+            failed=next(iter(graph.errors.values()),{})
+            why=failed.get('code') or placed.get('reason') or result.get('stage') or 'skipped'
+            if sid not in book['completed'] and (not book['attempts'].get(sid)
+                    or book['blocked'].get(sid)=='no_legal_candidate' or why=='plate_outside'):
+                latest={oid:w.measurement(oid) for oid in goals}
+                with self.store.edit(key,lease=lease) as (db,parent):
+                    state=transfer_evidence(sid,latest,w.robot,why)
+                    parent['grasp_recovery']['deferred'][sid]=state
+                    self.store.event(db,key,'transfer.deferred',dict(target=sid,**state))
         with self.store.edit(key,lease=lease) as (db,current):
             current.update(status='PAUSED',desired='PAUSED',agent_phase='FILE_POLICY_FINISHED')
             self.store.event(db,key,'file_policy.finished',{'graph_revision':current['graph_revision']})

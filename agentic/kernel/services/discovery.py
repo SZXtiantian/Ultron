@@ -341,6 +341,10 @@ class Discovery:
                                                         world.resolve_id(params['destination_id']))
                             if release:
                                 feedback['_plate_release']=release
+                                anchor=world.released_surface(op.task_id,params['instance_id'],release,frame)
+                                if anchor:
+                                    tracks.insert(0,anchor)
+                                    params['instance_id']=anchor['instance_id']
                         rejected=[]
                         if _name=='grasp.plan':
                             from agentic.kernel.services.physical_evidence import (

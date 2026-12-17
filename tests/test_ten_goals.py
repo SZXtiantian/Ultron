@@ -54,3 +54,64 @@ class IndependentTransfers(unittest.TestCase):
         for item in (dict(active={'grip':'g'}),dict(attempts={'x':['grip']}),
                      dict(blocked={'x':'limit'}),dict(completed={'x':1})):
             self.assertFalse(self.retry(dict(self.book,**item),'x',set()))
+
+
+class RemainingGoals(unittest.TestCase):
+    def setUp(self):
+        from agentic.execution.acb.planning import transfer_evidence, revisit_transfer
+        from agentic.kernel.services.physical_evidence import recovery_book
+        self.book=recovery_book({},'episode')
+        self.view=dict(name='tool',center_m=[.35,-.05,.016],extent_m=[.12,.03,.03])
+        self.plate=dict(center_m=[.4,.18,.01],extent_m=[.22,.22,.01])
+        self.robot=dict(step=51,tcp_position_m=[.35,-.05,.06])
+        self.old=transfer_evidence('x',{'x':self.view},self.robot,'pose_precondition')
+        self.book.update(initial_views={'x':self.view},deferred={'x':self.old},pose_resolution=.005)
+        self.check=lambda:revisit_transfer(self.book,'x',{'x':self.view},self.plate,self.robot)
+
+    def test_visible_again_with_no_new_success(self):
+        self.old['center']=None
+        self.robot['step']+=1
+        self.assertEqual(self.check(),'observation_restored')
+
+    def test_frame_id_or_unrelated_success_not_progress(self):
+        self.robot.update(step=62,artifact_id='fresh')
+        self.book['completed']['other']={}
+        self.assertIsNone(self.check())
+
+    def test_different_start_can_revisit_once(self):
+        self.robot.update(step=96,tcp_position_m=[.42,.16,.13])
+        self.assertEqual(self.check(),'new_approach_start')
+        self.book['return_visits']={'x':{'step':96}}
+        self.assertIsNone(self.check())
+
+    def test_changed_object_but_stale_frame(self):
+        self.old['center']=[.39,-.05,.016]
+        self.assertIsNone(self.check())
+        self.robot['step']+=1
+        self.assertEqual(self.check(),'target_moved')
+
+    def test_partial_and_mixed_track_not_retried(self):
+        self.robot.update(step=96,tcp_position_m=[.42,.16,.13])
+        for h in (.01,.28):
+            self.view=dict(self.view,extent_m=[.12,.03,h])
+            self.assertIsNone(self.check())
+
+    def test_preserves_limits_and_grip(self):
+        self.robot.update(step=96,tcp_position_m=[.42,.16,.13])
+        for field,x in [('completed',{'x':1}),('active',{'target':'y','since':1}),
+                        ('attempts',{'x':['g']}),('calls',6),('elapsed',181),('stalls',2),
+                        ('blocked',{'x':'unsafe_reset'})]:
+            prior=self.book[field]
+            self.book[field]=x
+            self.assertIsNone(self.check(),field)
+            self.book[field]=prior
+
+    def test_released_only_after_measured_outside(self):
+        self.robot.update(step=96,tcp_position_m=[.42,.16,.13])
+        self.book['attempts']['x']=['one']
+        self.old.update(reason='plate_support_uncertain',center=[.41,.19,.05])
+        self.assertIsNone(self.check())
+        self.old['reason']='plate_outside'
+        self.assertEqual(self.check(),'target_moved')
+        self.book['attempts']['x']+=['two','three']
+        self.assertIsNone(self.check())

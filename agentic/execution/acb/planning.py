@@ -296,6 +296,58 @@ def execution_outcome(row,world,operations):
         return dict(code='execution_no_progress',**pending)
 
 
+def tabletop_match(initial, live, tolerance):
+    """A repeat pick needs the same unobstructed body on its original support."""
+    if not initial or not live or initial['name']!=live['name']:return False
+    return (abs(initial['center_m'][2]-live['center_m'][2])<=2*tolerance
+            and all(abs(a-b)<=2*tolerance for a,b in zip(initial['extent_m'],live['extent_m'])))
+
+
+def transfer_evidence(target,views,robot,reason):
+    """Record only relevant geometry. A new image ID alone cannot unlock a failed goal."""
+    item=views.get(target)
+    nearby={}
+    if item:
+        for oid,other in views.items():
+            if not other or oid==target:continue
+            if math.dist(item['center_m'],other['center_m'])<=sum(
+                    math.hypot(*x['extent_m'][:2]) for x in (item,other)):
+                nearby[oid]=other['center_m']
+    return dict(center=item['center_m'] if item else None,extent=item['extent_m'] if item else None,
+                nearby=nearby,step=robot['step'],tcp=robot['tcp_position_m'],reason=reason)
+
+
+def revisit_reason(old,new,tolerance):
+    if new['step']<=old['step'] or not new['center']:return
+    if not old['center']:return 'observation_restored'
+    if math.dist(old['extent'],new['extent'])>2*tolerance:return 'geometry_restored'
+    if math.dist(old['center'],new['center'])>2*tolerance:return 'target_moved'
+    if any(k in new['nearby'] and math.dist(v,new['nearby'][k])>2*tolerance
+           for k,v in old['nearby'].items()):return 'nearby_change'
+    if old['reason'] in ('approach','contact','via','pose_precondition','execution_no_progress',
+                         'no_feasible_observed_transfer','skipped','missing_current_measurement'):
+        if math.dist(old['tcp'],new['tcp'])>2*tolerance:return 'new_approach_start'
+
+
+def revisit_transfer(book,sid,views,plate,robot):
+    """Only independent, empty-handed work. Never clear the grip or attempt ledger."""
+    from agentic.kernel.services.physical_evidence import recovery_limit
+    old=book.get('deferred',{}).get(sid)
+    if (not old or not plate or book.get('active') or sid in book['completed']
+            or sid in book.get('return_visits',{}) or recovery_limit(book,sid)
+            or book['blocked'].get(sid) not in (None,'no_legal_candidate')):return
+    initial=book['initial_views'][sid]
+    current=views.get(sid)
+    tol=book['pose_resolution']
+    if not tabletop_match(initial,current,tol):return
+    # Even if the plate is partially occluded, do not pick a placed neighbour.
+    if not any(abs(current['center_m'][i]-plate['center_m'][i])>
+               plate['extent_m'][i]/2+tol for i in (0,1)):return
+    if book['attempts'].get(sid) and old['reason']!='plate_outside' and (
+            book['blocked'].get(sid)!='no_legal_candidate'):return
+    return revisit_reason(old,transfer_evidence(sid,views,robot,''),tol)
+
+
 class PlanningAgent:
     def __init__(self,manager):
         self.manager=manager
@@ -404,6 +456,10 @@ class PlanningAgent:
             check=await asyncio.wait_for(world.check_pickup(key,ident,route,stage,frame,info),left())
             note('candidate_checked',candidate=route['candidate_id'],measurement=info['instance_id'],check=check)
             if check['status']=='PASS':return dict(owner,sws_exposure=fid),params
+            initial=book.get('initial_views',{}).get(target)
+            if initial and not tabletop_match(initial,info,book['pose_resolution']):
+                note('pickup_occluded',extent=info['extent_m'],reference=initial['extent_m'])
+                raise AgenticError('missing_current_measurement','Cannot resample from a distorted pickup surface')
             if book.get('active'):
                 raise AgenticError('pose_precondition','Failed-grip recovery requires its original feedback binding')
             # The destination or a neighbour can drift under the fingers.
@@ -426,7 +482,9 @@ class PlanningAgent:
             with self.store.edit(key,lease=(owner['attempt_id'],owner['agent_epoch'])) as (db,parent):
                 ledger=recovery_book(parent,world.episode)
                 attempts=len(ledger['attempts'].get(target,[]))
-                seen=ledger.setdefault('refreshes',{}).setdefault(target+':'+str(attempts),[])
+                phase=ledger.get('return_visits',{}).get(target)
+                suffix=':revisit' if phase and phase['attempts']==attempts else ''
+                seen=ledger.setdefault('refreshes',{}).setdefault(target+':'+str(attempts)+suffix,[])
                 if fid in seen or len(seen)>=RECOVERY_LIMITS['stalls']:
                     raise AgenticError('execution_no_progress','No fresh checked grasp after bounded refresh')
                 seen.append(fid)

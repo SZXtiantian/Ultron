@@ -277,6 +277,31 @@ class PayloadTests(unittest.TestCase):
         self.assertIs(outside['other'],mix)
         self.assertEqual(links[0]['points'],40)
 
+    def test_multi_link_label_retains_foreign_points_and_checks_edge_motion(self):
+        from scipy.spatial import cKDTree
+        from scipy.spatial.transform import Rotation
+        from instance_geometry import wrist_returns
+        from unittest.mock import patch
+        import observed_collision
+        arm=np.array([[.001*i,0.,.19] for i in range(40)])
+        hand=arm+[0.,.02,-.06]
+        mesh=lambda pts:(pts,None,cKDTree(pts))
+        fk=NS(meshes=dict(wrist_link=mesh(arm),gripper_link=mesh(hand)),
+              poses=lambda q,o:dict(wrist_link=np.eye(4),gripper_link=np.eye(4)))
+        model=NS(current=[],opening_fraction=.5,urdf='robot')
+        tip=np.array([0.,0.,.1])
+        before=np.array([0.,0.,.04])
+        rot=Rotation.identity()
+        mix=np.vstack([arm,hand,tip,tip+[.03,0.,0.]])
+        def detect(points):
+            return wrist_returns(dict(track=points),model,tip[None,:],tip[None,:],(tip,rot),
+                                 before[None,:],(before,rot),tip,rot,.005)
+        with patch.object(observed_collision,'ObservedCollision',return_value=fk):
+            own,edge,_=detect(mix)
+            self.assertEqual(len(own),80)
+            np.testing.assert_array_equal(np.vstack(edge),tip[None,:])
+            self.assertEqual(len(detect(hand)[0]),0)
+
     def test_unloaded_retreat_preserves_mixed_and_measured_components(self):
         import cv2
         from scipy.spatial import cKDTree

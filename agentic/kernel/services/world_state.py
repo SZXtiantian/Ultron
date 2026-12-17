@@ -1989,7 +1989,7 @@ class WorldState:
             changed_instances=changed,stage=stage,destination_frame=original.artifact,
             payload=payload,grip_operation_id=relation.get('grip_operation_id'),
             destination=dst['instance_id'],urdf=self.kernel.config.vision['kinematics_urdf'],route=route)
-        if (not payload and changed and route.get('plate_destination') and 'contact' in route
+        if (changed and route.get('plate_destination') and 'contact' in route
                 and relation['monitor_status'] in ('OCCLUDED','CONSISTENT')
                 and self.robot['gripper_opening']>.05 and self.latest_device_step>relation['close_step']+1):
             live=self.measurement(relation['subject'])
@@ -1998,10 +1998,12 @@ class WorldState:
                 # A stale semantic label may now duplicate the current source
                 # pixels. Check against an independently displaced source view.
                 displaced=None
-                for step in range(self.robot['step']-1,relation['close_step'],-1):
+                steps=range(self.robot['step']-1,relation['close_step'],-1)
+                if payload:steps=sorted(k for k in payload.get('reference_steps',[]) if k in steps)
+                for step in steps:
                     f=self.frames.get(step)
-                    if not f or not .05<f['gripper_opening']<.95:break
-                    if abs(f['gripper_opening']-self.robot['gripper_opening'])>=.08:break
+                    if not f or f['gripper_opening']>=.95:break
+                    if not payload and (f['gripper_opening']<=.05 or abs(f['gripper_opening']-self.robot['gripper_opening'])>=.08):break
                     if (step==self.latest_device_step-1 or math.dist(f['tcp_position_m'],self.robot['tcp_position_m'])<4*resolution):continue
                     prev=self.measurement(relation['subject'],f['artifact_id'])
                     if not prev:continue
@@ -2013,8 +2015,8 @@ class WorldState:
                 args.update(live_source=dict(instance_id=live['instance_id'],object_id=live['raw_object_id'],
                     previous=prior,resolution=resolution,new=newly_seen,moving=moving,displaced=displaced,
                     position=last['tcp_position_m'],orientation=last['tcp_orientation_xyzw'],opening=self.robot['gripper_opening']),
-                    allow_carry_revision=not relation.get('carry_revision'))
-            elif not live:
+                    allow_carry_revision=not relation.get('carry_revision') and not relation.get('placement_operation'))
+            elif not payload and not live:
                 # A label can switch to an already existing track. Keep both
                 # identities intact and check the measured surfaces instead.
                 views=self._carry_views(relation,resolution)
@@ -2024,7 +2026,7 @@ class WorldState:
                         args['source_at_close']=dict(position=close['tcp_position_m'],orientation=close['tcp_orientation_xyzw'])
                     args.update(carry_views=views,resolution=resolution,
                                 allow_carry_revision=not relation.get('carry_revision'))
-            if not args.get('carry_views') and candidates:
+            if not payload and not args.get('carry_views') and candidates:
                 # A hand occlusion may split the source before closure. Bind
                 # only a new label observed at closure and during the lift.
                 views={k:v for k,oid in candidates.items() if

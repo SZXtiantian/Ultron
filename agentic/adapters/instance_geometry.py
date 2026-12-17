@@ -658,6 +658,45 @@ def external_instances(groups,model,*,mask_fragments=False):
     return external,matches
 
 
+def wrist_returns(groups,model,live,previous,prior_pose,earlier,early_pose,tcp,rot,tol):
+    # Only for an already registered payload. A mask spanning multiple
+    # actual robot links is not an independent obstacle. Keep the original
+    # depth points for the native FK filter and protect unmatched returns.
+    from observed_collision import ObservedCollision
+    from types import SimpleNamespace
+    from scipy.spatial import cKDTree
+    empty=np.empty((0,3))
+    if not groups or model.opening_fraction is None:return empty,[],[]
+    fk=ObservedCollision(model.urdf,model,SimpleNamespace(points=empty),empty)
+    poses=fk.poses(model.current,model.opening_fraction)
+    matched=[]
+    added=[]
+    links=[]
+    for key,pts in groups.items():
+        if len(pts)<24 or np.max(pts[:,2])<tcp[2]:continue
+        own=np.zeros(len(pts),bool)
+        support=[]
+        for name in ('wrist_link','gripper_link','gripper_bar_link','left_finger_link','right_finger_link'):
+            if name not in fk.meshes or name not in poses:continue
+            pose=poses[name]
+            local=(pts-pose[:3,3])@pose[:3,:3]
+            hit=fk.meshes[name][2].query(local,distance_upper_bound=.003)[0]<.003
+            if hit.sum()>=24:support.append(name)
+            own |= hit
+        if not any(n in support for n in ('wrist_link','gripper_link','gripper_bar_link')) or len(support)<2:continue
+        links.append(dict(instance=key,links=support,points=int(own.sum())))
+        matched.append(pts[own])
+        extra=pts[~own]
+        if not len(extra):continue
+        local=rot.inv().apply(extra-tcp)
+        follows=cKDTree(live).query(extra)[0]<tol
+        for cloud,(pos,orientation) in ((previous,prior_pose),(earlier,early_pose)):
+            follows &= cKDTree(cloud).query(orientation.apply(local)+pos)[0]<2*tol
+        follows &= cKDTree(earlier).query(extra)[0]>2*tol
+        if follows.any():added.append(extra[follows])
+    return np.vstack([empty,*matched]),added,links
+
+
 def check_selected_scene(store,params,load):
     """Revalidate a selected suffix, using this exposure's depth and measured joints."""
     from ladder_kinematics import WidowXModel
@@ -708,6 +747,29 @@ def check_selected_scene(store,params,load):
             changed=np.vstack(list(changes.values())) if changes else np.empty((0,3))
             scene.points=changed[~np.isin(_point_keys(changed),_point_keys(scene.claimed))]
             scene.protected=scene.points
+            ref=params.get('live_source')
+            if ref and ref.get('displaced') and params['payload'].get('source_registered'):
+                live,meta=detection(store,folder.name,ref['instance_id'])
+                prev=ref['previous']
+                prior,old=detection(store,prev['observation_id'],prev['instance_id'])
+                anchor=ref['displaced']
+                earlier,past=detection(store,anchor['frame'],anchor['instance'])
+                if (not all(m['object_id']==ref['object_id'] for m in (meta,old,past))
+                        or meta['step']!=params['step'] or old['step']!=params['step']-1
+                        or past['step']!=anchor['step'] or past['step']>=old['step']):
+                    raise ValueError('stale_grip_sample')
+                def pose(v):return np.array(v['position']),Rotation.from_quat(v['orientation'])
+                wrist,added,hits=wrist_returns({k:v for k,v in changes.items() if k in ref['moving']},
+                    model,live.points_m,prior.points_m,pose(ref),earlier.points_m,pose(anchor),start,rot,ref['resolution'])
+                if hits:
+                    links.extend(hits)
+                    if added:
+                        body=np.vstack([current.points_m,*added])
+                        center,extent,yaw=fit_box(body,float(body[:,2].min()))
+                        current=Detection(current.name,center,extent,yaw,float(body[:,2].max()),body)
+                        scene.points=scene.points[~np.isin(_point_keys(scene.points),_point_keys(np.vstack(added)))]
+                        scene.payload_stats.update(bound_edge_points=sum(map(len,added)))
+                    scene.protected=scene.points[~np.isin(_point_keys(scene.points),_point_keys(wrist))]
             scene.payload_stats.update(changed_external=len(scene.points))
         obstacle=ObservedCollision(model.urdf,model,scene,scene.held_points,protected=scene.protected)
     elif params.get('changed_instances'):

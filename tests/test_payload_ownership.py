@@ -71,6 +71,44 @@ class SwitchedTrack(unittest.TestCase):
         self.assertTrue(select(p).all())
         self.assertFalse(select(p+[.025,0,0]).any())
 
+    def test_clipped_region_needs_contact_and_end_registration(self):
+        w=WorldState.__new__(WorldState)
+        a=dict(name='item',center_m=[0,0,.02],extent_m=[.10,.025,.03],yaw_rad=0)
+        b=dict(a,center_m=[-.015,0,.02],extent_m=[.07,.025,.03],observation_id='now',point_cloud_ref='p')
+        cloud=np.array([[i*.001,j*.001,.02] for i in range(-50,51) for j in range(-10,11)])
+        shown=cloud[cloud[:,0]<.02]
+        w._array=lambda frame,_:cloud if frame=='before' else shown
+        check=lambda:w._contact_patch_matches(NS(artifact='before',cloud='ref'),a,b,[-.02,0,0],.005)
+        self.assertTrue(check())
+        b['center_m'][0]=0
+        self.assertFalse(check())
+        b['center_m'][0]=-.015
+        shown=shown[shown[:,0]>.005]
+        self.assertFalse(check())
+
+    def test_settling_while_lifting_requires_new_label_and_stable_end(self):
+        w=WorldState.__new__(WorldState)
+        w.frames={i:dict(step=i,operation_id='lift',gripper_opening=x,tcp_position_m=[0,0,.025*i],
+                         tcp_orientation_xyzw=[0,0,0,1],artifact_id=str(i))
+                  for i,x in enumerate((.7,.6,.42,.4))}
+        w.robot=w.frames[3]
+        w.measurement=lambda key,frame:dict(instance_id=frame,raw_object_id=key)
+        rel=dict(close_step=0,subject='target',lift_operation='lift')
+        self.assertIsNone(w._carry_views(rel,.005))
+        self.assertTrue(w._carry_views(rel,.005,'part'))
+        w.frames[2]['gripper_opening']=.6
+        self.assertIsNone(w._carry_views(rel,.005,'part'))
+
+    def test_sample_cannot_cross_grips_or_an_intervening_command(self):
+        w=WorldState.__new__(WorldState)
+        w.frames={i:dict(step=i,operation_id='move',gripper_opening=.42,artifact_id=str(i)) for i in range(4)}
+        w.robot=w.frames[3]
+        rel=dict(close_step=0,grip_operation_id='a',carry_sample=dict(step=1,frame='1',instances=['id'],grip='a'))
+        self.assertEqual(w._carry_anchor(rel),1)
+        self.assertIsNone(w._carry_anchor(dict(rel,grip_operation_id='b')))
+        w.frames[2]['operation_id']='other'
+        self.assertIsNone(w._carry_anchor(rel))
+
     def test_majority_unrelated_surface_is_left_external(self):
         self.assertFalse(self.matches(n=100).any())
 

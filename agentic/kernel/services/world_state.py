@@ -1238,6 +1238,21 @@ class WorldState:
                 and bool(relation.get('payload') or relation.get('plate_projection'))
                 and bool(self._payload_input(relation,plate=True)))
 
+    def _carry_anchor(self,rel):
+        # Only a measured, matched grip sample immediately preceding this
+        # motion may bridge a label change. It never certifies the end pose.
+        sample=rel.get('carry_sample') or {}
+        step=sample.get('step')
+        if (not step or not rel['close_step']<step<self.robot['step']
+                or sample.get('grip')!=rel['grip_operation_id'] or not sample.get('instances')
+                or sample.get('frame')!=self.frames.get(step,{}).get('artifact_id')):return
+        origin=self.frames[step]['gripper_opening']
+        for s in range(step+1,self.robot['step']+1):
+            f=self.frames.get(s)
+            if (not f or f['operation_id']!=self.robot['operation_id'] or f['gripper_opening']<=.05
+                    or abs(f['gripper_opening']-origin)>=.08):return
+        return step
+
     def _registered_transit(self,rel,history):
         """A stationary opening only, after a measured but missed plate transit."""
         if (rel.get('payload') or rel.get('plate_projection') or not self._carrying(rel)
@@ -1252,12 +1267,14 @@ class WorldState:
                 or last['result'].get('target_position_m')!=route['transit']['position_m']
                 or self._grip_fence.get(rel['owner_acb'])!=rel['grip_operation_id']):return
         seen=rel.get('last_positive_step')
-        if not seen or seen<=rel['close_step'] or self.frames.get(seen,{}).get('operation_id')!=last['id']:return
+        anchor=self._carry_anchor(rel)
+        if not anchor and (not seen or seen<=rel['close_step'] or self.frames.get(seen,{}).get('operation_id')!=last['id']):return
         close=self.frames[rel['close_step']]
-        for step in range(seen,frame['step']+1):
-            f=self.frames.get(step)
-            if (not f or f['operation_id']!=last['id'] or f.get('gripper_opening',0)<=.05
-                    or abs(f['gripper_opening']-close['gripper_opening'])>=.08):return
+        if not anchor:
+            for step in range(seen,frame['step']+1):
+                f=self.frames.get(step)
+                if (not f or f['operation_id']!=last['id'] or f.get('gripper_opening',0)<=.05
+                        or abs(f['gripper_opening']-close['gripper_opening'])>=.08):return
         src=self.resources[rel['source_handle']]
         return dict(frame=src.artifact,instance=src.instance,producer=src.producer_object,
                     contact=close['tcp_position_m'],contact_orientation=close['tcp_orientation_xyzw'],
@@ -1808,6 +1825,29 @@ class WorldState:
         if len(widths)!=4 or not all(math.isfinite(x) and x>0 for x in widths):return resolution
         return max(resolution,min(3*resolution,min(widths)/2))
 
+    def _contact_patch_matches(self,record,source,current,tip,tol):
+        # Partial occlusion changes the fitted centre. Require one intact
+        # longitudinal end and the measured contact neighbourhood itself.
+        import numpy as np
+        from scipy.spatial import cKDTree
+        length,width,height=source['extent_m']
+        a,b,c=current['extent_m']
+        if (a>=length-tol or abs(width-b)>tol or abs(height-c)>tol or a<=b
+                or source['name']!=current['name']):return False
+        def ends(info):
+            angle=info['yaw_rad']
+            axis=np.array([math.cos(angle),math.sin(angle)])
+            return np.asarray(info['center_m'][:2])+np.array([[-1],[1]])*axis*info['extent_m'][0]/2
+        if cKDTree(ends(source)).query(ends(current))[0].min()>tol:return False
+        old=self._array(record.artifact,record.cloud)
+        live=self._array(current['observation_id'],current['point_cloud_ref'])
+        def patch(points):
+            return points[np.linalg.norm(points[:,:2]-tip[:2],axis=1)<=min(width,b)/2]
+        x,y=patch(old),patch(live)
+        if min(len(x),len(y))<24:return False
+        return all(np.quantile(cKDTree(ref).query(pts)[0],.9)<=tol
+                   for ref,pts in ((old,live),(x,y),(y,x)))
+
     def selected_waypoint(self,owner,params):
         """Only an exact, owned, checked waypoint identifies a pre-grip dependency."""
         for ident,b in reversed(self.bindings.items()):
@@ -1833,10 +1873,16 @@ class WorldState:
             raise AgenticError('evidence','Unbound current measurement')
         _,current=self.resource(latest['resource_handle'],owner)
         resolution=self.kernel.catalog.get('robot.move_tip').metadata['physical_contract']['position_resolution_m']
+        tol=resolution
         if stage=='contact':
             resolution=self.contact_resolution(source,current,resolution)
         delta=self.pose_change(source,current,resolution)
-        if delta['changed']:return dict(delta,status='STALE',reason='target_pose_changed')
+        if delta['changed']:
+            if not (stage=='contact' and delta['yaw_change_rad']<.10
+                    and await asyncio.to_thread(self._contact_patch_matches,record,source,current,
+                                                route['contact']['position_m'],tol)):
+                return dict(delta,status='STALE',reason='target_pose_changed')
+            delta.update(changed=False,contact_patch_registered=True)
         # Keep this exact candidate for background drift. Re-run its existing path checks,
         # using current calibrated depth (including untracked objects), not a category list.
         dst=self.measurement(route['destination_id'],record.artifact)
@@ -1868,8 +1914,14 @@ class WorldState:
         views=[]
         for step in range(self.robot['step'],rel['close_step'],-1):
             f=frames.get(step)
-            if (not f or f.get('gripper_opening',0)<=.05
-                    or abs(f['gripper_opening']-self.robot['gripper_opening'])>=.08):return
+            if not f or not .05<f.get('gripper_opening',0)<.95:return
+            # A newly split label must register at closure and through the
+            # lift. Fingers can still settle during that lift. Do not extend
+            # a prior positive across a later change of aperture.
+            if abs(f['gripper_opening']-self.robot['gripper_opening'])>=.08 and (
+                    not alternate or step>=self.robot['step']-1 or rel.get('last_positive_step')
+                    or not rel.get('lift_operation') or f.get('operation_id')!=rel['lift_operation']
+                    or (self.robot.get('operation_id')!=rel['lift_operation'] and not self._carry_anchor(rel))):return
         end=self.robot['step'] if alternate or lifting else seen
         steps=range(rel['close_step']+1,end)
         for step in (steps if lifting else (seen,*steps)):
@@ -1958,6 +2010,9 @@ class WorldState:
                 views={k:v for k,oid in candidates.items() if
                        (v:=self._carry_views(relation,resolution,oid))}
                 if views:
+                    if not relation.get('last_positive_step'):
+                        close=self.frames[relation['close_step']]
+                        args['source_at_close']=dict(position=close['tcp_position_m'],orientation=close['tcp_orientation_xyzw'])
                     args.update(close_views=views,resolution=resolution,
                                 allow_carry_revision=not relation.get('carry_revision'))
         if payload and not relation.get('carry_revision') and not relation.get('placement_operation'):

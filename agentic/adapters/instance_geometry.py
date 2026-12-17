@@ -526,7 +526,7 @@ def carried_returns(pts,views,original,tcp,rot,resolution,*,check_close=False,so
     from scipy.spatial import cKDTree
     keep=np.zeros(len(pts),bool)
     if len(pts)<24 or len(views)<2:return keep
-    if check_close:
+    if check_close and source_at_close is None:
         cloud,contact,_=views[0]
         if (np.median(cKDTree(original).query(cloud)[0])>resolution
                 or np.min(np.linalg.norm(cloud-contact,axis=1))>.074/2+resolution):

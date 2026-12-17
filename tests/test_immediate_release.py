@@ -106,6 +106,29 @@ class FootprintOnly(unittest.TestCase):
         args['_held']['reached_transit']['tcp']=[.2,0,.1]
         self.assertEqual(evaluate(0)['status'],'UNKNOWN')
 
+    def test_shared_surface_requires_same_reached_instance_tcp_and_footprint(self):
+        import instance_geometry as ig
+        import tempfile
+        reached=dict(instance='src',producer='item',tcp=[0,0,.1])
+        held=dict(plate_overlap=.8,grip_operation_id='g',reached_transit=reached,
+                  payload=dict(members=[dict(instance_id='src',object_id='item')]))
+        args=dict(operation='plate_overlap',before='im',destination_id='dst',_held=held)
+        def evaluate(offset,reason='no_confirmed_payload_surface'):
+            def detect(store,key,instance):
+                points=self.floor if instance=='dst' else self.body+[offset,0,0]
+                return NS(points_m=points,name='plate'),dict(observation_id=key,step=4,object_id='item')
+            with tempfile.TemporaryDirectory() as tmp,patch.object(ig,'detection',detect),patch.object(
+                    ig,'payload_scene',side_effect=ValueError(reason)):
+                (Path(tmp)/'im').mkdir()
+                (Path(tmp)/'im/metadata.json').write_text('{"step":4}')
+                return ig.plan(Path(tmp),args,lambda path:(None,None),None)
+        self.assertEqual(evaluate(.02)['status'],'PASS')
+        self.assertEqual(evaluate(.021)['status'],'UNKNOWN')
+        with self.assertRaisesRegex(ValueError,'payload_binding_mismatch'):evaluate(0,'payload_binding_mismatch')
+        for other in (None,dict(reached,instance='other'),dict(reached,producer='foreign')):
+            held['reached_transit']=other
+            with self.assertRaisesRegex(ValueError,'no_confirmed_payload_surface'):evaluate(0)
+
     def test_occluding_arm_does_not_move_the_aim_to_a_rim_fragment(self):
         visible=self.floor[self.floor[:,0]<-.03]
         tip=NS(points_m=visible,top_m=.001)

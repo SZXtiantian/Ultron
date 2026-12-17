@@ -1087,6 +1087,23 @@ def plan(store, params, load, segment):
         dst,info=detection(store,key,params['destination_id'])
         if info['observation_id']!=key or info['step']!=stamp['step']:
             raise ValueError('plate_observation_mismatch')
+        shared=False
+        if held.get('payload'):
+            _,xyz=load(store/key)
+            try:
+                target,scene=payload_scene(store,key,xyz,stamp,held['payload'],held['grip_operation_id'],plate=True)
+            except ValueError as exc:
+                # A duplicate label vetoes carving collision inputs, not a
+                # stationary projection. Reuse the reached-transit check with
+                # both the live source footprint and TCP on the plate.
+                transit=held.get('reached_transit')
+                primary=held['payload']['members'][0]
+                if (str(exc)!='no_confirmed_payload_surface' or not transit or
+                        not transit.get('instance') or transit['instance']!=primary['instance_id']
+                        or transit['producer']!=primary['object_id']):raise
+                shared=True
+                held=dict(held,payload=None,registered_grip=None,
+                          reached_transit=dict(transit,require_live_overlap=True))
         if not held.get('payload'):
             if held.get('registered_grip'):return registered_plate_check(store,params,dst,load)
             transit=held.get('reached_transit')
@@ -1117,12 +1134,10 @@ def plan(store, params, load, segment):
             return dict(status='PASS' if inside else 'UNKNOWN',
                         reason='reached_transit_over_plate' if inside else (
                             'outside_release_area' if check['tcp_over_plate'] else 'tcp_outside_plate'),
-                        plate_check=dict(basis='measured_transit',surface_source=surface,
+                        plate_check=dict(basis='measured_transit',surface_source=surface,shared_surface=shared,
                             require_live_overlap=need_area,tcp_over_plate=bool(inside or check['tcp_over_plate']),
                             visible_target_overlap=check['overlap'],overlap=None,threshold=held['plate_overlap'],
                             area_ok=None,action='open' if inside else 'hold'))
-        _,xyz=load(store/key)
-        target,scene=payload_scene(store,key,xyz,stamp,held['payload'],held['grip_operation_id'],plate=True)
         if held['payload'].get('projection_only'):
             scene.payload_stats.update(projection_only=True,
                 source_error_m=held['payload']['source_error_m'],jaw_distance_m=held['payload']['jaw_distance_m'])

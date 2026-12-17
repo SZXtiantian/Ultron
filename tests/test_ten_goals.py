@@ -9,6 +9,17 @@ class IndependentTransfers(unittest.TestCase):
         self.retry=runpy.run_path(str(path))['retry_unattempted']
         self.book=dict(active=None,attempts={},blocked={},completed={'prior':1})
 
+    def test_prioritize_measured_drift_without_selecting_a_distorted_body(self):
+        path=Path(__file__).resolve().parents[1]/'experiments/ladder/ten-goals/b05-ten.py'
+        select=runpy.run_path(str(path))['next_transfer']
+        item=dict(name='x',extent_m=[.1,.03,.03],center_m=[.2,.1,.02])
+        queue=['static','hidden','drifting']
+        init=dict.fromkeys(queue,item)
+        current=dict(init,hidden=dict(item,center_m=[.5,.1,.23]))
+        self.assertEqual(select(queue,init,current,.005),'static')
+        current.update(drifting=dict(item,center_m=[.18,.1,.02]))
+        self.assertEqual(select(queue,init,current,.005),'drifting')
+
     def test_carry_suffix_has_no_new_pickup(self):
         folder=Path(__file__).resolve().parents[1]/'experiments/ladder/ten-goals'
         resume=runpy.run_path(str(folder/'b05-ten.py'))['resume_transfer']

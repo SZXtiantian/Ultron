@@ -1,7 +1,7 @@
 #!/root/ultron-ladder-native/runs/plate-projection-1215/M/runtime/.venv/bin/python
 """Single B05 LADDER debug run. Never runs from a web request."""
 import argparse, ast, asyncio, importlib.util, json, os, shutil, signal
-import sys, tempfile, time, uuid
+import math, sys, tempfile, time, uuid
 from pathlib import Path
 os.umask(0o077)
 os.environ.update(CUDA_VISIBLE_DEVICES="0", OMP_NUM_THREADS="2", OPENBLAS_NUM_THREADS="1", PYTHONDONTWRITEBYTECODE="1")
@@ -90,7 +90,6 @@ def revisit_no_candidate(book,sid,completed_before):
 
 
 def same_slot(item,view,reserved):
-    import math
     return (item and item['name']==view['name'] and item.get('canonical_object_id') not in reserved
             and math.dist(item['center_m'],view['center_m'])<=.010
             and max(abs(x-y) for x,y in zip(view['extent_m'],item['extent_m']))<=.010)
@@ -107,6 +106,16 @@ def replacement_target(world,view,reserved):
         if not same_slot(item,view,reserved):continue
         hits.append(oid)
     if len(hits)==1:return hits[0]
+
+
+def next_transfer(queue,initial,current,tolerance):
+    # Table drift is not a placement failure. Give moving, still measurable
+    # objects a turn before they leave reach. Preserve user order within ties.
+    valid=[k for k in queue if tabletop_match(initial.get(k),current[k],tolerance)]
+    for k in valid:
+        if math.dist(initial[k]['center_m'][:2],current[k]['center_m'][:2])>2*tolerance:
+            return k
+    return (valid or queue)[0]
 
 
 class FilePolicy(PlanningAgent):
@@ -179,7 +188,7 @@ class FilePolicy(PlanningAgent):
             # Consume the visit only when the current target can actually be selected.
             queue=[oid for oid in queue if oid not in book['completed']]
             if queue:
-                sid=next((oid for oid in queue if tabletop_match(views.get(oid),observed[oid],tol)),queue[0])
+                sid=next_transfer(queue,views,observed,tol)
                 queue.remove(sid)
             else:
                 # Recheck at most once per release. Only direct evidence of a

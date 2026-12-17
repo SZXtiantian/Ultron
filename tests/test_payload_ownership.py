@@ -44,6 +44,33 @@ class SwitchedTrack(unittest.TestCase):
         self.assertTrue(evaluate(p).all())
         self.assertFalse(evaluate(p+[.05,0.,0.]).any())
 
+    def test_unverified_lift_needs_bound_source_and_two_distinct_views(self):
+        w=NS(robot=dict(step=4,gripper_opening=.4))
+        w.frames={j:dict(tcp_position_m=[0,0,z],tcp_orientation_xyzw=[0,0,0,1],
+                         gripper_opening=.4,artifact_id=str(j))
+                  for j,z in enumerate((0,.02,.025,.06,.075))}
+        w.measurement=lambda key,frame:dict(instance_id=frame,raw_object_id=key)
+        rel=dict(close_step=0,subject='target')
+        get=lambda:WorldState._carry_views(w,rel,.005)
+        self.assertEqual([v['step'] for v in get()],[1,3])
+        w.frames[3]['tcp_position_m']=[0,0,.025]
+        self.assertIsNone(get())
+        w.frames[3]['tcp_position_m']=[0,0,.06]
+        w.frames[2]['gripper_opening']=1.
+        self.assertIsNone(get())
+
+    def test_unverified_lift_preserves_independent_returns(self):
+        from instance_geometry import carried_returns
+        from scipy.spatial.transform import Rotation
+        r=Rotation.identity()
+        p=np.array([[i*.001,j*.001,.01] for i in range(10) for j in range(10)])
+        frames=[(p+[0,0,h],np.array([0.,0.,h]),r) for h in (.02,.06)]
+        tcp=np.array([0.,0.,.075])
+        def select(source):
+            return carried_returns(p+tcp,frames,source,tcp,r,.005,source_at_close=(np.zeros(3),r))
+        self.assertTrue(select(p).all())
+        self.assertFalse(select(p+[.025,0,0]).any())
+
     def test_majority_unrelated_surface_is_left_external(self):
         self.assertFalse(self.matches(n=100).any())
 

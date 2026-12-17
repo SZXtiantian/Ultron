@@ -1858,7 +1858,11 @@ class WorldState:
     def _carry_views(self,rel,resolution,alternate=None):
         # Last confirmed surface and an independently displaced, same-source
         # measurement. Never carry identity across a grip or an opening change.
-        seen=rel['close_step'] if alternate else rel['last_positive_step']
+        seen=rel['close_step'] if alternate else rel.get('last_positive_step')
+        # When the label was lost during inspection, use two actual lift
+        # samples of the bound source. Never treat a mask as a positive hold.
+        lifting=seen is None
+        if lifting:seen=rel['close_step']
         if not rel['close_step']<=seen<self.robot['step']:return
         frames=self.frames
         views=[]
@@ -1866,10 +1870,14 @@ class WorldState:
             f=frames.get(step)
             if (not f or f.get('gripper_opening',0)<=.05
                     or abs(f['gripper_opening']-self.robot['gripper_opening'])>=.08):return
-        end=self.robot['step'] if alternate else seen
-        for step in (seen,*range(rel['close_step']+1,end)):
+        end=self.robot['step'] if alternate or lifting else seen
+        steps=range(rel['close_step']+1,end)
+        for step in (steps if lifting else (seen,*steps)):
             f=frames[step]
-            if step!=seen and math.dist(f['tcp_position_m'],self.robot['tcp_position_m'])<4*resolution:continue
+            if lifting:
+                if not views and math.dist(f['tcp_position_m'],self.robot['tcp_position_m'])<4*resolution:continue
+                if views and math.dist(f['tcp_position_m'],views[0]['position'])<4*resolution:continue
+            elif step!=seen and math.dist(f['tcp_position_m'],self.robot['tcp_position_m'])<4*resolution:continue
             item=self.measurement(alternate or rel['subject'],f['artifact_id'])
             if not item:
                 if step==seen:return
@@ -1934,11 +1942,14 @@ class WorldState:
                 args.update(live_source=dict(instance_id=live['instance_id'],object_id=live['raw_object_id'],
                     previous=prior,resolution=resolution,new=newly_seen),
                     allow_carry_revision=not relation.get('carry_revision'))
-            elif not live and relation.get('last_positive_step'):
+            elif not live:
                 # A label can switch to an already existing track. Keep both
                 # identities intact and check the measured surfaces instead.
                 views=self._carry_views(relation,resolution)
                 if views:
+                    if not relation.get('last_positive_step'):
+                        close=self.frames[relation['close_step']]
+                        args['source_at_close']=dict(position=close['tcp_position_m'],orientation=close['tcp_orientation_xyzw'])
                     args.update(carry_views=views,resolution=resolution,
                                 allow_carry_revision=not relation.get('carry_revision'))
             if not args.get('carry_views') and candidates:

@@ -521,7 +521,7 @@ def repeated_grip_returns(extra,live,previous,original,tcp,support,resolution):
     return same
 
 
-def carried_returns(pts,views,original,tcp,rot,resolution,*,check_close=False):
+def carried_returns(pts,views,original,tcp,rot,resolution,*,check_close=False,source_at_close=None):
     """Match individual measured surfaces, not semantic track numbers."""
     from scipy.spatial import cKDTree
     keep=np.zeros(len(pts),bool)
@@ -535,6 +535,15 @@ def carried_returns(pts,views,original,tcp,rot,resolution,*,check_close=False):
     # Require both grip-frame agreement and separation from a stationary
     # surface in the base frame. Preserve all unmatched background returns.
     matched=pts[:,2]>np.max(original[:,2])+resolution
+    if source_at_close is not None:
+        # An unverified lift must also register to the actual pickup surface
+        # at the measured close pose. Keep unregistered points external.
+        pos,orientation=source_at_close
+        source=orientation.inv().apply(original-pos)
+        if np.min(np.linalg.norm(source,axis=1))>.074/2+resolution:return keep
+        dist=cKDTree(source).query(body)[0]
+        if np.median(dist)>resolution:return keep
+        matched &= dist<=2*resolution
     matches=np.zeros(len(pts),int)
     displaced=np.zeros(len(pts),bool)
     for cloud,pos,orientation in views:
@@ -690,8 +699,10 @@ def check_selected_scene(store,params,load):
                             or anchor.name!=current.name or meta['step']>=params['step']):
                         raise ValueError('stale_grip_sample')
                     samples.append((anchor.points_m,np.array(v['position']),Rotation.from_quat(v['orientation'])))
+                close=params.get('source_at_close')
+                origin=(np.asarray(close['position']),Rotation.from_quat(close['orientation'])) if close else None
                 shared=carried_returns(pts,samples,current.points_m,start,rot,params['resolution'],
-                                       check_close=bool(reference))
+                                       check_close=bool(reference),source_at_close=origin)
                 if shared.any():
                     matched.append(key)
                     duplicate.append(pts[shared])

@@ -1330,6 +1330,7 @@ class WorldState:
         anchor=self._carry_anchor(rel)
         if not anchor and (not seen or seen<=rel['close_step'] or self.frames.get(seen,{}).get('operation_id')!=last['id']):return
         close=self.frames[rel['close_step']]
+        depth_check={}
         if switched:
             # A different tabletop body was already visible at this position
             # during closure. It cannot be the source that just left the jaws.
@@ -1337,11 +1338,20 @@ class WorldState:
             earlier=self.measurement(rel['subject'],close['artifact_id'])
             tol=self.kernel.catalog.get('robot.move_tip').metadata['physical_contract']['position_resolution_m']
             if (not other or not earlier or other['raw_object_id']!=earlier['raw_object_id']
-                    or math.dist(other['center_m'],earlier['center_m'])>2*tol
-                    or math.dist(other['extent_m'],earlier['extent_m'])>2*tol
-                    or math.dist(earlier['center_m'][:2],close['tcp_position_m'][:2])<=max(earlier['extent_m'])
                     or not seen or self.frames.get(seen,{}).get('operation_id')!=last['id']):return
-        if not anchor:
+            preexisting=(math.dist(other['center_m'],earlier['center_m'])<=2*tol
+                    and math.dist(other['extent_m'],earlier['extent_m'])<=2*tol
+                    and math.dist(earlier['center_m'][:2],close['tcp_position_m'][:2])>max(earlier['extent_m']))
+            if not preexisting:
+                # A track may jump onto the robot during transit. Only a
+                # dimension impossible for the bound body permits testing
+                # this hypothesis, and only against fresh non-robot depth.
+                if (not other.get('instance_id') or not rel.get('initial_verification_id')
+                        or other.get('observation_id')!=frame['artifact_id']):return
+                urdf=self.kernel.config.vision.get('kinematics_urdf')
+                if not urdf:return
+                depth_check=dict(suspect_instance=other['instance_id'],urdf=urdf)
+        if not anchor or depth_check:
             for step in range(seen,frame['step']+1):
                 f=self.frames.get(step)
                 if (not f or f['operation_id']!=last['id'] or f.get('gripper_opening',0)<=.05
@@ -1349,7 +1359,7 @@ class WorldState:
         src=self.resources[rel['source_handle']]
         return dict(frame=src.artifact,instance=src.instance,producer=src.producer_object,
                     contact=close['tcp_position_m'],contact_orientation=close['tcp_orientation_xyzw'],
-                    position=frame['tcp_position_m'],orientation=frame['tcp_orientation_xyzw'],
+                    position=frame['tcp_position_m'],orientation=frame['tcp_orientation_xyzw'],**depth_check,
                     resolution=self.kernel.catalog.get('robot.move_tip').metadata['physical_contract']['position_resolution_m'])
 
     def missed_plate_transport(self,relation,history):

@@ -1269,6 +1269,25 @@ def registered_plate_check(store,params,dst,load):
     _,depth=load(store/params['before'])
     if depth is None:return dict(status='UNKNOWN',reason='missing_scene_depth')
     actual=depth[np.isfinite(depth).all(2)]
+    if ref.get('suspect_instance'):
+        from types import SimpleNamespace
+        from observed_collision import ObservedCollision
+        from ladder_kinematics import WidowXModel
+        _,suspect=detection(store,params['before'],ref['suspect_instance'])
+        tol=ref['resolution']
+        if (suspect['observation_id']!=params['before'] or suspect['object_id']!=info['object_id']
+                or max(suspect['extent_m'])<=np.linalg.norm(info['extent_m'])+2*tol):
+            return dict(status='UNKNOWN',reason='possible_payload_separation')
+        stamp=json.loads((store/params['before']/'metadata.json').read_bytes())
+        model=WidowXModel(ref['urdf'],stamp['proprioception'])
+        if model.opening_fraction is None:return dict(status='UNKNOWN',reason='missing_gripper_state')
+        # Never count the fingers themselves as confirmation of the load.
+        # Only crop this registration query. The collision scene is unchanged.
+        near=actual[cKDTree(points).query(actual)[0]<=2*tol]
+        empty=np.empty((0,3))
+        actual=ObservedCollision(ref['urdf'],model,SimpleNamespace(points=near,exact_obstacles=True),
+                                 empty,protected=empty).points
+        if len(np.unique(actual,axis=0))<24:return dict(status='UNKNOWN',reason='insufficient_nonrobot_depth')
     distances=cKDTree(actual).query(points)[0]
     if len(points)<24 or np.median(distances)>2*ref['resolution']:
         return dict(status='UNKNOWN',reason='unregistered_grip_surface')

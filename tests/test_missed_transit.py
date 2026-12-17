@@ -214,6 +214,16 @@ class MissedTransit(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(check(dict(earlier,center_m=[.1,.3,.01])))
         self.assertIn('contact',check(earlier))
         self.assertNotIn('plate_open',rel)
+        rel['initial_verification_id']='verified'
+        jump=dict(earlier,instance_id='current',observation_id=t.w.robot['artifact_id'],
+                  center_m=[.1,.3,.12],extent_m=[.08,.002,.24])
+        with patch.object(t.w.kernel,'config',NS(vision={'kinematics_urdf':'robot'})):
+            self.assertIsNone(check(dict(jump,observation_id='old')))
+            self.assertIsNone(check(dict(jump,raw_object_id='neighbour')))
+            self.assertEqual(check(jump)['suspect_instance'],'current')
+            self.assertNotIn('plate_open',rel)
+            t.w.robot['gripper_opening']=0.
+            self.assertIsNone(check(jump))
 
     async def test_missing_payload_keeps_closed_even_with_hold_pass(self):
         self.samples=None

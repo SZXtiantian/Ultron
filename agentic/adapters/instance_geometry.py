@@ -1580,7 +1580,7 @@ def plan(store, params, load, segment):
         elif kind=='placement.plan':
             if params.get('_held'):
                 from transfer_planning import is_plate
-                if is_plate(dst.name):
+                if is_plate(dst.name) and not params['_held'].get('replan_transport'):
                     query=dict(params,operation='plate_overlap')
                     return plan(store,query,load,segment)
             if not model:return dict(status='UNKNOWN',reason='missing_calibrated_joint_feedback')

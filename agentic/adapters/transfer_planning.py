@@ -608,7 +608,7 @@ def immediate_plate(held,target,dst,scene,reference=None):
 def remaining_plan(args,info,target,dst,dst_info,scene,model,stamp):
     """One already verified load, at the actual measured TCP. No pickup prefix."""
     held=args['_held']
-    if is_plate(dst.name):return immediate_plate(held,target,dst,scene)
+    if is_plate(dst.name) and not held.get('replan_transport'):return immediate_plate(held,target,dst,scene)
     t=stamp['proprioception']
     flange=np.asarray(t['flange_pose_base'])
     start=flange[:3,3]+flange[:3,:3]@model.tip_offset

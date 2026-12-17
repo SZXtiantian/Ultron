@@ -1197,7 +1197,15 @@ class WorldState:
         active=self._active_route(rel,history)
         if active and self.canonical(active['destination_id'])!=info['canonical_object_id']:
             raise ValueError('grasp_destination_mismatch')
-        return dict(registered_grip=registration,plate_overlap=float(self.kernel.config.vision.get('plate_release_overlap',.8)),
+        parent=self.store.read(owner)
+        suffix=parent.get('transport_request') or {}
+        replan=(parent.get('runtime_kind')=='harness' and 'finished' not in suffix and suffix.get('grip')==grip
+                and suffix.get('episode')==self.episode and suffix.get('epoch')==parent['agent_epoch']
+                and suffix.get('target')==rel['subject'] and suffix.get('start')==last['id']
+                and suffix.get('destination')==info['canonical_object_id'])
+        if replan and (rel.get('status')!='PASS' or not self._payload_input(rel)):
+            raise ValueError('confirmed_payload_required')
+        return dict(replan_transport=replan,registered_grip=registration,plate_overlap=float(self.kernel.config.vision.get('plate_release_overlap',.8)),
                     plate_moves=rel.get('plate_moves',[]),grip_operation_id=grip,candidate_id=attempt['candidate'],start_operation_id=last['id'],
                     before=source.artifact,instance_id=source.instance,contact=attempt['observed_contact'],
                     payload=self._payload_input(rel,plate=bool(active and active.get('plate_destination'))))

@@ -349,19 +349,26 @@ def recovery_limit(book,target):
 
 def reserve_recovery_model(store,db,row,episode,request,purpose):
     book=row.get('grasp_recovery')
-    if not book or not book['active'] or book['episode']!=episode:return
+    if not book or book['episode']!=episode:return
     active=book['active']
+    if not active and row.get('runtime_kind')=='harness':
+        route=row.get('transport_request') or {}
+        if (route.get('episode')==episode and route.get('epoch')==row['agent_epoch']
+                and 'finished' not in route):
+            active=route
+    if not active:return
     target=active['target']
     if active['stage'] in ('reset','resetting'):
         raise AgenticError('precondition_failed','Resolve the confirmed failure without additional inference')
-    limit=recovery_limit(book,target)
+    timing=dict(book,active=active)
+    limit=recovery_limit(timing,target)
     # A third close may still need its own verification, but never a fourth strategy.
     if limit and not (limit=='grasp_attempts_exhausted' and active.get('retry_grip')
                       and purpose in ('verification_shadow','verification')):
         raise AgenticError(limit,'Recovery allowance exhausted')
     book['calls']+=1
     book['by_target'][target]=book['by_target'].get(target,0)+1
-    timeout=min(RECOVERY_LIMITS['call_seconds'],recovery_remaining(book),row['deadline']-time.time())
+    timeout=min(RECOVERY_LIMITS['call_seconds'],recovery_remaining(timing),row['deadline']-time.time())
     if timeout<=0:raise AgenticError('recovery_time_exhausted','Recovery deadline')
     store.event(db,row['acb_id'],'recovery.model_reserved',dict(request=request,purpose=purpose,
         target=target,grip=active['grip'],total=book['calls'],timeout=timeout))

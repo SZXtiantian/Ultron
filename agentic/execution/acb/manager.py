@@ -39,6 +39,10 @@ class ACBManager:
                 budget=p.setdefault('budget',{})
                 budget['tokens']=min(cap,budget.get('tokens',LIMITS['tokens']),LIMITS['tokens'])
             row=self.store.create(conversation,p.get('request_id') or uid(),p['goal'],p.get('acceptance_criteria',[]),p.get('budget',{}),p.get('replace'),p.get('sdk_checks'))
+            if getattr(self,'harness_defaults',None) and row['agent_epoch']==0:
+                with self.store.edit(row['acb_id']) as (_,parent):
+                    parent.update(runtime_kind='harness',**self.harness_defaults)
+                row=self.store.read(row['acb_id'])
             self.wake(row)
             return row
         if method=='acb_list':
@@ -253,7 +257,11 @@ class ACBManager:
                 if row['status'] in DORMANT:return
                 if time.time()>=row['deadline']:raise AgenticError('budget','Task deadline reached')
                 if task is None:
-                    task=asyncio.create_task(self.agent.turn(key,lease))
+                    if row.get('runtime_kind')=='harness':
+                        from ..harness.autonomous import Supervisor
+                        task=asyncio.create_task(Supervisor(self,key,lease).run())
+                    else:
+                        task=asyncio.create_task(self.agent.turn(key,lease))
                 await asyncio.wait([task],timeout=min(1,self.ttl/4))
                 with self.store.edit(key,lease=lease) as (_,current):
                     heartbeat(current,self.ttl)

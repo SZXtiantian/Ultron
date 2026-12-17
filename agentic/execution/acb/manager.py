@@ -210,6 +210,20 @@ class ACBManager:
                     current['agent_context'].append(message({'reconciled_operations':[
                         {k:o[k] for k in ('id','capability','state','result','error')} for o in history if o['kind']!='model'],
                         'execution_state':current['execution_state'],'uncertain':[o['id'] for o in unresolved]}))
+            if row.get('runtime_kind', 'native') == 'offline':
+                from ..harness.runtime import offline_turn
+                task = asyncio.create_task(offline_turn(self, key, lease))
+                while not task.done():
+                    await asyncio.wait([task], timeout=min(1, self.ttl / 4))
+                    with self.store.edit(key, lease=lease) as (_, current):
+                        heartbeat(current, self.ttl)
+                        if current['desired'] != 'RUNNING':
+                            current['status'] = current['desired']
+                            return
+                        if time.time() >= current['deadline']:
+                            raise AgenticError('budget', 'Task deadline reached')
+                task.result()
+                return
             if self.kernel.world:
                 from .verification import VerificationDaemon
                 daemon=VerificationDaemon(self.kernel,row,lease)

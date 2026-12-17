@@ -1,0 +1,21 @@
+- id: llm-deepseek
+  disabled: true
+- id: tool-fs
+  disabled: true
+- id: persistent-bash
+  disabled: true
+- id: persistent-pwsh
+  disabled: true
+- id: session-title
+  disabled: true
+- insert:
+    - id: llm-replay
+      name: '@HOME@/offline.mjs'
+      config:
+        file: '@SOURCE@/snapshots/sdk/session-resume/session.v4.jsonl'
+        providers:
+          - id: deepseek-official
+            name: Local
+            models:
+              - id: deepseek-v4-flash
+                contextWindow: 1000000

@@ -1,0 +1,36 @@
+"""One synchronous SDK client per supervised process. No user-defined plugins."""
+import json
+import os
+import sys
+from pathlib import Path
+
+from isolation import restrict
+from deepseek_harness import DeepSeekHarness
+
+
+def send(**data):
+    print(json.dumps(data), flush=True)
+
+
+def serve():
+    src, node, session, mode = sys.argv[1:]
+    root = Path.cwd()
+    work = root/'work'
+    restrict(root, [src, node, '/usr', sys.prefix])
+    with DeepSeekHarness(dsh_bin=src+'/apps/cli/lib/bin.js', cwd=str(work),
+                         dsh_home=str(root/'home'), profile='sdk-minimal',
+                         patches=(str(root/'profile.yml'),), request_timeout_seconds=12) as app:
+        handle = app.resume_session(session) if mode == 'resume' else app.start_session(session)
+        send(pid=app.client._proc.pid, session=session)
+        for line in sys.stdin:
+            result = handle.run(json.loads(line))
+            if result.finish_reason != 'completed':
+                raise RuntimeError('incomplete reply')
+            entry = json.loads((work/'calls.jsonl').read_text().splitlines()[-1])
+            if entry != dict(session=session, tools=[]):
+                raise RuntimeError('unexpected provider scope')
+            send(reply=result.final_response, **entry)
+
+
+if __name__ == '__main__':
+    serve()

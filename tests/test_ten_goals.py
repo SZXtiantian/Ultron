@@ -20,6 +20,27 @@ class IndependentTransfers(unittest.TestCase):
         current.update(drifting=dict(item,center_m=[.18,.1,.02]))
         self.assertEqual(select(queue,init,current,.005),'drifting')
 
+    def test_edge_priority_uses_orientation_and_observed_drift(self):
+        path=Path(__file__).resolve().parents[1]/'experiments/ladder/ten-goals/b05-ten.py'
+        mod=runpy.run_path(str(path))
+        boundary=([[-1,0,0],[0,-1,0],[1,0,-1],[0,1,-1]],(480,640))
+        body=dict(name='x',extent_m=[.10,.03,.03],center_m=[.07,.25,.02],
+                  yaw_rad=0,region=dict(bounds=[20,30,40,60]))
+        margin=mod['support_margin']
+        self.assertAlmostEqual(margin(body,boundary),.02)
+        self.assertAlmostEqual(margin(dict(body,yaw_rad=1.57079632679),boundary),.20)
+        self.assertIsNone(margin(dict(body,region=dict(bounds=[0,0,40,60])),boundary))
+        queue=['large','far','near']
+        initial=dict.fromkeys(queue,body)
+        select=mod['next_transfer']
+        distances=dict(near=.02,far=.12)
+        self.assertEqual(select(queue,initial,initial,.005,distances,first=True),'near')
+        self.assertEqual(select(queue,initial,initial,.005,distances),'large')
+        moved=dict(body,center_m=[.05,.25,.02])
+        self.assertEqual(select(queue,initial,dict(initial,far=moved),.005,distances),'far')
+        self.assertEqual(select(queue,initial,dict(initial,near=moved,far=moved),.005,distances),'near')
+        self.assertEqual(select(queue,initial,initial,.005,None,first=True),'large')
+
     def test_support_rank_follows_cross_section_not_name_or_length(self):
         import numpy as np
         from types import SimpleNamespace as NS

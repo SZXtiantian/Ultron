@@ -191,13 +191,47 @@ def support_demand(world,item,resolution):
     return area/max(length,resolution)*height,area
 
 
-def next_transfer(queue,initial,current,tolerance):
-    # Table drift is not a placement failure. Give moving, still measurable
-    # objects a turn before they leave reach. Preserve user order within ties.
+def table_boundary(world,views,tolerance):
+    """Observed support limits for ordering only. Never authorize a motion from this estimate."""
+    import numpy as np
+    from scipy.spatial import ConvexHull,QhullError
+    from agentic.adapters.rgbd_evidence import native_depth
+    items=[v for v in views.values() if v and v.get('support_z_m') is not None]
+    if not items:return None
+    try:
+        points,valid,*_=native_depth(world.root/'var/data/photos'/items[0]['observation_id'])
+        z=np.median([v['support_z_m'] for v in items])
+        table=points[valid & (np.abs(points[:,:,2]-z)<=tolerance),:2]
+        if len(table)<3:return None
+        return ConvexHull(table).equations,valid.shape
+    except (OSError,KeyError,ValueError,QhullError):
+        return None
+
+
+def support_margin(item,boundary,*,first=True):
+    """Free distance beyond the nearer end along the measured long axis."""
+    if boundary is None or item.get('yaw_rad') is None:return None
+    planes,(h,w)=boundary
+    box=item.get('region',{}).get('bounds')
+    # Clipping at the camera border does not establish an actual table edge.
+    # Streaming boxes can extend beyond the segmented body. Once we
+    # have measured drift, rank the fitted geometry, not the tracker box.
+    if first and (not box or box[0]<=0 or box[1]<=0 or box[2]>=w-1 or box[3]>=h-1):return None
+    x,y=item['center_m'][:2]
+    angle=item['yaw_rad']
+    ux,uy=math.cos(angle),math.sin(angle)
+    limits=[-(a*x+b*y+c)/abs(a*ux+b*uy) for a,b,c in planes if abs(a*ux+b*uy)>1e-9]
+    if limits:return float(min(limits)-item['extent_m'][0]/2)
+
+
+def next_transfer(queue,initial,current,tolerance,margins=None,first=False):
     valid=[k for k in queue if tabletop_match(initial.get(k),current[k],tolerance)]
-    for k in valid:
-        if math.dist(initial[k]['center_m'][:2],current[k]['center_m'][:2])>2*tolerance:
-            return k
+    moving=[k for k in valid if math.dist(initial[k]['center_m'][:2],current[k]['center_m'][:2])>2*tolerance]
+    # Before motion is observable, protect a body with less than half its
+    # length in reserve. Later, use observed drift, then support demand.
+    margins=margins or {}
+    urgent=moving or [k for k in valid if first and margins.get(k,math.inf)<current[k]['extent_m'][0]/2]
+    if urgent:return min(urgent,key=lambda k:margins.get(k,math.inf))
     return (valid or queue)[0]
 
 
@@ -243,6 +277,7 @@ class FilePolicy(PlanningAgent):
             book['pose_resolution']=tol
             book.setdefault('deferred',{})
             book.setdefault('return_visits',{})
+        boundary=table_boundary(w,views,tol)
         queue=list(goals)
         reserved=set(goals)
         reason='unresolved_action'
@@ -267,10 +302,11 @@ class FilePolicy(PlanningAgent):
                 demand={oid:support_demand(w,observed[oid],tol) for oid in queue
                         if tabletop_match(views.get(oid),observed[oid],tol)}
                 queue.sort(key=lambda oid:demand.get(oid,(0.,0.)),reverse=True)
-                sid=next_transfer(queue,views,observed,tol)
+                margins={oid:m for oid in demand if (m:=support_margin(observed[oid],boundary,first=not outcomes)) is not None}
+                sid=next_transfer(queue,views,observed,tol,margins,first=not outcomes)
                 with self.store.transaction() as db:
                     self.store.event(db,key,'transfer.support_order',dict(target=sid,
-                                    step=w.latest_device_step,demand=demand))
+                                    step=w.latest_device_step,demand=demand,margin_m=margins))
                 queue.remove(sid)
             else:
                 # Recheck at most once per release. Only direct evidence of a

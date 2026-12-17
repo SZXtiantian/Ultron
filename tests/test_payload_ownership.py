@@ -17,6 +17,46 @@ sys.path.pop(0)
 
 
 class SwitchedTrack(unittest.TestCase):
+    def lift_views(self,stationary=False,bad_step=False):
+        from instance_geometry import lifted_surface
+        from scipy.spatial.transform import Rotation
+        r=Rotation.identity()
+        src=np.array([[i*.001,j*.001,.01] for i in range(12) for j in range(10)])
+        tcp=np.array([0.,0.,.075])
+        held=src+tcp
+        views=[]
+        depths={}
+        with TemporaryDirectory() as d:
+            store=Path(d)
+            for step,height in [(0,0.),(3,.045),(2,.02)]:
+                pose=[0,0,height]
+                folder=store/str(step)
+                folder.mkdir()
+                info=dict(step=0 if bad_step else step,episode_id='ep')
+                (folder/'metadata.json').write_text(json.dumps(info))
+                data=src+pose
+                if stationary and not step:data=np.vstack([data,held])
+                depths[folder]=data.reshape(-1,1,3)
+                if step:views.append(dict(frame=str(step),step=step,position=pose,orientation=r.as_quat()))
+            bind=dict(position=[0,0,0],orientation=r.as_quat(),opening=.3,
+                      resolution=.005,views=views,close_step=1)
+            args=dict(lift_depth=bind,object_frame='0',episode='ep',step=4)
+            groups={'first':held[:60],'mixed':np.vstack([held[60:],src,held+[.06,0,0]])}
+            return lifted_surface(store,args,lambda f:(None,depths[f]),groups,src,tcp,r)
+
+    def test_lifted_surface_across_labels_keeps_other_points(self):
+        own=self.lift_views()
+        self.assertTrue(own['first'].all())
+        self.assertTrue(own['mixed'][:60].all())
+        self.assertFalse(own['mixed'][60:].any())
+
+    def test_static_scene_vetoes_lift_matches(self):
+        self.assertEqual(self.lift_views(stationary=True),{})
+
+    def test_lift_cannot_use_a_mismatched_step(self):
+        with self.assertRaisesRegex(ValueError,'stale_grip_sample'):
+            self.lift_views(bad_step=True)
+
     def matches(self,stationary=False,n=20):
         from instance_geometry import carried_returns
         from scipy.spatial.transform import Rotation

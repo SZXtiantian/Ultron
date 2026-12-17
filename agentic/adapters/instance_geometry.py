@@ -697,6 +697,65 @@ def wrist_returns(groups,model,live,previous,prior_pose,earlier,early_pose,tcp,r
     return np.vstack([empty,*matched]),added,links
 
 
+def lifted_surface(store,params,load,groups,original,tcp,rot):
+    # A single moving surface may be split across unrelated semantic masks.
+    # Compare raw depth, not labels. Never claim table or stationary returns.
+    from scipy.spatial import cKDTree
+    from scipy.sparse.csgraph import connected_components
+    from scipy.spatial.transform import Rotation
+    ref=params.get('lift_depth')
+    if not ref or not groups or len(ref['views'])!=2:return {}
+    tol=ref['resolution']
+    src=Rotation.from_quat(ref['orientation']).inv().apply(original-ref['position'])
+    pts=np.vstack(list(groups.values()))
+    body=rot.inv().apply(pts-tcp)
+    dist=cKDTree(src).query(body)[0]
+    idx=np.flatnonzero((pts[:,2]>original[:,2].max()+tol)&(dist<=max(np.ptp(src,axis=0))))
+    if len(idx)<24 or (dist[idx]<=tol).sum()<24:return {}
+    moving=np.ones(len(idx),bool)
+    # Use pre-contact depth as an independent static-scene veto. During
+    # lift the wrist itself can occupy the same base-frame coordinates.
+    source=store/params['object_frame']
+    stamp=json.loads((source/'metadata.json').read_bytes())
+    if stamp['episode_id']!=params['episode'] or not stamp['step']<ref['close_step']:return {}
+    _,initial=load(source)
+    if initial is None:return {}
+    scene=initial[np.isfinite(initial).all(2)]
+    if not len(scene):return {}
+    moving &= cKDTree(scene).query(pts[idx])[0]>2*tol
+    previous=params['step']
+    for v in ref['views']:
+        folder=store/v['frame']
+        stamp=json.loads((folder/'metadata.json').read_bytes())
+        if stamp['step']!=v['step'] or stamp['episode_id']!=params['episode'] or not ref['close_step']<v['step']<previous:
+            raise ValueError('stale_grip_sample')
+        _,depth=load(folder)
+        if depth is None:return {}
+        tree=cKDTree(depth[np.isfinite(depth).all(2)])
+        prior=Rotation.from_quat(v['orientation']).apply(body[idx])+v['position']
+        moving &= (tree.query(prior)[0]<=2*tol)&(np.linalg.norm(pts[idx]-prior,axis=1)>=4*tol)
+        previous=v['step']
+    idx=idx[moving]
+    if len(idx)<24:return {}
+    unique,inverse=np.unique(pts[idx],axis=0,return_inverse=True)
+    tree=cKDTree(unique)
+    # Bound dense-neighbour memory. Unsupported geometry stays external.
+    if tree.count_neighbors(tree,2*tol)>4000000:return {}
+    graph=tree.sparse_distance_matrix(tree,2*tol,output_type='coo_matrix')
+    _,labels=connected_components(graph,directed=False)
+    labels=labels[inverse.reshape(-1)]
+    own=np.zeros(len(pts),bool)
+    for n in np.unique(labels):
+        ids=idx[labels==n]
+        if (len(np.unique(inverse.reshape(-1)[labels==n]))<24 or
+                np.min(np.linalg.norm(body[ids],axis=1))>.074*ref['opening']/2+2*tol):continue
+        core=ids[dist[ids]<=2*tol]
+        if len(core) and np.max(cKDTree(pts[core]).query(pts[ids])[0])<=2*tol:
+            own[ids]=True
+    if np.count_nonzero(own & (dist<=tol))<24:return {}
+    return dict(zip(groups,np.split(own,np.cumsum(list(map(len,groups.values())))[:-1])))
+
+
 def check_selected_scene(store,params,load):
     """Revalidate a selected suffix, using this exposure's depth and measured joints."""
     from ladder_kinematics import WidowXModel
@@ -778,7 +837,13 @@ def check_selected_scene(store,params,load):
         external=[]
         duplicate=[]
         matched=[]
+        lifted=lifted_surface(store,params,load,changes,current.points_m,start,rot)
         for key,pts in changes.items():
+            if key in lifted and lifted[key].any():
+                duplicate.append(pts[lifted[key]])
+                matched.append(key)
+                pts=pts[~lifted[key]]
+                if not len(pts):continue
             reference=params.get('close_views',{}).get(key)
             views=reference or params.get('carry_views')
             if views and detection(store,folder.name,key)[0].name==current.name:

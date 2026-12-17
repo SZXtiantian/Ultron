@@ -2004,6 +2004,21 @@ class WorldState:
         if (changed and route.get('plate_destination') and 'contact' in route
                 and relation['monitor_status'] in ('OCCLUDED','CONSISTENT')
                 and self.robot['gripper_opening']>.05 and self.latest_device_step>relation['close_step']+1):
+            if not payload and relation.get('lift_operation') and self.robot.get('operation_id')==relation['lift_operation']:
+                close=self.frames[relation['close_step']]
+                refs=[]
+                for step in range(self.robot['step']-1,close['step'],-1):
+                    f=self.frames.get(step)
+                    if (not f or f['operation_id']!=relation['lift_operation'] or f['camera_id']!=self.robot['camera_id']
+                            or not .05<f['gripper_opening']<.95):break
+                    if math.dist(f['tcp_position_m'],self.robot['tcp_position_m'])<4*resolution:continue
+                    if refs and math.dist(f['tcp_position_m'],refs[0]['position'])<2*resolution:continue
+                    refs.append(dict(frame=f['artifact_id'],step=step,position=f['tcp_position_m'],orientation=f['tcp_orientation_xyzw']))
+                    if len(refs)==2:
+                        args.update(lift_depth=dict(views=refs,close_step=close['step'],position=close['tcp_position_m'],orientation=close['tcp_orientation_xyzw'],
+                                                   opening=self.robot['gripper_opening'],resolution=resolution),
+                                    allow_carry_revision=not relation.get('carry_revision') and not relation.get('placement_operation'))
+                        break
             live=self.measurement(relation['subject'])
             prior=self.measurement(relation['subject'],self.frames[self.latest_device_step-1]['artifact_id'])
             if moving and live and prior and live['raw_object_id']==prior['raw_object_id']:
@@ -2052,7 +2067,7 @@ class WorldState:
         if payload and not relation.get('carry_revision') and not relation.get('placement_operation'):
             args['allow_carry_revision']=True
         check=await cpu_geometry(self.kernel.config.vision['geometry_python'],self.root/'var/data/photos',args)
-        if (payload or args.get('live_source') or args.get('carry_views') or args.get('close_views')) and (self.retention(op.task_id,relation['grip_operation_id']) is not relation
+        if (payload or args.get('lift_depth') or args.get('live_source') or args.get('carry_views') or args.get('close_views')) and (self.retention(op.task_id,relation['grip_operation_id']) is not relation
                         or self.robot['artifact_id']!=args['before']):
             raise AgenticError('pose_precondition','Grip or scene changed during payload check')
         with self.store.transaction() as db:

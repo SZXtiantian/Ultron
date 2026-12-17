@@ -1403,7 +1403,7 @@ class WorldState:
                   _plate_reference=self.plate_reference(op.task_id,route['destination_id']),
                   _held=dict(grip_operation_id=grip,payload=sample,plate_overlap=threshold,
                              reached_transit=transit,registered_grip=registration))
-        if (sample and not relation.get('carry_revision') and not relation.get('placement_operation')
+        if (sample and self.kernel.config.vision.get('kinematics_urdf') and not relation.get('carry_revision') and not relation.get('placement_operation')
                 and not sample.get('projection_only')):
             args.update(correct_transit=route,urdf=self.kernel.config.vision['kinematics_urdf'])
         result=await cpu_geometry(self.kernel.config.vision['geometry_python'],self.root/'var/data/photos',args)

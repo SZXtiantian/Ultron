@@ -299,8 +299,14 @@ def execution_outcome(row,world,operations):
 def tabletop_match(initial, live, tolerance):
     """A repeat pick needs the same unobstructed body on its original support."""
     if not initial or not live or initial['name']!=live['name']:return False
+    from agentic.kernel.services.physical_evidence import RECOVERY_LIMITS
+    # An end can be hidden while the observed thickness and support remain
+    # unchanged. This only schedules a fresh checked plan, never a closure.
+    length,width,height=initial['extent_m']
+    a,b,c=live['extent_m']
     return (abs(initial['center_m'][2]-live['center_m'][2])<=2*tolerance
-            and all(abs(a-b)<=2*tolerance for a,b in zip(initial['extent_m'],live['extent_m'])))
+            and abs(b-width)<=2*tolerance and abs(c-height)<=2*tolerance
+            and length*RECOVERY_LIMITS['visibility']<=a<=length+2*tolerance)
 
 
 def transfer_evidence(target,views,robot,reason):

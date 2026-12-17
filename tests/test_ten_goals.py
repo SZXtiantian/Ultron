@@ -90,6 +90,13 @@ class RemainingGoals(unittest.TestCase):
         self.robot['step']+=1
         self.assertEqual(self.check(),'target_moved')
 
+    def test_partly_hidden_end_can_be_replanned(self):
+        self.robot.update(step=79,tcp_position_m=[.42,.16,.13])
+        self.view=dict(self.view,extent_m=[.10,.03,.03])
+        self.assertTrue(self.check())
+        self.view=dict(self.view,extent_m=[.04,.03,.03])
+        self.assertIsNone(self.check())
+
     def test_partial_and_mixed_track_not_retried(self):
         self.robot.update(step=96,tcp_position_m=[.42,.16,.13])
         for h in (.01,.28):

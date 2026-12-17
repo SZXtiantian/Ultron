@@ -853,6 +853,7 @@ class PlanningAgent:
             params=dict(operation='local_retreat',frame=f,source=source,current=world.measurement(active['target']),
                 urdf=self.kernel.config.vision['kinematics_urdf'],approach=route['approach'],
                 contact=failure['contact']['position_m'],direction=failure['contact']['approach_direction'],
+                resolution=self.kernel.catalog.get('robot.move_tip').metadata['physical_contract']['position_resolution_m'],
                 visibility=limits['visibility'],distances_m=limits['distances_m'],visited=active['visited'],
                 fallback=index==limits['retreats'])
             check=await asyncio.wait_for(cpu_geometry(self.kernel.config.vision['geometry_python'],

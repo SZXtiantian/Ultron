@@ -302,6 +302,169 @@ def protected_points(path,xyz,*,exclude=None):
     return xyz[protected & np.isfinite(xyz).all(2)]
 
 
+def _recovery_fits(source,current,yaw,resolution,pixel,coverage):
+    """Detached body: estimate a rigid transform from the two observations only."""
+    from scipy.spatial import cKDTree
+    from scipy.spatial.transform import Rotation
+    # Match the spatial error scale used by SWS retention, not its verdict.
+    tolerance=max(2*resolution,4*pixel)
+    def sample(points):
+        _,idx=np.unique(np.rint(points/(2*pixel)),axis=0,return_index=True)
+        return np.asarray(points[idx],float)
+    a,b=sample(source),sample(current)
+    if min(len(a),len(b))<24:return []
+    def basis(x):
+        _,s,v=np.linalg.svd(x-x.mean(0),full_matrices=False)
+        if s[1]/np.sqrt(len(x))<pixel:return
+        v[2]=np.cross(v[0],v[1])
+        return v
+    left,right=basis(a),basis(b)
+    if left is None or right is None:return []
+    # Signed principal axes plus the measured tabletop headings. Explore
+    # opposite ends explicitly; an unresolved reversal must not pick a pose.
+    seeds=[right.T@np.diag(sign)@left for sign in
+           ((1,1,1),(-1,-1,1),(1,-1,-1),(-1,1,-1))]
+    seeds.extend(Rotation.from_euler('z',[yaw,yaw+np.pi]).as_matrix())
+    tree=cKDTree(b)
+    inverse=cKDTree(a)
+    fits=[]
+    for r in seeds:
+        t=b.mean(0)-r@a.mean(0)
+        for _ in range(16):
+            placed=a@r.T+t
+            dist,indices=tree.query(placed)
+            good=dist<=min(tolerance,max(2*pixel,np.quantile(dist,coverage)))
+            if good.sum()<24:break
+            x,y=a[good],b[indices[good]]
+            dist,j=inverse.query((b-t)@r)
+            good=dist<=min(tolerance,max(2*pixel,np.quantile(dist,coverage)))
+            x,y=np.vstack([x,a[j[good]]]),np.vstack([y,b[good]])
+            mx,my=x.mean(0),y.mean(0)
+            u,_,v=np.linalg.svd((x-mx).T@(y-my))
+            if np.linalg.det(v.T@u.T)<0:v[-1]*=-1
+            last=x@r.T+t
+            r=v.T@u.T
+            t=my-r@mx
+            if np.max(np.linalg.norm(x@r.T+t-last,axis=1))<pixel/10:break
+        moved=a@r.T+t
+        da=tree.query(moved)[0]
+        db=inverse.query((b-t)@r)[0]
+        residual=float(np.sqrt(np.mean(np.minimum(np.r_[da,db],tolerance)**2)))
+        fits.append((residual,r,t,da,db))
+    fits.sort(key=lambda f:f[0])
+    def distributed(p,d,axes):
+        matched=p[d<=tolerance]
+        if len(matched)<24:return False
+        projected=p@axes[:2].T
+        return bool(np.all(np.ptp(matched@axes[:2].T,axis=0)>=coverage*np.ptp(projected,axis=0)))
+    return [(e,r,t,float(np.mean(da<=tolerance)),float(np.mean(db<=tolerance)))
+            for e,r,t,da,db in fits if e<=resolution
+            and min(np.mean(da<=tolerance),np.mean(db<=tolerance))>=coverage
+            and distributed(a,da,left) and distributed(b,db,right)]
+
+
+def _recovery_projection(points,k,tf):
+    """One closest predicted return per native camera ray."""
+    camera=(points-tf[:3,3])@tf[:3,:3]
+    if not np.isfinite(camera).all() or np.any(camera[:,2]<=0):return
+    u,v=np.rint((camera@k.T)[:,:2]/camera[:,2,None]).astype(int).T
+    # Keep out-of-view samples as unknown evidence, not negative indices.
+    index=np.column_stack((v,u))
+    order=np.argsort(camera[:,2])
+    _,first=np.unique(index[order],axis=0,return_index=True)
+    keep=order[first]
+    return u[keep],v[keep],camera[keep,2],points[keep]
+
+
+def _recovery_depth(projection,depth,mask,hidden,tolerance):
+    u,v,predicted,_=projection
+    inside=(u>=0)&(v>=0)&(u<depth.shape[1])&(v<depth.shape[0])
+    u,v=np.where(inside,u,0),np.where(inside,v,0)
+    observed=depth[v,u]
+    valid=inside&np.isfinite(observed)&(observed>0)
+    foreground=inside&mask[v,u]
+    covered=valid&foreground
+    robot=valid&hidden
+    occluded=robot|(valid&(observed<predicted-tolerance))
+    match=covered&~occluded&(np.abs(observed-predicted)<=tolerance)
+    mismatch=valid&~match&~occluded
+    n=len(u)
+    union=int(mask.sum())+int(inside.sum())-int(foreground.sum())
+    return dict(projected_points=n,valid_points=int(valid.sum()),out_of_view=int((~inside).sum()),
+                arm_occluded_points=int(robot.sum()),confirmed_fraction=float(match.mean()),
+                matched_point_count=int(match.sum()),occluded_points=int(occluded.sum()),
+                mismatch_points=int(mismatch.sum()),unknown_points=int((~valid).sum()),
+                projected_coverage=float(covered.mean()),
+                depth_inlier_ratio=float(match.sum()/valid.sum()) if valid.any() else None,
+                mask_iou=float(foreground.sum()/union) if union else None,occlusion_ratio=float(occluded.mean()),
+                unknown_ratio=float((~valid).mean()),depth_tolerance_m=tolerance)
+
+
+def recovery_visibility(source,current,depth,k,tf,mask,hidden,yaw,resolution,coverage):
+    """Compare a grip-bound snapshot with a detached, current instance.
+    Output is observation quality only. It grants no motion or release.
+    """
+    from time import perf_counter
+    from scipy.spatial.transform import Rotation
+    start=perf_counter()
+    evidence=dict(status='UNKNOWN',pose_confidence='insufficient',registration_residual=None,
+                  projected_coverage=None,depth_inlier_ratio=None,mask_iou=None,
+                  occlusion_ratio=None,unknown_ratio=None,matched_point_count=0,
+                  projection_ms=0.,matching_ms=0.)
+    if (min(len(source),len(current))<24 or depth.ndim!=2 or mask.shape!=depth.shape
+            or k.shape!=(3,3) or tf.shape!=(4,4) or not 0<resolution or not 0<coverage<=1
+            or not np.isfinite(k).all() or min(k[0,0],k[1,1])<=0
+            or not np.isfinite(tf).all() or np.linalg.det(tf[:3,:3])<=0
+            or not np.allclose(tf[:3,:3].T@tf[:3,:3],np.eye(3),atol=1e-5)
+            or not np.isfinite(source).all() or not np.isfinite(current).all()):
+        return dict(evidence,reason='missing_geometry_or_calibration')
+    pixel=float(np.median((current-tf[:3,3])@tf[:3,2])/min(k[0,0],k[1,1]))
+    if pixel<=0 or pixel>resolution:return dict(evidence,reason='unresolved_sensor_scale')
+    fits=_recovery_fits(source,current,yaw,resolution,pixel,coverage)
+    evidence.update(registration_ms=(perf_counter()-start)*1000,pixel_m=pixel,
+                    reason='insufficient_registration',hypotheses=[])
+    # Distinguish a reversed/tilted pose by *measured* contradictory rays.
+    # Invalid or occluded rays do not disprove a competing hypothesis.
+    tolerance=max(2*resolution,4*pixel)
+    accepted=None
+    plausible=[]
+    for err,r,t,forward,reverse in fits:
+        then=perf_counter()
+        moved=source@r.T+t
+        projection=_recovery_projection(moved,k,tf)
+        evidence['projection_ms']+=(perf_counter()-then)*1000
+        if projection is None:continue
+        then=perf_counter()
+        sample=_recovery_depth(projection,depth,mask,hidden(projection[3]),tolerance)
+        evidence['matching_ms']+=(perf_counter()-then)*1000
+        matched=sample['matched_point_count']
+        n=sample['projected_points']
+        # Reuse the recovery coverage requirement on predicted rays. Keep
+        # out-of-frame and missing samples in the denominator.
+        enough=matched>=max(24,coverage*n)
+        possible=matched>=coverage*(matched+sample['mismatch_points'])
+        if possible:plausible.append((err,moved))
+        evidence['hypotheses'].append(dict(residual_m=err,matches=matched,rays=n,possible=bool(possible)))
+        if evidence['registration_residual'] is None or (enough and accepted is None):
+            evidence.update(sample,registration_residual=err,source_inliers=forward,
+                            current_inliers=reverse,rotation_xyzw=Rotation.from_matrix(r).as_quat().tolist(),
+                            translation_m=t.tolist(),reason='insufficient_visible_surface')
+        if enough and accepted is None:accepted=err,moved
+    if accepted is None:return evidence
+    err,moved=accepted
+    for alternate,points in plausible:
+        if alternate<=err+pixel and np.max(np.linalg.norm(moved-points,axis=1))>tolerance:
+            return dict(evidence,pose_confidence='ambiguous',reason='ambiguous_registration')
+    return dict(evidence,status='PASS',pose_confidence='resolved',reason='observed_registered_surface')
+
+
+def _recovery_identity(source,current,frame):
+    return bool(current and source.get('object_id') and current['object_id']==source['object_id']
+                and source['name']==current['name'] and current['frame_id']==source['frame_id']=='base'
+                and current['observation_id']==frame['artifact_id'] and current['step']==frame['step']
+                and source['step']<current['step'] and source['observation_id']!=frame['artifact_id'])
+
+
 def local_retreat(store, params, load):
     """Read-only, empty-hand recovery check. Never remove the failed target from collision data."""
     from scipy.spatial.transform import Rotation
@@ -309,6 +472,8 @@ def local_retreat(store, params, load):
     from ladder_kinematics import WidowXModel
     from observed_collision import ObservedCollision
     from contact_quality import _sample_record
+    from time import perf_counter
+    started=perf_counter()
     f=params['frame']
     path=store/f['artifact_id']
     meta=json.loads((path/'metadata.json').read_text())
@@ -328,18 +493,25 @@ def local_retreat(store, params, load):
     approach=params['approach']
     source=params['source']
     info=params['current']
-    cloud=np.load(store/(info or source)['point_cloud_ref'],allow_pickle=False)
+    if not _recovery_identity(source,info,f):info=None
+    original=np.load(store/source['point_cloud_ref'],allow_pickle=False)
+    cloud=np.load(store/info['point_cloud_ref'],allow_pickle=False) if info else original
+    cloud=cloud[np.isfinite(cloud).all(1)]
+    if not len(cloud):return dict(status='UNKNOWN',ready=False,reason='missing_target_depth')
     with np.load(path/'rgbd.npz',allow_pickle=False) as d:
         tf,k=d['base_from_camera'],d['intrinsics']
-        dh,dw=d['depth_m'].shape
+        raw=d['depth_m']
+        dh,dw=raw.shape
     height,width=xyz.shape[:2]
     def project(points):
         camera=(points-tf[:3,3])@tf[:3,:3]
         rays=camera@k.T
         if np.any(rays[:,2]<=0):raise ValueError('invalid_projection')
         return np.rint(rays[:,:2]/rays[:,2:]*[width/dw,height/dh]).astype('int32'),camera[:,2]
-    uv,z=project(cloud)
-    def visibility(q):
+    def arm_hidden(q,cloud):
+        uv,z=project(cloud)
+        inside=np.all((uv>=0)&(uv<[width,height]),axis=1)
+        uv=uv.clip([0,0],[width-1,height-1])
         hidden=np.zeros((height,width),np.uint8)
         for link,pose in arm.poses(q,opening).items():
             if link not in arm.meshes:continue
@@ -357,21 +529,53 @@ def local_retreat(store, params, load):
                 continue
             pixels,_=project(vertices)
             cv2.fillConvexPoly(hidden,cv2.convexHull(pixels),1)
-        return float(1-hidden[uv[:,1],uv[:,0]].mean())
-    visible=0.
+        return ~inside|(hidden[uv[:,1],uv[:,0]]>0)
+    def visibility(q):
+        return float(1-arm_hidden(q,cloud).mean())
+    def evidence_for_reset():
+        if not info:return dict(status='UNKNOWN',reason='missing_or_conflicting_instance')
+        previous=json.loads((store/source['observation_id']/'metadata.json').read_bytes())
+        if previous['episode_id']!=f['episode_id'] or previous['step']!=source['step']:
+            return dict(status='UNKNOWN',reason='stale_grasp_source')
+        mask=cv2.imread(str(store/info['mask_ref']),0)
+        if mask is None or mask.shape!=(height,width):
+            return dict(status='UNKNOWN',reason='missing_current_mask')
+        mask=cv2.resize(mask,(dw,dh),interpolation=cv2.INTER_NEAREST)>0
+        # Same support exclusion as RGB-D occupancy. Only filter registration
+        # inputs, never the raw scene, IK, or collision checks.
+        def foreground(pts,item,model):
+            pts=pts[np.isfinite(pts).all(1)&(pts[:,2]>item['support_z_m']+.004)]
+            for link,pose in arm.poses(model.current,model.opening_fraction).items():
+                if link not in arm.meshes or not len(pts):continue
+                local=(pts-pose[:3,3])@pose[:3,:3]
+                pts=pts[arm.meshes[link][2].query(local,distance_upper_bound=.003)[0]>=.003]
+            return pts
+        prior=WidowXModel(params['urdf'],previous['proprioception'])
+        src=foreground(original,source,prior)
+        live=foreground(cloud,info,ik)
+        return recovery_visibility(src,live,raw,k,tf,mask,lambda pts:arm_hidden(ik.current,pts),
+                                   info['yaw_rad']-source['yaw_rad'],params['resolution'],params['visibility'])
+    try:
+        evidence=evidence_for_reset()
+    except (OSError,KeyError,ValueError,np.linalg.LinAlgError,cv2.error) as exc:
+        evidence=dict(status='UNKNOWN',reason='observation_unavailable',detail=str(exc))
     depth=False
     if info:
-        mask=cv2.imread(str(store/info['mask_ref']),cv2.IMREAD_GRAYSCALE)>0
-        visible=min(1.,float(mask.sum()/source['quality']['mask_pixels']))
-        near=np.linalg.norm(cloud[:,:2]-params['contact'][:2],axis=1)<.03
-        depth=bool(near.sum()>=24 and np.isfinite(xyz[uv[near,1],uv[near,0]]).all())
+        uv,_=project(cloud)
+        # Check depth around the same part of the object, even after a slide.
+        contact=np.asarray(params['contact'])
+        if evidence['status']=='PASS':
+            contact=Rotation.from_quat(evidence['rotation_xyzw']).apply(contact)+evidence['translation_m']
+        near=np.linalg.norm(cloud[:,:2]-contact[:2],axis=1)<.03
+        depth=bool(near.sum()>=24 and np.all((uv[near]>=0)&(uv[near]<[width,height]))
+                   and np.isfinite(xyz[uv[near,1],uv[near,0]]).all())
     def can_open(q):
         return all(arm.arm_clear(q,float(o)) for o in np.linspace(opening,1.,17))
     detached=can_open(ik.current)
-    decision=dict(status='PASS',visible=visible,depth_valid=depth,detached=detached,
+    decision=dict(status='UNKNOWN',visibility_evidence=evidence,depth_valid=depth,detached=detached,
                   step=f['step'],pose=start.tolist(),opening=f['gripper_opening'],candidates=[],selected=None)
-    if detached and depth and visible>=params['visibility']:
-        return dict(decision,ready=True)
+    if detached and depth and evidence['status']=='PASS':
+        return dict(decision,status='PASS',ready=True,elapsed_ms=(perf_counter()-started)*1000)
     decision['ready']=False
     maximum=state['control_cost']['max_step_m']
     backward=-np.asarray(params['direction'])
@@ -417,6 +621,7 @@ def local_retreat(store, params, load):
         if item['retreat_samples']>40:item['reason']='interpolation_limit'
     valid=[v for v in decision['candidates'] if not v['reason']]
     if valid:decision['selected']=min(valid,key=lambda v:(v['cost'],v['distance_m']))
+    decision['elapsed_ms']=(perf_counter()-started)*1000
     return decision
 
 

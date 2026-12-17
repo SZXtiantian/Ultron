@@ -277,6 +277,30 @@ class PayloadTests(unittest.TestCase):
         change(0,np.s_[:,:],.6)
         self.assertEqual(self.sample()['members'][0]['count'],30)
 
+    def test_settled_turn_requires_current_grip_and_independent_views(self):
+        w=self.w
+        self.rel.update(payload_reoriented=True,lift_operation='lift',last_positive_step=2)
+        w.resources['src'].step=-1
+        w.frames[-1]=dict(w.frames[0],step=-1)
+        w.frames[1].update(operation_id='lift')
+        w.frames[2].update(operation_id='carry',tcp_position_m=[-.014,0,.1])
+        w.frames[3].update(operation_id='carry')
+        # The ordinary two long-baseline samples include a pre-turn pose.
+        np.savez(self.store/'0'/'rgbd.npz',depth_m=np.full((100,200),.6),
+                 base_from_camera=self.cam,intrinsics=self.intr)
+        items={str(k):dict(self.item(k,'a',0)['instance'],raw_object_id='a') for k in (1,2)}
+        w.measurement=lambda oid,frame:items.get(frame)
+        result=self.sample()
+        self.assertEqual(result['reference_steps'],[2,1])
+        self.assertEqual(result['members'][0]['count'],36)
+        items['1']['raw_object_id']='other'
+        self.assertIsNone(self.sample())
+        items['1']['raw_object_id']='a'
+        w.frames[2]['operation_id']='other'
+        self.assertIsNone(self.sample())
+        w.frames[2].update(operation_id='carry',gripper_opening=1.)
+        self.assertIsNone(self.sample())
+
     def test_co_motion_before_semantic_pass(self):
         sample=self.lifted()
         self.assertEqual(sample['status'],'UNKNOWN')

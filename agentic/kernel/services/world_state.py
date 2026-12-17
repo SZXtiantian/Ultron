@@ -853,8 +853,47 @@ class WorldState:
                         handle=item['resource_handle'],object_id=item['object_id'],
                         count=int(mask.sum()),total=len(mask),selection=np.packbits(mask).tobytes().hex())
 
+        def settled_after_turn():
+            # A load can settle into a different orientation during inspection.
+            # Use two independent exposures of that orientation and require a
+            # full displacement baseline, a clear earlier ray and the same grip.
+            if (not rel.get('payload_reoriented') or not rel.get('lift_operation')
+                    or (rel.get('last_positive_step') or 0)<=rel['close_step'] or not frame.get('operation_id')
+                    or frame['operation_id']==rel['lift_operation'] or frame['gripper_opening']<=.05):return
+            candidates=[]
+            for k in range(step-1,rel['close_step'],-1):
+                past=self.frames.get(k)
+                if (not past or past['episode_id']!=self.episode or past['camera_id']!=frame['camera_id']
+                        or past['operation_id'] not in (frame['operation_id'],rel['lift_operation'])
+                        or past['gripper_opening']<=.05 or abs(past['gripper_opening']-frame['gripper_opening'])>=.08):return
+                pos=np.asarray(past['tcp_position_m'])
+                if np.linalg.norm(pos-frame['tcp_position_m'])<=2*error:continue
+                if candidates and np.linalg.norm(pos-candidates[0][1])<=2*error:continue
+                if candidates and np.linalg.norm(pos-frame['tcp_position_m'])<=4*error:continue
+                candidates.append((past,pos))
+                if len(candidates)==2:break
+            if len(candidates)<2 or candidates[-1][0]['operation_id']!=rel['lift_operation']:return
+            source=self.resources[rel['source_handle']]
+            original=self.frames.get(source.step)
+            if (not original or source.episode!=self.episode or source.step>=rel['close_step']
+                    or original['camera_id']!=frame['camera_id'] or original['artifact_id']!=source.artifact):return
+            with np.load(store/source.artifact/'rgbd.npz',allow_pickle=False) as data:
+                static=rays(points,data['depth_m'],data['intrinsics'],data['base_from_camera'])
+            valid=np.isfinite(static)&(static>2*error)&(points[:,2]>primary['instance']['support_z_m']+error)
+            for (past,pos),minimum in zip(candidates,(2*error,4*error)):
+                item=self.measurement(rel['subject'],past['artifact_id'])
+                if not item or item['raw_object_id']!=primary['instance']['object_id']:return
+                prior=self._array(past['artifact_id'],item['point_cloud_ref'])
+                expected=Rotation.from_quat(past['tcp_orientation_xyzw']).apply(local)+pos
+                valid &= (np.linalg.norm(expected-points,axis=1)>minimum)&(cKDTree(prior).query(expected)[0]<=error)
+            return valid,[past['step'] for past,_ in candidates]
+
+        reference_steps=[v[0] for v in views]
         own=ownership(points,primary['instance'])
-        if own.sum()<max(24,math.ceil(.20*len(points))):return
+        if own.sum()<max(24,math.ceil(.20*len(points))):
+            settled=settled_after_turn()
+            if settled is None or settled[0].sum()<max(24,math.ceil(.20*len(points))):return
+            own,reference_steps=settled
         core=cKDTree(local[own])
         # The fingers can hide the contact patch. A registered, co-moving tip can
         # still locate the footprint for a stationary opening, never carve obstacles.
@@ -907,7 +946,7 @@ class WorldState:
                     grip_operation_id=rel['grip_operation_id'],session_id=self.session_id,step=step,
                     artifact=frame['artifact_id'],position=frame['tcp_position_m'],
                     orientation=frame['tcp_orientation_xyzw'],error_m=error,
-                    reference_steps=[v[0] for v in views],members=members,
+                    reference_steps=reference_steps,members=members,
                     extent_tcp_m=np.ptp(np.vstack(surfaces),axis=0).tolist())
 
     def _payload_input(self,rel,*,plate=False):

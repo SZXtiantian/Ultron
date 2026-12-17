@@ -863,7 +863,7 @@ def external_instances(groups,model,*,mask_fragments=False):
     return external,matches
 
 
-def wrist_returns(groups,model,live,previous,prior_pose,earlier,early_pose,tcp,rot,tol):
+def wrist_returns(groups,model,live,previous,prior_pose,earlier,early_pose,tcp,rot,tol,*,depth_views=None):
     # Only for an already registered payload. A mask spanning multiple
     # actual robot links is not an independent obstacle. Keep the original
     # depth points for the native FK filter and protect unmatched returns.
@@ -881,14 +881,32 @@ def wrist_returns(groups,model,live,previous,prior_pose,earlier,early_pose,tcp,r
         if len(pts)<24 or np.max(pts[:,2])<tcp[2]:continue
         own=np.zeros(len(pts),bool)
         support=[]
+        fingers={}
         for name in ('wrist_link','gripper_link','gripper_bar_link','left_finger_link','right_finger_link'):
             if name not in fk.meshes or name not in poses:continue
             pose=poses[name]
             local=(pts-pose[:3,3])@pose[:3,:3]
             hit=fk.meshes[name][2].query(local,distance_upper_bound=.003)[0]<.003
             if hit.sum()>=24:support.append(name)
+            if 'finger' in name and hit.any():fingers[name]=hit
             own |= hit
-        if not any(n in support for n in ('wrist_link','gripper_link','gripper_bar_link')) or len(support)<2:continue
+        if not any(n in support for n in ('wrist_link','gripper_link','gripper_bar_link')) or len(support)<2:
+            # An occluded tabletop mask can pick up isolated finger pixels.
+            # Keep them in the scene. Restore the native FK self filter only
+            # for a disconnected island observed moving with that finger.
+            if not depth_views or np.linalg.norm(tcp-early_pose[0])<4*tol:continue
+            for name,hit in fingers.items():
+                if (~hit).sum()<24:continue
+                island=pts[hit]
+                if np.min(cKDTree(pts[~hit]).query(island)[0])<=2*tol:continue
+                before,lift=depth_views()
+                if before is None or lift is None:continue
+                prior=early_pose[1].apply(rot.inv().apply(island-tcp))+early_pose[0]
+                if (np.max(lift.query(prior)[0])>.003 or
+                        np.min(before.query(island)[0])<=2*tol):continue
+                matched.append(island)
+                links.append(dict(instance=key,links=[name],points=len(island),basis='displaced_finger_depth'))
+            continue
         links.append(dict(instance=key,links=support,points=int(own.sum())))
         matched.append(pts[own])
         extra=pts[~own]
@@ -1073,8 +1091,19 @@ def check_selected_scene(store,params,load):
                         or past['step']!=anchor['step'] or past['step']>=old['step']):
                     raise ValueError('stale_grip_sample')
                 def pose(v):return np.array(v['position']),Rotation.from_quat(v['orientation'])
+                from functools import lru_cache
+                @lru_cache(maxsize=1)
+                def depth_views():
+                    from scipy.spatial import cKDTree
+                    def tree(frame):
+                        _,depth=load(store/frame)
+                        if depth is None:return None
+                        pts=depth[np.isfinite(depth).all(2)]
+                        return cKDTree(pts) if len(pts)>=200 else None
+                    return tree(params['object_frame']),tree(anchor['frame'])
                 wrist,added,hits=wrist_returns({k:v for k,v in changes.items() if k in ref['moving']},
-                    model,live.points_m,prior.points_m,pose(ref),earlier.points_m,pose(anchor),start,rot,ref['resolution'])
+                    model,live.points_m,prior.points_m,pose(ref),earlier.points_m,pose(anchor),start,rot,ref['resolution'],
+                    depth_views=depth_views)
                 if hits:
                     links.extend(hits)
                     if added:

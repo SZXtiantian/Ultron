@@ -427,6 +427,33 @@ class PayloadTests(unittest.TestCase):
             np.testing.assert_array_equal(np.vstack(edge),tip[None,:])
             self.assertEqual(len(detect(hand)[0]),0)
 
+    def test_disconnected_finger_returns_need_displacement_and_clear_prior_scene(self):
+        from scipy.spatial import cKDTree
+        from scipy.spatial.transform import Rotation
+        from instance_geometry import wrist_returns
+        from unittest.mock import patch
+        import observed_collision
+        fragment=np.array([[.001*i,.03,.13] for i in range(6)])
+        table=np.array([[.001*i,.03,.01] for i in range(40)])
+        fk=NS(meshes=dict(left_finger_link=(fragment,None,cKDTree(fragment))),
+              poses=lambda q,o:dict(left_finger_link=np.eye(4)))
+        model=NS(current=[],opening_fraction=.5,urdf='robot')
+        tip=np.array([0.,0.,.1])
+        rot=Rotation.identity()
+        def check(early=fragment-[0.,0.,.05],initial=table,offset=.05,body=table):
+            matched,extra,hits=wrist_returns({'other':np.vstack([body,fragment])},model,
+                  fragment,fragment,(tip,rot),early,(tip-[0.,0.,offset],rot),tip,rot,.005,
+                  depth_views=lambda:(cKDTree(initial),cKDTree(early) if early is not None else None))
+            self.assertFalse(extra)
+            return len(matched)
+        with patch.object(observed_collision,'ObservedCollision',return_value=fk):
+            self.assertEqual(check(),6)
+            self.assertEqual(check(initial=fragment),0)
+            self.assertEqual(check(early=None),0)
+            self.assertEqual(check(early=fragment),0)
+            self.assertEqual(check(offset=.01,early=fragment-[0.,0.,.01]),0)
+            self.assertEqual(check(body=np.vstack([table,fragment[0]+[0.,0.,.005]])),0)
+
     def test_unloaded_retreat_preserves_mixed_and_measured_components(self):
         import cv2
         from scipy.spatial import cKDTree

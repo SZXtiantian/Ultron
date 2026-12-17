@@ -21,12 +21,13 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
         self.addCleanup(tmp.cleanup)
         root=initialize(Path(tmp.name))
         self.received=received=[]
+        self_owner=self
         class Handler(BaseHTTPRequestHandler):
             def log_message(self,*args):pass
             def do_POST(self):
                 body=json.loads(self.rfile.read(int(self.headers['content-length'])))
                 received.append(body['messages'])
-                data=dict(choices=[dict(message=dict(content='advice'),finish_reason='stop')],
+                data=dict(choices=[dict(message=dict(content=getattr(self_owner,'response',lambda msgs:'advice')(body['messages'])),finish_reason='stop')],
                           usage=dict(total_tokens=30,prompt_tokens=25,completion_tokens=5))
                 self.send_response(200)
                 self.end_headers()

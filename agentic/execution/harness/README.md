@@ -59,3 +59,16 @@ For test_harness_gateway the loopback provider reports a synthetic 25+5
 per attempt. Cache hits and cost per completed physical goal unavailable.
 No actual goals completed. The 50-turn input reports exclude the separate
 compaction request from the bytes series and include it in the bill.
+
+## Static transfer proposal
+
+Run python -m unittest discover -s tests -p test_harness_policy.py -v with
+ULTRON_HARNESS_BUILD set to the isolated installation. This explicit
+offline entry reads v40 live-step0 and the task instruction, writes
+preview.json outside the repo, and intercepts both submission methods.
+The deterministic test model returns the example order. This proves
+schema, transport and compilation only. No claim about physical feasibility.
+The root proposes the remaining ordering and one typed transfer macro.
+Only IDs from the host state become literal AST nodes. Each action
+reads a plan or receipt. Missing evidence never marks a goal complete.
+The native catalog and permission checker run without an active graph.

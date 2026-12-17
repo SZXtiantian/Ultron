@@ -420,8 +420,14 @@ def plate_projection(plate,body,threshold,*,resting=False,correction=True,drop_p
         tip=np.asarray(drop_point,dtype=float)
         if tip.shape!=(3,) or not np.isfinite(tip).all():raise ValueError('invalid_drop_point')
         index=pixels(tip[None,:])[0]-base
-        meta['tcp_over_plate']=bool((tip-origin)@n>0 and np.all(index>=0) and
-                                    np.all(index<size) and valid[tuple(index)])
+        on_floor=np.all(index>=0) and np.all(index<size) and valid[tuple(index)]
+        if not on_floor:
+            # Test the same half-cell footprint at the measured sample,
+            # avoiding double rounding across a grid boundary. Only the
+            # connected inner floor contributes, never a rim or a hull.
+            d=np.linalg.norm((plate[flat]-tip)@axes,axis=1)
+            on_floor=d.min()<cell/2
+        meta['tcp_over_plate']=bool((tip-origin)@n>0 and on_floor)
     if body is None:
         return dict(meta,overlap=None,area_ok=None),plate[flat],None
     obj=np.argwhere(raster(b))+base

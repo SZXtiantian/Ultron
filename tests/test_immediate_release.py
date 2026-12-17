@@ -149,6 +149,14 @@ class FootprintOnly(unittest.TestCase):
             self.assertFalse(check['area_ok'])
             self.assertEqual(check['overlap'],0.)
 
+    def test_tip_and_floor_straddling_a_raster_boundary(self):
+        # A raised rim shifts the grid origin without adding floor support.
+        p=np.vstack([self.floor,[-.0508,0.,.01]])
+        for x,inside in [(.0503,True),(.0506,False),(.0508,False)]:
+            check,_,_=tp.plate_projection(p,None,.8,drop_point=[x,0.,.08])
+            self.assertEqual(check['tcp_over_plate'],inside)
+            self.assertIsNone(check['overlap'])
+
     def test_tip_check_without_payload_does_not_claim_an_area(self):
         for x,ok in [(0.,True),(.25,False)]:
             meta,_,_=tp.plate_projection(self.floor,None,.8,drop_point=[x,0,.1])

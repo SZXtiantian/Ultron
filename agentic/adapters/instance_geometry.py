@@ -702,7 +702,13 @@ def arm_surface_returns(store,sample,points,model,fk):
     tol=sample['error_m']
     votes={k:np.zeros(len(ids),int) for k,(ids,_) in candidates.items()}
     clear={k:np.zeros(len(ids),bool) for k,(ids,_) in candidates.items()}
+    vacant={k:0 for k in candidates}
+    seen_steps=set()
+    seen_frames=set()
     for view in sample['motion_views']:
+        if view['step'] in seen_steps or view['artifact'] in seen_frames:continue
+        seen_steps.add(view['step'])
+        seen_frames.add(view['artifact'])
         folder=store/view['artifact']
         try:
             meta=json.loads((folder/'metadata.json').read_bytes())
@@ -728,13 +734,24 @@ def arm_surface_returns(store,sample,points,model,fk):
             # background behind the current site in a displaced exposure.
             cam=(now-tf[:3,3])@tf[:3,:3]
             u,v=np.rint((cam@k.T)[:,:2]/np.maximum(cam[:,2:],1e-9)).astype(int).T
-            ix=np.flatnonzero(match&(motion>4*tol)&(tree.query(now)[0]>tol)&(cam[:,2]>0)
+            ix=np.flatnonzero((motion>4*tol)&(tree.query(now)[0]>tol)&(cam[:,2]>0)
                               &(u>=0)&(u<valid.shape[1])&(v>=0)&(v<len(valid)))
             ix=ix[valid[v[ix],u[ix]]]
-            clear[link][ix]|=(xyz[v[ix],u[ix]]-now[ix])@tf[:3,2]>2*tol
+            background=(xyz[v[ix],u[ix]]-now[ix])@tf[:3,2]>2*tol
+            clear[link][ix]|=match[ix]&background
+            if len(ix)==len(ids) and background.all():vacant[link]+=1
     accepted=[]
     for link,(ids,_) in candidates.items():
         hit=ids[(votes[link]>=2)&clear[link]]
+        # A long link can leave the camera FOV. Its earlier surface and
+        # the clear background at its present site may be in different frames.
+        # Only unlock the normal FK filter on an isolated, wholly vacant
+        # link surface, never on the hand or its neighbours.
+        if (link in ('upper_arm_link','forearm_link') and vacant[link]>=2
+                and np.count_nonzero(votes[link])>=24):
+            others=np.delete(points,ids,axis=0)
+            if not len(others) or np.all(cKDTree(others).query(points[ids])[0]>tol):
+                hit=ids[votes[link]>0]
         if len(hit)>=24:accepted.append(hit)
     return np.unique(np.concatenate(accepted)) if accepted else empty
 

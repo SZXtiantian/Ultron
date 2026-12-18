@@ -84,13 +84,16 @@ class RetryPlans(unittest.TestCase):
 
 
 class LinkReturns(unittest.TestCase):
-    def hits(self,static=False,missing=False,wrong=False):
+    def hits(self,static=False,missing=False,wrong=False,*,split=False,link='link',
+             neighbour=False,duplicate=False,absent=False,partial=False):
         points=np.array([[x*.001,0.,1.] for x in range(25)])
+        if partial:points[-1,0]=.034
         def poses(q,opening):
             mat=np.eye(4)
             mat[0,3]=q
-            return {'link':mat}
-        fk=NS(meshes={'link':(None,None,cKDTree(points))},poses=poses)
+            return {link:mat}
+        fk=NS(meshes={link:(None,None,cKDTree(points))},poses=poses)
+        if neighbour:points=np.vstack([points,[.024,.004,1.]])
         model=NS(urdf='model',current=0.,opening_fraction=.3)
         sample=dict(episode_id='ep',error_m=.005,motion_views=[])
         with TemporaryDirectory() as name:
@@ -104,10 +107,15 @@ class LinkReturns(unittest.TestCase):
                 (d/'metadata.json').write_text(json.dumps(meta))
                 depth=np.full((8,200),2.)
                 depth[4,140+x:165+x]=1.
+                if split:
+                    if step<=2 or absent:depth[4,140+x:165+x]=2.
+                    if partial:depth[4,164+x]=2.
+                    if step==3:depth[4,140:165]=.8
                 if static:depth[4,140:165]=1.
                 if missing:depth[4,140:165]=np.nan
                 np.savez(d/'rgbd.npz',depth_m=depth,base_from_camera=np.eye(4),
                          intrinsics=np.array([[1000.,0.,140],[0.,1000.,4],[0.,0.,1]]))
+            if duplicate:sample['motion_views'][1]=sample['motion_views'][0]
             with patch.object(ladder_kinematics,'WidowXModel',side_effect=lambda path,q:NS(current=q,opening_fraction=.3)):
                 return len(ig.arm_surface_returns(folder,sample,points,model,fk))
 
@@ -122,3 +130,26 @@ class LinkReturns(unittest.TestCase):
 
     def test_other_episode_preserved(self):
         self.assertEqual(self.hits(wrong=True),0)
+
+    def test_arm_and_background_can_be_visible_in_different_frames(self):
+        self.assertEqual(self.hits(split=True,link='upper_arm_link'),25)
+
+    def test_clear_background_alone_never_identifies_a_link(self):
+        self.assertEqual(self.hits(split=True,link='upper_arm_link',absent=True),0)
+
+    def test_repeated_background_view_counts_once(self):
+        self.assertEqual(self.hits(split=True,link='forearm_link',duplicate=True),0)
+
+    def test_other_mask_touching_link_protected(self):
+        self.assertEqual(self.hits(split=True,link='upper_arm_link',neighbour=True),0)
+
+    def test_hand_and_wrist_excluded_from_split_evidence(self):
+        for link in ('right_finger_link','wrist_link'):
+            self.assertEqual(self.hits(split=True,link=link),0)
+
+    def test_split_views_still_require_valid_free_space(self):
+        for flag in ('missing','static','wrong'):
+            self.assertEqual(self.hits(split=True,link='upper_arm_link',**{flag:True}),0)
+
+    def test_unconfirmed_surface_point_stays_protected(self):
+        self.assertEqual(self.hits(split=True,link='upper_arm_link',partial=True),24)

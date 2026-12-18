@@ -95,6 +95,32 @@ def next_action(row,grip,relation,uncertain,retreat,opening):
     return 'PICK' if opening is not None and opening>=.95 else 'SAFE_HOLD'
 
 
+def defer_pick(row,target,operations,step):
+    """A plan with no commanded action may become feasible after another placement."""
+    if target in row['grasp_recovery']['completed']:return
+    if target not in row['deferred']:row['deferred'].append(target)
+    plans=[op for op in operations if op['capability']=='grasp.plan']
+    if (len(plans)!=1 or any(op.get('kind')=='command' for op in operations)
+            or plans[0]['state']!='succeeded'
+            or (plans[0].get('result') or {}).get('reason')!='no_feasible_observed_transfer'
+            or target in row['grasp_recovery']['attempts']):return
+    row.setdefault('deferred_plans',{}).setdefault(target,dict(
+        step=step,completed=sorted(row['grasp_recovery']['completed']),retried=False))
+
+
+def retry_unplanned(row,remaining,step):
+    """At most one retry, after verified physical progress. Never reset any limit."""
+    book=row['grasp_recovery']
+    for key,record in row.get('deferred_plans',{}).items():
+        if (not record['retried'] and key in remaining and key in row['deferred']
+                and key not in book['attempts'] and key not in book['blocked']
+                and step>record['step'] and set(book['completed'])-set(record['completed'])
+                and not recovery_limit(book,key)):
+            record['retried']=True
+            row['deferred'].remove(key)
+            return key
+
+
 class Supervisor:
     def __init__(self,manager,key,lease):
         self.manager,self.key,self.lease=manager,key,lease
@@ -268,6 +294,12 @@ class Supervisor:
                 else:
                     available=[i for i in remaining if i not in row['deferred'] and i not in book['blocked']]
                     if not available:
+                        with self.edit() as (db,r):
+                            retry=retry_unplanned(r,remaining,w.latest_device_step)
+                            if retry:
+                                self.store.event(db,self.key,'harness.retry_plan',
+                                                 dict(target=retry,step=w.latest_device_step))
+                        if retry:continue
                         return self.stop('independent_goals_exhausted')
                     self.state['eligible']=available
                     template=json.loads(instruction(self.state))['schema']
@@ -290,10 +322,11 @@ class Supervisor:
                     self.store.event(db,self.key,'harness.proposal',dict(target=sid,action=action,
                         base=row['graph_revision'],proposal=decision,source=source))
                 invalid=[k for k,v in graph.states.items() if v in ('FAILED','CANCELLED','WAITING_EVIDENCE')] if graph else []
+                before={o['id'] for o in self.agent.history(self.key)}
                 await self.agent.execute(self.rt.row(),self.lease,dict(source=source,invalidate=invalid))
+                issued=[o for o in self.agent.history(self.key) if o['id'] not in before]
                 with self.edit() as (_,r):
                     r['agent_phase']='PLANNING'
-                    if sid not in r['grasp_recovery']['completed'] and sid not in r['deferred']:
-                        r['deferred'].append(sid)
+                    defer_pick(r,sid,issued,w.latest_device_step)
         finally:
             await self.rt.dispose()

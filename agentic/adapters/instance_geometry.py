@@ -686,11 +686,63 @@ def moving_boundary(store,sample,core,points,foreign):
     return ids[hit[np.isin(labels,labels[distance[hit]<=tol])]]
 
 
+def arm_surface_returns(store,sample,points,model,fk):
+    """Resolve mixed instance pixels on rigid arm links; never carve a link volume."""
+    from ladder_kinematics import WidowXModel
+    from rgbd_evidence import native_depth
+    from scipy.spatial import cKDTree
+    empty=np.empty(0,dtype=int)
+    candidates={}
+    for link,pose in fk.poses(model.current,model.opening_fraction).items():
+        if link not in fk.meshes or 'finger' in link:continue
+        local=(points-pose[:3,3])@pose[:3,:3]
+        match=fk.meshes[link][2].query(local,distance_upper_bound=.003)[0]<.003
+        if match.sum()>=24:candidates[link]=(np.flatnonzero(match),local[match])
+    if not candidates:return empty
+    tol=sample['error_m']
+    votes={k:np.zeros(len(ids),int) for k,(ids,_) in candidates.items()}
+    clear={k:np.zeros(len(ids),bool) for k,(ids,_) in candidates.items()}
+    for view in sample['motion_views']:
+        folder=store/view['artifact']
+        try:
+            meta=json.loads((folder/'metadata.json').read_bytes())
+            if (meta.get('episode_id')!=sample['episode_id'] or meta.get('step')!=view['step']
+                    or meta.get('artifact_id')!=view['artifact']):return empty
+            old=WidowXModel(model.urdf,meta['proprioception'])
+            if old.opening_fraction is None:return empty
+            poses=fk.poses(old.current,old.opening_fraction)
+            xyz,valid,k,tf=native_depth(folder)
+        except (KeyError,OSError,ValueError,TypeError):return empty
+        for link,(ids,local) in candidates.items():
+            pose=poses[link]
+            prior=local@pose[:3,:3].T+pose[:3,3]
+            now=points[ids]
+            motion=np.linalg.norm(prior-now,axis=1)
+            if motion.max()<=tol:continue
+            sites=np.vstack([prior,now])
+            use=valid&((xyz>=sites.min(0)-tol)&(xyz<=sites.max(0)+tol)).all(2)
+            tree=cKDTree(xyz[use])
+            match=(motion>tol)&(tree.query(prior)[0]<=tol)
+            votes[link]+=match
+            # A missing ray is not proof of free space. Require a measured
+            # background behind the current site in a displaced exposure.
+            cam=(now-tf[:3,3])@tf[:3,:3]
+            u,v=np.rint((cam@k.T)[:,:2]/np.maximum(cam[:,2:],1e-9)).astype(int).T
+            ix=np.flatnonzero(match&(motion>4*tol)&(tree.query(now)[0]>tol)&(cam[:,2]>0)
+                              &(u>=0)&(u<valid.shape[1])&(v>=0)&(v<len(valid)))
+            ix=ix[valid[v[ix],u[ix]]]
+            clear[link][ix]|=(xyz[v[ix],u[ix]]-now[ix])@tf[:3,2]>2*tol
+    accepted=[]
+    for link,(ids,_) in candidates.items():
+        hit=ids[(votes[link]>=2)&clear[link]]
+        if len(hit)>=24:accepted.append(hit)
+    return np.unique(np.concatenate(accepted)) if accepted else empty
+
+
 def partition_boundary(store,sample,scene,live,foreign,model):
     from observed_collision import ObservedCollision
     from types import SimpleNamespace
     ids=moving_boundary(store,sample,live,scene.points,foreign)
-    if not len(ids):return live
     pts=scene.points[ids]
     # Let the normal FK self filter handle exact finger hits, retaining every
     # link's collision geometry. All other moving returns enlarge the load.
@@ -700,10 +752,12 @@ def partition_boundary(store,sample,scene,live,foreign,model):
         if 'finger' in name and name in fk.meshes:
             local=(pts-pose[:3,3])@pose[:3,:3]
             fingers |= fk.meshes[name][2].query(local)[0]<.003
-    scene.finger_returns=pts[fingers]
+    arm=arm_surface_returns(store,sample,scene.protected,model,fk)
+    scene.robot_returns=np.vstack([scene.protected[arm],pts[fingers]])
+    scene.protected=np.delete(scene.protected,arm,axis=0)
     scene.points=np.delete(scene.points,ids[~fingers],axis=0)
     scene.protected=scene.protected[~np.isin(_point_keys(scene.protected),_point_keys(pts))]
-    scene.boundary_stats=dict(finger=int(fingers.sum()),payload=int((~fingers).sum()))
+    scene.boundary_stats=dict(arm=len(arm),finger=int(fingers.sum()),payload=int((~fingers).sum()))
     return np.vstack([live,pts[~fingers]])
 
 
@@ -1159,8 +1213,8 @@ def check_selected_scene(store,params,load):
             changed=np.vstack(list(changes.values())) if changes else np.empty((0,3))
             scene.points=changed[~np.isin(_point_keys(changed),_point_keys(scene.claimed))]
             scene.protected=scene.points
-            if hasattr(scene,'finger_returns'):
-                scene.protected=scene.points[~np.isin(_point_keys(scene.points),_point_keys(scene.finger_returns))]
+            if hasattr(scene,'robot_returns'):
+                scene.protected=scene.points[~np.isin(_point_keys(scene.points),_point_keys(scene.robot_returns))]
             ref=params.get('live_source')
             if ref and ref.get('displaced') and params['payload'].get('source_registered'):
                 live,meta=detection(store,folder.name,ref['instance_id'])
@@ -1413,6 +1467,29 @@ def registered_plate_check(store,params,dst,load):
                 plate_check=check)
 
 
+def opening_surface(store,params,dst):
+    """Choose the best measured connected floor, independently of the payload footprint."""
+    from transfer_planning import plate_reference,plate_projection
+    ref=params.get('_plate_reference') or {}
+    if not ref.get('views'):return plate_reference(store,params,dst),None
+    best=None
+    count=0
+    source=None
+    for view in [ref,*ref['views']]:
+        candidate=dict(view,resolution=ref['resolution'])
+        try:
+            floor=plate_reference(store,dict(params,_plate_reference=candidate),dst)
+            if floor is None:continue
+            # The zero-load projection only extracts the measured inner surface.
+            _,flat,_=plate_projection(floor,None,params['_held']['plate_overlap'],
+                                      drop_point=floor[0],correction=False)
+        except (OSError,ValueError):
+            continue
+        if len(flat)>count:
+            best,count,source=floor,len(flat),view['frame']
+    return best,source
+
+
 def plan(store, params, load, segment):
     if params['operation']=='plate_overlap':
         from transfer_planning import immediate_plate,plate_reference
@@ -1476,8 +1553,10 @@ def plan(store, params, load, segment):
         if held['payload'].get('projection_only'):
             scene.payload_stats.update(projection_only=True,
                 source_error_m=held['payload']['source_error_m'],jaw_distance_m=held['payload']['jaw_distance_m'])
-        reference=plate_reference(store,params,dst)
+        reference,source=opening_surface(store,params,dst)
         result=immediate_plate(held,target,dst,scene,reference)
+        if source and result['plate_check'].get('surface_source')=='registered_plate':
+            result['plate_check']['reference_artifact']=source
         # A refused stationary open can yield one independently checked
         # continuation. Never dispatch here and never plan from an old mask.
         if (result['reason']=='outside_release_area' and params.get('correct_transit')

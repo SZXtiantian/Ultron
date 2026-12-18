@@ -1442,6 +1442,43 @@ class WorldState:
                 break
         return ref
 
+    def _opening_reference(self,owner,key):
+        """Offer a bounded set of clear, owned views of this track for stationary opening only."""
+        ref=self.plate_reference(owner,key)
+        if not ref:return
+        oid=self.resolve_id(key)
+        current=self._current(oid)
+        track=current.get('track_id')
+        if (track is None or current.get('session_id')!=self.session_id
+                or current.get('artifact_id')!=self.robot['artifact_id']):return ref
+        # Rank on depth sample count before inspecting the load, never on the
+        # overlap a given exposure would produce. Keep step zero as a fallback.
+        with self.store.connection() as db:
+            rows=db.execute("""
+                SELECT observation_ref,control_step FROM world_history w
+                WHERE episode_id=? AND entity='object' AND object_id=?
+                    AND control_step>0 AND control_step<?
+                    AND json_extract(state_after,'$.status')='observed'
+                    AND json_extract(state_after,'$.track_id')=?
+                    AND json_extract(state_after,'$.session_id')=?
+                    AND EXISTS(SELECT 1 FROM native_artifacts a WHERE a.id=w.observation_ref AND a.acb=?)
+                GROUP BY observation_ref,control_step
+                ORDER BY MAX(json_extract(state_after,'$.instance.quality.points')) DESC,control_step DESC
+                LIMIT 3""",(self.episode,oid,self.robot['step'],track,self.session_id,owner)).fetchall()
+        views=[]
+        for artifact,step in rows:
+            past=self.frames.get(step,{})
+            if (not past.get('camera_id') or past['camera_id']!=self.robot.get('camera_id')
+                    or past.get('artifact_id')!=artifact):continue
+            item=self.measurement(oid,artifact)
+            if not item or item['raw_object_id']!=oid:continue
+            try:record,_=self.resource(item['resource_handle'],owner)
+            except (ValueError,OSError):continue
+            if (record.session_id==self.session_id and record.step==step and record.artifact==artifact
+                    and record.instance==item['instance_id'] and record.producer_object==oid):
+                views.append(dict(frame=artifact,instance=record.instance,step=step))
+        return dict(ref,views=views) if views else ref
+
     def _reached_plate_transit(self,rel,route,history):
         # Stationary LADDER opening only. Do not extend this to a missed pose,
         # a generic waypoint, a disconnected track or an unobserved attempt.
@@ -1541,7 +1578,7 @@ class WorldState:
         from agentic.kernel.services.physical_evidence import cpu_geometry
         threshold=float(self.kernel.config.vision.get('plate_release_overlap',.8))
         args=dict(operation='plate_overlap',before=frame['artifact_id'],destination_id=dest['instance_id'],
-                  _plate_reference=self.plate_reference(op.task_id,route['destination_id']),
+                  _plate_reference=self._opening_reference(op.task_id,route['destination_id']),
                   _held=dict(grip_operation_id=grip,payload=sample,plate_overlap=threshold,
                              reached_transit=transit,registered_grip=registration))
         if (sample and not route.get('place_on_support') and self.kernel.config.vision.get('kinematics_urdf') and not relation.get('carry_revision') and not relation.get('placement_operation')

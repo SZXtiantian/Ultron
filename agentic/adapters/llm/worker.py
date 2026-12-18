@@ -16,7 +16,7 @@ def main():
             from agentic.adapters.llm.local_vision import complete
             emit({'result':complete(config,value['messages'],value.get('max_tokens'),verification=verification)})
             return
-        result=Completions(config)._request(value['messages'],callback,json_mode=value.get('json_mode',False),max_tokens=value.get('max_tokens'),verification=verification)
+        result=Completions(config)._request(value['messages'],callback,root_plan=value.get('root_plan',False),json_mode=value.get('json_mode',False),max_tokens=value.get('max_tokens'),verification=verification)
         emit({'result':result})
     except AgenticError as error:emit({'error':error.to_dict()})
 if __name__=='__main__':main()

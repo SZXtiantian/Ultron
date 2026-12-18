@@ -100,7 +100,10 @@ class Gateway:
         owner.update(runtime_instance_id=rt.instance,harness_session=request['session'],
                      harness_agent=agent,harness_role=role)
         models=self.kernel.models
-        key=models.start(messages,row['conversation_id'],purpose=purpose,owner=owner,
+        root_plan=(role=='root' and purpose=='planning' and row.get('runtime_kind')=='harness')
+        if root_plan:
+            messages[0]['content']+=' Return only the requested JSON object.'
+        key=models.start(messages,json_mode=root_plan,conversation_id=row['conversation_id'],purpose=purpose,owner=owner,
                          max_tokens=4096)['id']
         self.requests.append(key)
         try:
@@ -111,9 +114,16 @@ class Gateway:
             raise
         rt.row()
         result=models.requests[key]['result']
-        if not result or not result.get('content') or result.get('finish_reason')=='length' or not isinstance(
-                result.get('usage',{}).get('total_tokens'),int):
-            raise RuntimeError('empty model output')
+        if not result or not isinstance(result.get('usage',{}).get('total_tokens'),int):
+            raise RuntimeError('missing model usage')
+        if result.get('finish_reason')=='length' or not (result.get('content') or '').strip():
+            if not root_plan:
+                raise RuntimeError('empty model output')
+            reason='truncated' if result.get('finish_reason')=='length' else 'empty'
+            with rt.store.edit(rt.key,lease=rt.lease) as (db,_):
+                rt.store.event(db,rt.key,'harness.invalid_reply',dict(request=key,reason=reason))
+            # Discard even parseable partial output. Supervisor.request owns the retry cap.
+            return {'content':'[invalid model reply: '+reason+']'}
         return {'content':result['content']}
 
 

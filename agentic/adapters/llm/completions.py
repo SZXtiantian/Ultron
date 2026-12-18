@@ -20,7 +20,7 @@ class Completions:
             await asyncio.gather(request_task, return_exceptions=True)
             raise
 
-    def _request(self, messages, on_delta=None, *, json_mode=False, max_tokens=None, verification=False):
+    def _request(self, messages, on_delta=None, *, json_mode=False, max_tokens=None, verification=False, root_plan=False):
         from agentic.sdk.contracts import CONTRACTS
         messages=CONTRACTS['llm.chat'].inputs({'messages':messages})['messages']
         key = self.config.api_key()
@@ -38,6 +38,8 @@ class Completions:
         if max_tokens is not None:
             body['max_tokens'] = max_tokens
         if json_mode:body['response_format']={'type':'json_object'}
+        if root_plan and url.hostname=='api.deepseek.com' and model=='deepseek-flash':
+            body['thinking']={'type':'disabled'}
         payload = json.dumps(body).encode()
         req = request.Request(base + "/chat/completions", data=payload,
                               headers={"Authorization": "Bearer " + key, "Content-Type": "application/json"})

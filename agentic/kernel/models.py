@@ -95,7 +95,9 @@ class Models:
                     stdout=asyncio.subprocess.PIPE,stderr=asyncio.subprocess.DEVNULL,cwd=self.kernel.config.root,env=env,limit=2*1024*1024,**kwargs)
                 row['pid']=process.pid
                 row['request_may_have_been_sent']=True
-                process.stdin.write(json.dumps({'root':str(self.kernel.config.root),'backend':backend,'messages':messages,'stream':bool(stream),'json_mode':bool(json_mode),'max_tokens':max_tokens,'verification':verification}).encode());await process.stdin.drain();process.stdin.close()
+                process.stdin.write(json.dumps({'root':str(self.kernel.config.root),'backend':backend,
+                    'root_plan':bool(owner and owner.get('harness_role')=='root' and
+                                     owner.get('runtime_instance_id') and purpose=='planning' and json_mode),'messages':messages,'stream':bool(stream),'json_mode':bool(json_mode),'max_tokens':max_tokens,'verification':verification}).encode());await process.stdin.drain();process.stdin.close()
                 async def receive():
                     while True:
                         line=await process.stdout.readline()

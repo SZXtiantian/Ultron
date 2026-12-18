@@ -29,6 +29,9 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
                 received.append(body['messages'])
                 data=dict(choices=[dict(message=dict(content=getattr(self_owner,'response',lambda msgs:'advice')(body['messages'])),finish_reason='stop')],
                           usage=dict(total_tokens=30,prompt_tokens=25,completion_tokens=5))
+                if getattr(self_owner,'truncate',False):
+                    data['choices'][0]['finish_reason']='length'
+                    self_owner.truncate=False
                 self.send_response(200)
                 self.end_headers()
                 self.wfile.write(json.dumps(data).encode())
@@ -130,3 +133,38 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([x['result']['advice'] for x in result],['advice']*2)
         self.assertEqual(len(self.received),2)
         self.assertEqual(store.read(key)['spent']['model_calls'],2)
+
+    async def test_root_incomplete_retry(self):
+        from agentic.execution.harness.autonomous import Supervisor
+        from agentic.sdk.errors import AgenticError
+        store=self.k.acbs.store
+        key=store.create('bounded','test','pick',[],{})['acb_id']
+        lease=store.acquire(key,'host',60)
+        with store.edit(key,lease=lease) as (_,row):
+            row.update(runtime_kind='harness')
+        host=Supervisor(self.k.acbs,key,lease)
+        self.addAsyncCleanup(host.rt.dispose)
+        await host.rt.start()
+        replies=iter(['{"action":"transport"}','{"action":"hold"}','',' '])
+        self.response=lambda msgs:next(replies)
+        self.truncate=True
+        self.assertEqual(await host.request('Return JSON'),{'action':'hold'})
+        with self.assertRaises(AgenticError) as err:
+            await host.request('Return JSON')
+        self.assertEqual(err.exception.code,'execution_no_progress')
+        self.assertEqual(store.read(key)['spent']['model_calls'],4)
+        self.assertEqual(store.read(key)['spent']['tokens'],120)
+
+    def test_deepseek_wire_scope(self):
+        from unittest.mock import patch
+        from agentic.adapters.llm.completions import Completions
+        client=Completions(self.k.config)
+        with patch.dict(client.config.llm,model='deepseek-flash',base_url='https://api.deepseek.com'), patch(
+                'agentic.adapters.llm.completions.request.build_opener') as opener:
+            send=opener.return_value.open
+            send.return_value.__enter__.return_value.read.return_value=b'{"choices":[{"message":{"content":"{}"},"finish_reason":"stop"}]}'
+            for flag in (True,False):
+                client._request([dict(role='user',content='Return JSON')],root_plan=flag,json_mode=flag,max_tokens=4096)
+                body=json.loads(send.call_args.args[0].data)
+                self.assertEqual(body.get('thinking'),{'type':'disabled'} if flag else None)
+                self.assertEqual(body['max_tokens'],4096)

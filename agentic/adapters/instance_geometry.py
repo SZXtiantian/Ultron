@@ -630,7 +630,84 @@ def _point_keys(points):
     return np.ascontiguousarray(points,dtype='<f4').view('V12').reshape(-1)
 
 
-def payload_scene(store,frame,xyz,stamp,sample,grip,*,plate=False):
+def moving_boundary(store,sample,core,points,foreign):
+    """Require co-motion in two displaced views AND observed free space at the static site."""
+    from scipy.spatial import cKDTree
+    from scipy.spatial.transform import Rotation
+    from scipy.sparse.csgraph import connected_components
+    from rgbd_evidence import native_depth
+    empty=np.empty(0,dtype=int)
+    tol=sample['error_m']
+    band=2*tol
+    ids=np.flatnonzero(((points>=core.min(0)-band)&(points<=core.max(0)+band)).all(1))
+    distance=cKDTree(core).query(points[ids])[0]
+    keep=(distance<=band)&~np.isin(_point_keys(points[ids]),_point_keys(foreign))
+    ids,distance=ids[keep],distance[keep]
+    if not len(ids):return empty
+    pts=points[ids]
+    local=Rotation.from_quat(sample['orientation']).inv().apply(pts-sample['position'])
+    follows=np.ones(len(ids),bool)
+    clear=np.zeros(len(ids),bool)
+    displaced=np.zeros(len(ids),bool)
+    previous=None
+    for j,view in enumerate(sample['motion_views']):
+        folder=store/view['artifact']
+        try:
+            meta=json.loads((folder/'metadata.json').read_bytes())
+            if (meta.get('episode_id')!=sample['episode_id'] or meta.get('step')!=view['step']
+                    or meta.get('artifact_id')!=view['artifact']):return empty
+            xyz,valid,k,tf=native_depth(folder)
+        except (OSError,KeyError,ValueError):
+            return empty
+        # Keep native samples around the measured and predicted locations.
+        prior=Rotation.from_quat(view['orientation']).apply(local)+view['position']
+        if j<2:
+            follows &= np.linalg.norm(prior-pts,axis=1)>4*tol
+            if previous is not None:follows &= np.linalg.norm(prior-previous,axis=1)>2*tol
+            previous=prior
+        sites=np.vstack((pts,prior)) if j<2 else pts
+        near=((xyz>=sites.min(0)-band)&(xyz<=sites.max(0)+band)).all(2)
+        tree=cKDTree(xyz[valid&near])
+        if j<2:
+            follows &= tree.query(prior)[0]<=band
+            displaced |= tree.query(pts)[0]>tol
+        cam=(pts-tf[:3,3])@tf[:3,:3]
+        u,v=np.rint((cam@k.T)[:,:2]/np.maximum(cam[:,2:],1e-9)).astype(int).T
+        idx=np.flatnonzero((cam[:,2]>0)&(v>=0)&(v<len(valid))&(u>=0)&(u<valid.shape[1]))
+        idx=idx[valid[v[idx],u[idx]]]
+        observed=xyz[v[idx],u[idx]]
+        clear[idx] |= ((observed-pts[idx])@tf[:3,2]>band)&(tree.query(pts[idx])[0]>tol)
+    # Only connected extensions of the confirmed surface, never an entire mask.
+    hit=np.flatnonzero(follows&clear&displaced)
+    if not len(hit):return empty
+    tree=cKDTree(pts[hit])
+    graph=tree.sparse_distance_matrix(tree,tol,output_type='coo_matrix')
+    _,labels=connected_components(graph,directed=False)
+    return ids[hit[np.isin(labels,labels[distance[hit]<=tol])]]
+
+
+def partition_boundary(store,sample,scene,live,foreign,model):
+    from observed_collision import ObservedCollision
+    from types import SimpleNamespace
+    ids=moving_boundary(store,sample,live,scene.points,foreign)
+    if not len(ids):return live
+    pts=scene.points[ids]
+    # Let the normal FK self filter handle exact finger hits, retaining every
+    # link's collision geometry. All other moving returns enlarge the load.
+    fk=ObservedCollision(model.urdf,model,SimpleNamespace(points=pts,exact_obstacles=True),scene.held_points)
+    fingers=np.zeros(len(ids),bool)
+    for name,pose in fk.poses(model.current,model.opening_fraction).items():
+        if 'finger' in name and name in fk.meshes:
+            local=(pts-pose[:3,3])@pose[:3,:3]
+            fingers |= fk.meshes[name][2].query(local)[0]<.003
+    scene.finger_returns=pts[fingers]
+    scene.points=np.delete(scene.points,ids[~fingers],axis=0)
+    scene.protected=scene.protected[~np.isin(_point_keys(scene.protected),_point_keys(pts))]
+    scene.boundary_stats=dict(finger=int(fingers.sum()),payload=int((~fingers).sum()))
+    return np.vstack([live,pts[~fingers]])
+
+
+def payload_scene(store,frame,xyz,stamp,sample,grip,*,plate=False,model=None):
     """Partition exact observations before voxelization. Never carve a box or a radius."""
     from scipy.spatial import cKDTree
     from scipy.spatial.transform import Rotation
@@ -670,9 +747,11 @@ def payload_scene(store,frame,xyz,stamp,sample,grip,*,plate=False):
     scene.points=scene.points[~matched]
     scene.protected=protected_points(folder,xyz)
     scene.protected=scene.protected[~np.isin(_point_keys(scene.protected),_point_keys(live))]
-    scene.claimed=live
     scene.held_points=np.empty((0,3))  # Already partitioned. Do not remove neighbours within 3 mm.
     scene.exact_obstacles=True
+    if (model is not None and model.opening_fraction is not None and len(sample.get('motion_views',()))==3):
+        live=partition_boundary(store,sample,scene,live,foreign,model)
+    scene.claimed=live
     rot=Rotation.from_quat(sample['orientation'])
     local=rot.inv().apply(live-sample['position'])
     measured=cKDTree(local)
@@ -700,6 +779,7 @@ def payload_scene(store,frame,xyz,stamp,sample,grip,*,plate=False):
     target=Detection('payload',center,extent,yaw,float(body[:,2].max()),body)
     scene.payload_stats=dict(step=sample['step'],grip=grip,live=len(live),historical=len(body)-len(live),
                              extent_m=np.ptp(body,axis=0).tolist(),external=len(scene.points))
+    if hasattr(scene,"boundary_stats"):scene.payload_stats["motion_boundary"]=scene.boundary_stats
     return target,scene
 
 
@@ -1046,7 +1126,7 @@ def check_selected_scene(store,params,load):
         # source mask itself contains the arm, re-partition its actual pixels
         # together with all changed masks. Without a confirmed moving surface
         # keep the original conservative collision outcome.
-        prepared=payload_scene(store,folder.name,xyz,stamp,sample,params['grip_operation_id'])
+        prepared=payload_scene(store,folder.name,xyz,stamp,sample,params['grip_operation_id'],model=model)
         combined=dict(changes)
         for member in sample['members']:
             key=member['instance_id']
@@ -1070,7 +1150,7 @@ def check_selected_scene(store,params,load):
         protected,links=retreat_protection(folder,xyz,model)
         obstacle=ObservedCollision(model.urdf,model,scene,np.empty((0,3)),protected=protected)
     elif params.get('payload'):
-        current,scene=prepared or payload_scene(store,folder.name,xyz,stamp,params['payload'],params['grip_operation_id'])
+        current,scene=prepared or payload_scene(store,folder.name,xyz,stamp,params['payload'],params['grip_operation_id'],model=model)
         # Both fixed and replanned suffixes are based at the measured TCP.
         route['resume_from']=dict(position_m=start.tolist(),orientation_xyzw=rot.as_quat().tolist())
         if params.get('changed_instances'):
@@ -1079,6 +1159,8 @@ def check_selected_scene(store,params,load):
             changed=np.vstack(list(changes.values())) if changes else np.empty((0,3))
             scene.points=changed[~np.isin(_point_keys(changed),_point_keys(scene.claimed))]
             scene.protected=scene.points
+            if hasattr(scene,'finger_returns'):
+                scene.protected=scene.points[~np.isin(_point_keys(scene.points),_point_keys(scene.finger_returns))]
             ref=params.get('live_source')
             if ref and ref.get('displaced') and params['payload'].get('source_registered'):
                 live,meta=detection(store,folder.name,ref['instance_id'])
@@ -1219,7 +1301,7 @@ def check_selected_scene(store,params,load):
         if params.get('payload'):
             # The old path was checked against a delta. A different route
             # needs the complete current scene, not just changed instances.
-            _,full=payload_scene(store,folder.name,xyz,stamp,params['payload'],params['grip_operation_id'])
+            _,full=payload_scene(store,folder.name,xyz,stamp,params['payload'],params['grip_operation_id'],model=model)
             obstacles.append(ObservedCollision(model.urdf,model,full,full.held_points,protected=full.protected))
         # Never dispatch the rejected command. Check a bounded replacement
         # from the measured pose against both the pickup and the live change set.
@@ -1589,7 +1671,7 @@ def plan(store, params, load, segment):
                 held=params['_held']
                 if not held.get('payload'):
                     return dict(status='UNKNOWN',reason='no_confirmed_payload_surface')
-                target,scene=payload_scene(store,params['before'],xyz,metadata,held['payload'],held['grip_operation_id'])
+                target,scene=payload_scene(store,params['before'],xyz,metadata,held['payload'],held['grip_operation_id'],model=model)
                 return remaining_plan(params,info,target,dst,dst_info,scene,model,metadata)
             point,above,orientation=placement_candidate(scene,obj,dst,model,yaw)
             result.update(release_m=point, approach_m=above, retreat_m=above,**orientation)

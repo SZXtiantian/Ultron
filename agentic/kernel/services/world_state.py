@@ -949,6 +949,27 @@ class WorldState:
                     reference_steps=reference_steps,members=members,
                     extent_tcp_m=np.ptp(np.vstack(surfaces),axis=0).tolist())
 
+    def _motion_views(self,rel,sample):
+        """Bind the existing two motion baselines and close frame only for collision checks."""
+        if (not sample or sample.get('projection_only') or rel.get('status')!='PASS'
+                or rel.get('monitor_status')!='CONSISTENT' or len(sample.get('reference_steps',()))!=2):
+            return sample
+        near,far=sample['reference_steps']
+        close=rel['close_step']
+        if not close<far<near<sample['step']:return sample
+        now=self.frames[sample['step']]
+        views=[]
+        for step in (near,far,close):
+            past=self.frames.get(step)
+            if (not past or past.get('step')!=step or past.get('episode_id')!=sample['episode_id']
+                    or not now.get('camera_id') or past.get('camera_id')!=now['camera_id']
+                    or not past.get('artifact_id') or not past.get('gripper_opening',0)>.05
+                    or not abs(past['gripper_opening']-now['gripper_opening'])<.08):
+                return sample
+            views.append(dict(step=step,artifact=past['artifact_id'],position=past['tcp_position_m'],
+                              orientation=past['tcp_orientation_xyzw']))
+        return dict(sample,motion_views=views)
+
     def _payload_input(self,rel,*,plate=False):
         """Only a stationary plate release may use a registered partial view."""
         sample=rel.get('payload')
@@ -1205,10 +1226,11 @@ class WorldState:
                 and suffix.get('destination')==info['canonical_object_id'])
         if replan and (rel.get('status')!='PASS' or not self._payload_input(rel)):
             raise ValueError('confirmed_payload_required')
+        payload=self._payload_input(rel,plate=bool(active and active.get('plate_destination')))
         return dict(replan_transport=replan,registered_grip=registration,plate_overlap=float(self.kernel.config.vision.get('plate_release_overlap',.8)),
                     plate_moves=rel.get('plate_moves',[]),grip_operation_id=grip,candidate_id=attempt['candidate'],start_operation_id=last['id'],
                     before=source.artifact,instance_id=source.instance,contact=attempt['observed_contact'],
-                    payload=self._payload_input(rel,plate=bool(active and active.get('plate_destination'))))
+                    payload=self._motion_views(rel,payload) if replan else payload)
 
     def plate_receipt(self,owner,subject,destination):
         rel=self.relations.get((subject,'held_by','gripper')) or {}
@@ -2089,7 +2111,7 @@ class WorldState:
         args=dict(operation='selected_scene',step=self.latest_device_step,episode=self.episode,
             before=self.robot['artifact_id'],instance=original.instance,object_frame=original.artifact,
             changed_instances=changed,stage=stage,destination_frame=original.artifact,
-            payload=payload,grip_operation_id=relation.get('grip_operation_id'),
+            payload=self._motion_views(relation,payload),grip_operation_id=relation.get('grip_operation_id'),
             destination=dst['instance_id'],urdf=self.kernel.config.vision['kinematics_urdf'],route=route)
         if (changed and route.get('plate_destination') and 'contact' in route
                 and relation['monitor_status'] in ('OCCLUDED','CONSISTENT')

@@ -88,6 +88,27 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(r['spent']['tokens'],30*calls)
             print(mode,'bytes',sizes,'sum',sum(sizes),'max',max(sizes),'calls',calls)
 
+    async def test_shadow_reservation_does_not_lock_parent(self):
+        from agentic.execution.acb.ledger import reserve
+        from agentic.sdk.errors import AgenticError
+        store=self.k.acbs.store
+        key=store.create('shadow','test','pick',[],{})['acb_id']
+        lease=store.acquire(key,'host',60)
+        rt=Runtime(store,key,lease,BASE)
+        rt.session='root'
+        with store.edit(key,lease=lease) as (_,r):
+            r.update(runtime_kind='harness',runtime_instance_id=rt.instance)
+            reserve(r,'verification',500,100)
+        g=Gateway(rt,self.k,lambda row:{})
+        await g.infer(dict(session='root',messages=[]))
+        self.assertEqual(store.read(key)['spent']['tokens'],630)
+        with store.edit(key,lease=lease) as (_,r):
+            r['model_reservations']['verification']['state']='unknown'
+        with self.assertRaises(AgenticError) as err:
+            await g.infer(dict(session='root',messages=[]))
+        self.assertEqual(err.exception.code,'budget')
+        self.assertEqual(len(self.received),1)
+
     async def test_last_call(self):
         store=self.k.acbs.store
         key=store.create('scoped','test','pick',[],dict(model_calls=1))['acb_id']

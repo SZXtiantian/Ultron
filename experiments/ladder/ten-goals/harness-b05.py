@@ -18,6 +18,7 @@ sys.path.insert(0,str(SRC))
 
 def main():
     p=argparse.ArgumentParser()
+    p.add_argument('--minimal',action='store_true',help='Use the isolated LADDER execution experiment')
     p.add_argument('--run',action='store_true')
     p.add_argument('--run-id',type=int,choices=range(1,100),metavar='N',
                    help='Use a fresh numbered directory. Existing manifests are never replaced.')
@@ -39,6 +40,10 @@ def main():
         if source is not None:
             raise ValueError('FilePolicy disabled')
         k=setup(folder,None,check)
+        if args.minimal:
+            if k.config.robot['backend']!='ladder':
+                raise ValueError('Simulation only')
+            k.world.minimal_ladder=True
         k.acbs.harness_defaults=dict(categories=sorted({o['category'] for o in b.scene['objects']}),
                                      expected_count=10)
         return k
@@ -51,7 +56,7 @@ def main():
     manifest=dict(commit=subprocess.check_output(['git','-C',str(SRC),'rev-parse','HEAD'],text=True).strip(),
                   config_sha256=hashlib.sha256(b.CFG.read_bytes()).hexdigest(),task='all10_plate-v0',
                   layout=21,seed=21,grasp_seed=17,steps=1000,tokens=1000000,seconds=1800,
-                  runtime='harness',apps=False)
+                  runtime='harness',apps=False,minimal=args.minimal)
     print(manifest,flush=True)
     if not args.run:
         return

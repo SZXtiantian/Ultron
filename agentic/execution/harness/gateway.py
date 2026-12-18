@@ -76,8 +76,8 @@ class Gateway:
         row=rt.row()
         if row['runtime_instance_id']!=rt.instance:
             raise PermissionError('stale session')
-        if any(v['state']!='settled' for v in row.get('model_reservations',{}).values()):
-            raise RuntimeError('unresolved costs')
+        # Models.start checks unknown usage and reserves the remaining balance
+        # atomically. In-flight calls (e.g. shadow verification) are already charged.
         purpose='compaction' if request.get('purpose')=='compaction' else 'planning'
         history=[m for m in request['messages'] if m.get('role') in ('user','assistant')
                  and m.get('source',{}).get('kind')!='runtime-context']

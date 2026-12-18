@@ -1224,7 +1224,8 @@ class WorldState:
                 and suffix.get('episode')==self.episode and suffix.get('epoch')==parent['agent_epoch']
                 and suffix.get('target')==rel['subject'] and suffix.get('start')==last['id']
                 and suffix.get('destination')==info['canonical_object_id'])
-        if replan and (rel.get('status')!='PASS' or not self._payload_input(rel)):
+        if replan and (not self._payload_input(rel) or
+                       (rel.get('status')!='PASS' and not self.minimal_trial(owner))):
             raise ValueError('confirmed_payload_required')
         payload=self._payload_input(rel,plate=bool(active and active.get('plate_destination')))
         return dict(replan_transport=replan,registered_grip=registration,plate_overlap=float(self.kernel.config.vision.get('plate_release_overlap',.8)),
@@ -1539,6 +1540,11 @@ class WorldState:
                 and self.registry.get((self.episode,self.session_id,current['track_id']))==current['object_id']):
             return dict(instance=None,producer=current['object_id'],tcp=frame['tcp_position_m'])
 
+    def minimal_trial(self,owner):
+        return bool(owner and getattr(self,'minimal_ladder',False)
+                    and getattr(self,'minimal_owner',None)==owner
+                    and self.kernel.config.robot['backend']=='ladder')
+
     async def check_plate_open(self,op,relation):
         """Measure only the actual opening request, under the existing device lease."""
         history=self.kernel.acbs.agent.history(op.task_id)
@@ -1570,6 +1576,42 @@ class WorldState:
                     or record.instance!=dest['instance_id']
                     or self._instance_data(record.artifact,record.instance)[1]!=record.metadata_digest):
                 raise AgenticError('unauthorized','Unbound destination exposure')
+        # In the isolated experiment the reached, checked support waypoint
+        # suffices. It says nothing about the outcome after opening.
+        landed=(self.minimal_trial(op.task_id) and route.get('place_on_support')
+                and last['result'].get('command_completed') and last['result'].get('target_reached'))
+        if landed:
+            sample=transit=registration=None
+            check=dict(basis='measured_set_down',move=last['id'])
+        else:
+            sample,transit,registration,check=await self._check_projection(op,relation,route,frame,dest,history)
+
+        origin=dict(position_m=frame['tcp_position_m'],orientation_xyzw=frame['tcp_orientation_xyzw'],speed_scale=1.)
+        # The existing retreat displacement is relative to the actual release,
+        # never an absolute target below it. Its check runs only after opening.
+        retreat=dict(origin,position_m=[x+y-z for x,y,z in zip(origin['position_m'],
+            route['retreat']['position_m'],route['release']['position_m'])])
+        permission=dict(operation=op.id,observation_id=frame['artifact_id'],grip_operation_id=grip,
+            destination_id=route['destination_id'],plate_check=check,resume_from=origin,retreat=retreat,
+            destination_instance=dest['instance_id'],source_instance=(
+                transit['instance'] if transit else sample['members'][0]['instance_id'] if sample else None))
+        if registration:
+            permission.update(source_instance=registration['instance'],source_frame=registration['frame'])
+        if landed or (transit and not transit['instance']):
+            # The unloaded retreat needs a bound object descriptor, but its
+            # collision scene always uses the entire post-open RGB-D exposure.
+            original=self.resources[relation['source_handle']]
+            permission.update(source_instance=original.instance,source_frame=original.artifact)
+        missed=self.missed_plate_transport(relation,history)
+        if missed:
+            permission.update(missed_transport=missed,owner_acb=op.task_id,episode_id=self.episode,
+                              step=frame['step'],destination_handle=dest['resource_handle'])
+            op.owner['sws_exposure']=frame['artifact_id']
+        key=(relation['subject'],'held_by','gripper')
+        self.commit(frame['step'],[('relation',key,dict(relation,plate_open=permission))],op.id)
+
+    async def _check_projection(self,op,relation,route,frame,dest,history):
+        grip=relation['grip_operation_id']
         sample=self._payload_input(relation,plate=True)
         transit=self._reached_plate_transit(relation,route,history)
         registration=self._registered_transit(relation,history)
@@ -1601,29 +1643,7 @@ class WorldState:
                 self._revise_carry(op,relation,frame,result['replacement'])
             raise AgenticError('pose_precondition',result.get('reason','plate_overlap_unavailable'),
                                dict(command_may_have_been_sent=False,plate_check=check))
-        origin=dict(position_m=frame['tcp_position_m'],orientation_xyzw=frame['tcp_orientation_xyzw'],speed_scale=1.)
-        # The existing retreat displacement is relative to the actual release,
-        # never an absolute target below it. Its check runs only after opening.
-        retreat=dict(origin,position_m=[x+y-z for x,y,z in zip(origin['position_m'],
-            route['retreat']['position_m'],route['release']['position_m'])])
-        permission=dict(operation=op.id,observation_id=frame['artifact_id'],grip_operation_id=grip,
-            destination_id=route['destination_id'],plate_check=check,resume_from=origin,retreat=retreat,
-            destination_instance=dest['instance_id'],source_instance=(
-                transit['instance'] if transit else sample['members'][0]['instance_id'] if sample else None))
-        if registration:
-            permission.update(source_instance=registration['instance'],source_frame=registration['frame'])
-        if transit and not transit['instance']:
-            # The unloaded retreat needs a bound object descriptor, but its
-            # collision scene always uses the entire post-open RGB-D exposure.
-            original=self.resources[relation['source_handle']]
-            permission.update(source_instance=original.instance,source_frame=original.artifact)
-        missed=self.missed_plate_transport(relation,history)
-        if missed:
-            permission.update(missed_transport=missed,owner_acb=op.task_id,episode_id=self.episode,
-                              step=frame['step'],destination_handle=dest['resource_handle'])
-            op.owner['sws_exposure']=frame['artifact_id']
-        key=(relation['subject'],'held_by','gripper')
-        self.commit(frame['step'],[('relation',key,dict(relation,plate_open=permission))],op.id)
+        return sample,transit,registration,check
 
     async def check_plate_retreat(self,op,ref):
         from agentic.kernel.services.physical_evidence import cpu_geometry
@@ -1677,6 +1697,11 @@ class WorldState:
             if (not operation or approved.get('operation')!=operation
                     or approved['grip_operation_id']!=relation['grip_operation_id']
                     or approved['observation_id']!=self.robot['artifact_id']):return False
+            if approved['plate_check'].get('basis')=='measured_set_down':
+                return bool(self.minimal_trial(relation['owner_acb']) and route.get('place_on_support')
+                            and last['id']==approved['plate_check']['move']
+                            and last['result'].get('target_reached')
+                            and _matching_contacts([route['release']],last))
             if approved['plate_check'].get('basis')=='measured_transit':
                 transit=self._reached_plate_transit(relation,route,history)
                 return bool(transit and approved['plate_check'].get('tcp_over_plate')
@@ -2116,6 +2141,13 @@ class WorldState:
         stage=next((k for k in ('clearance','transit','release') if route.get(k) and
             all(params.get(f)==route[k].get(f) for f in ('position_m','orientation_xyzw'))),None)
         if not stage or not self.permits_segment(relation,params) or '_reuse_only' in params:return
+        if self.minimal_trial(op.task_id) and route.get('place_on_support'):
+            # Original sampled trajectory, actual start and permits_segment
+            # still apply. Only omit the second pass over streaming changes.
+            with self.store.transaction() as db:
+                self.store.event(db,op.task_id,'sws.trial_segment',dict(operation=op.id,
+                    grip=relation['grip_operation_id'],step=self.robot['step'],stage=stage))
+            return
         original,_=self.resource(relation['source_handle'],op.task_id)
         changed=[]
         candidates={}

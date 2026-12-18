@@ -25,7 +25,8 @@ def serve():
         for line in sys.stdin:
             result = handle.run(json.loads(line))
             if result.finish_reason != 'completed':
-                raise RuntimeError('incomplete reply')
+                send(session=session, sdk_finish=result.finish_reason)
+                continue
             entry = next(e for e in map(json.loads,(work/'calls.jsonl').read_text().splitlines()[::-1]) if e['session']==session)
             if entry != dict(session=session, tools=[]):
                 raise RuntimeError('unexpected provider scope')

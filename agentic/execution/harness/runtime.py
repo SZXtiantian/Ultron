@@ -9,6 +9,7 @@ from pathlib import Path
 from uuid import uuid4
 
 from ..acb.lease import require
+from ...sdk.errors import AgenticError
 
 BUILD = '9e7a0955611d0ce6ad198b8b750cbb90ee1d120b'
 HERE = Path(__file__).parent
@@ -120,12 +121,23 @@ class Runtime:
                         raise RuntimeError('test quota exhausted')
                     r['test_calls']=r.get('test_calls',0)+1
                 r['runtime_status']='busy'
+            # Only one request can own this root session under self.lock.
+            if self.gateway:
+                self.gateway.root_error=None
             self.proc.stdin.write((json.dumps(message)+'\n').encode())
             await self.proc.stdin.drain()
             reply = await self.receive()
             with self.store.edit(self.key, lease=self.lease) as (db,r):
                 r.update(root_session_id=self.session, runtime_status='idle')
-                self.store.event(db,self.key,'harness.reply',reply)
+                code=self.gateway.root_error if self.gateway else None
+                if code or 'sdk_finish' in reply:
+                    code=code or 'harness_incomplete'
+                    self.store.event(db,self.key,'harness.reply_error',
+                                     dict(code=code,session=self.session,sdk_finish=reply.get('sdk_finish')))
+                else:
+                    self.store.event(db,self.key,'harness.reply',reply)
+            if code:
+                raise AgenticError(code,'Harness could not return a complete reply')
             return reply
 
     async def dispose(self):

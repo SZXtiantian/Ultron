@@ -32,6 +32,9 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
                 if getattr(self_owner,'truncate',False):
                     data['choices'][0]['finish_reason']='length'
                     self_owner.truncate=False
+                if getattr(self_owner,'finish',None):
+                    data['choices'][0]['finish_reason']=self_owner.finish
+                    self_owner.finish=None
                 self.send_response(200)
                 self.end_headers()
                 self.wfile.write(json.dumps(data).encode())
@@ -154,6 +157,34 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(err.exception.code,'execution_no_progress')
         self.assertEqual(store.read(key)['spent']['model_calls'],4)
         self.assertEqual(store.read(key)['spent']['tokens'],120)
+
+        with store.connection() as db:
+            rows=db.execute("SELECT kind,payload FROM events WHERE parent=? AND kind IN ('harness.reply','harness.invalid_reply','harness.reply_error') ORDER BY seq",(key,)).fetchall()
+        self.assertEqual([json.loads(v)['reason'] for k,v in rows if k=='harness.invalid_reply'],
+                         ['truncated','empty','empty'])
+        self.assertEqual(sum(k=='harness.reply' for k,_ in rows),1)
+        self.assertEqual(sum(k=='harness.reply_error' for k,_ in rows),3)
+        self.assertIsNone(host.rt.proc.returncode)
+
+    async def test_root_unexpected_finish_and_budget(self):
+        from agentic.execution.harness.autonomous import Supervisor
+        from agentic.sdk.errors import AgenticError
+        store=self.k.acbs.store
+        key=store.create('budget','test','pick',[],dict(model_calls=1))['acb_id']
+        lease=store.acquire(key,'host',60)
+        with store.edit(key,lease=lease) as (_,row):
+            row.update(runtime_kind='harness')
+        host=Supervisor(self.k.acbs,key,lease)
+        self.addAsyncCleanup(host.rt.dispose)
+        await host.rt.start()
+        self.response=lambda msgs:'{"action":"transport"}'
+        self.finish='tool_calls'
+        with self.assertRaises(AgenticError) as err:
+            await host.request('Return JSON')
+        self.assertEqual(err.exception.code,'budget')
+        self.assertEqual(len(self.received),1)
+        self.assertEqual(store.read(key)['spent']['model_calls'],1)
+        self.assertIsNone(host.rt.proc.returncode)
 
     def test_deepseek_wire_scope(self):
         from unittest.mock import patch

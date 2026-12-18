@@ -4,6 +4,7 @@ import json
 import os
 import stat
 import time
+from ...sdk.errors import AgenticError
 
 
 class Gateway:
@@ -11,6 +12,7 @@ class Gateway:
         self.runtime, self.kernel = runtime,kernel
         self.facts, self.full = facts,full
         self.requests = []
+        self.root_error = None
         self.fds = []
         runtime.gateway = self
 
@@ -59,7 +61,10 @@ class Gateway:
             try:
                 reply=await self.infer(json.loads(buf))
             except Exception as exc:
-                reply={'error':getattr(exc,'code',type(exc).__name__)}
+                code=getattr(exc,'code',type(exc).__name__)
+                if not self.runtime.team:
+                    self.root_error=code
+                reply={'error':code}
             buf.clear()
             data=memoryview((json.dumps(reply)+'\n').encode())
             while data:
@@ -113,17 +118,24 @@ class Gateway:
             models.cancel(key)
             raise
         rt.row()
-        result=models.requests[key]['result']
+        record=models.requests[key]
+        if record.get('error'):
+            raise AgenticError(record['error']['code'],'Native model call failed')
+        result=record['result']
         if not result or not isinstance(result.get('usage',{}).get('total_tokens'),int):
-            raise RuntimeError('missing model usage')
-        if result.get('finish_reason')=='length' or not (result.get('content') or '').strip():
+            raise AgenticError('missing_model_usage','Missing model usage')
+        finish=result.get('finish_reason')
+        if finish=='length' or (root_plan and finish!='stop') or not (result.get('content') or '').strip():
             if not root_plan:
                 raise RuntimeError('empty model output')
-            reason='truncated' if result.get('finish_reason')=='length' else 'empty'
+            reason={'length':'truncated','stop':'empty'}.get(finish,'unexpected_finish')
             with rt.store.edit(rt.key,lease=rt.lease) as (db,_):
-                rt.store.event(db,rt.key,'harness.invalid_reply',dict(request=key,reason=reason))
-            # Discard even parseable partial output. Supervisor.request owns the retry cap.
-            return {'content':'[invalid model reply: '+reason+']'}
+                usage=result['usage']
+                rt.store.event(db,rt.key,'harness.invalid_reply',dict(request=key,reason=reason,
+                    finish_reason=finish,completion_tokens=usage.get('completion_tokens'),
+                    reasoning_tokens=(usage.get('completion_tokens_details') or {}).get('reasoning_tokens')))
+            # Do not inject fabricated assistant text into the SDK session.
+            raise AgenticError('invalid_root_reply','Unusable structured model output')
         return {'content':result['content']}
 
 

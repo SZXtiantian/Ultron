@@ -157,7 +157,12 @@ class Supervisor:
 
     async def request(self,prompt,template=None):
         for _ in range(RECOVERY_LIMITS['stalls']):
-            answer=await self.rt.run(prompt)
+            try:
+                answer=await self.rt.run(prompt)
+            except AgenticError as exc:
+                if exc.code!='invalid_root_reply':
+                    raise
+                continue
             try:
                 value=json.loads(answer['reply'])
                 if template is not None:
@@ -167,8 +172,9 @@ class Supervisor:
                     dry_run(self.kernel,value,self.state,'root')
                     if value['order'][0] not in self.state['eligible']:
                         continue
-                if isinstance(value,dict):
-                    return value
+                elif value not in ({'action':'transport'},{'action':'hold'}):
+                    continue
+                return value
             except (TypeError,ValueError):
                 pass
         raise AgenticError('execution_no_progress','Invalid proposal twice')

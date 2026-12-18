@@ -19,10 +19,12 @@ sys.path.insert(0,str(SRC))
 def main():
     p=argparse.ArgumentParser()
     p.add_argument('--run',action='store_true')
+    p.add_argument('--run-id',type=int,choices=range(1,100),metavar='N',
+                   help='Use a fresh numbered directory. Existing manifests are never replaced.')
     args=p.parse_args()
     base=Path(os.environ['ULTRON_HARNESS_BUILD']).resolve()
     runs=base.parent
-    dst=base/'b05'
+    dst=base/('b05' if args.run_id is None else f'b05-{args.run_id}')
     dst.mkdir(mode=0o700,exist_ok=True)
     spec=importlib.util.spec_from_file_location('benchmark',HERE/'b05-ten.py')
     b=importlib.util.module_from_spec(spec)

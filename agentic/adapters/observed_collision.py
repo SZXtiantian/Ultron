@@ -146,7 +146,18 @@ class ObservedCollision:
             if not ix:continue
             local=(self.points[ix]-pose[:3,3])@pose[:3,:3]
             local=local[np.all((local>=vertices.min(axis=0)-.004)&(local<=vertices.max(axis=0)+.004),axis=1)]
-            if len(local) and np.any(np.all(local@planes[:,:3].T+planes[:,3]<=.003,axis=1)):
+            if not len(local):continue
+            hits=np.all(local@planes[:,:3].T+planes[:,3]<=.003,axis=1)
+            if np.any(hits):
+                # Optional diagnostics on a rejected checked segment only.
+                audit=getattr(self,'blocker_audit',None)
+                if audit is not None and not audit:
+                    # Distance to sampled surface at the checked pose, not a
+                    # penetration depth or proof that a point belongs to us.
+                    distance=self.meshes[link][2].query(local[hits])[0]
+                    audit.update(link=link,point_count=int(hits.sum()),margin_m=.003,
+                                 median_surface_distance_m=float(np.median(distance)),
+                                 max_surface_distance_m=float(distance.max()))
                 return False
         for i,(name,v,lo,hi,pose,planes) in enumerate(shapes):
             for other,w,low,high,p,eq in shapes[:i]:

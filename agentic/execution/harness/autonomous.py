@@ -11,6 +11,17 @@ from .policy import motion, CARRY, OPEN, bind, dry_run, instruction, scene_input
 from .runtime import Runtime
 
 
+def collision_review(last,grip,robot):
+    """A diagnostic for the existing Root recovery turn, never an authority."""
+    last=last or {}
+    review=last.get('collision_review') or {}
+    if (last.get('status')=='REJECTED' and last.get('dispatch')=='NOT_SENT'
+            and grip and review.get('grip')==grip and review.get('frame')
+            and review['frame']==robot.get('artifact_id')
+            and review.get('reason') in ('arm_collision','payload_collision','opening_collision')):
+        return review
+
+
 def outcome(op, grip=None):
     error=op.get('error') or {}
     details=error.get('details') or {}
@@ -43,6 +54,8 @@ def outcome(op, grip=None):
                 capability=op['capability'],dispatch=dispatch,status=status,grip=grip,
                 evidence=value.get('status'),reason=error.get('message') or value.get('reason'),
                 code=error.get('code'),next=next_step,
+                **({'collision_review':details['collision_review']} if dispatch=='NOT_SENT'
+                   and physical and isinstance(details.get('collision_review'),dict) else {}),
                 **{k:owner.get(k) for k in ('episode_id','agent_epoch','graph_revision','policy_revision')})
 
 
@@ -198,6 +211,11 @@ class Supervisor:
                     dry_run(self.kernel,value,self.state,'root')
                     if value['order'][0] not in self.state['eligible']:
                         continue
+                elif self.state.get('review_collision'):
+                    if (not isinstance(value,dict) or set(value)!={'action','assessment'}
+                            or value['action'] not in ('transport','hold')
+                            or value['assessment'] not in ('possible_self_return','possible_obstacle','uncertain')):
+                        continue
                 elif value not in ({'action':'transport'},{'action':'hold'}):
                     continue
                 return value
@@ -287,8 +305,23 @@ class Supervisor:
                         r['transport_request']=dict(grip=grip,target=sid,destination=row['destination'],
                             stage='transport',since=time.time(),
                             episode=w.episode,epoch=self.lease[1],start=w.robot['operation_id'])
-                    decision=await self.request('Holding payload. Return only {"action":"transport"} to request a new checked suffix or {"action":"hold"}. Do not repeat a release.')
-                    if decision!={'action':'transport'}:
+                    review=collision_review(self.state['last'],grip,w.robot)
+                    prompt='Holding payload. Return only {"action":"transport"} to request a new checked suffix or {"action":"hold"}. Do not repeat a release.'
+                    if review:
+                        self.state['review_collision']=review
+                        prompt=('Assess review_collision. Return only JSON with assessment '
+                                '(possible_self_return, possible_obstacle or uncertain) and action '
+                                '(transport or hold). Point count is for the first blocking link only. '
+                                'Surface distances refer to the tested pose, not penetration depth. '
+                                'Counts cannot establish identity or safety. Without evidence use uncertain. '
+                                'Transport requests a new independently checked plan, never a bypass. '
+                                'Hold if even replanning is inappropriate. Do not repeat the rejected move.')
+                    decision=await self.request(prompt)
+                    if review:
+                        with self.edit() as (db,r):
+                            self.store.event(db,self.key,'harness.collision_review',
+                                dict(operation=self.state['last']['operation'],evidence=review,decision=decision))
+                    if decision['action']!='transport':
                         return self.stop('safe_hold')
                     source=bind(SUFFIX,sid,row['destination'])
                 else:

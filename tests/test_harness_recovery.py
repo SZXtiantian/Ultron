@@ -187,3 +187,41 @@ class Recovery(unittest.IsolatedAsyncioTestCase):
             ['operation.read','robot.move_tip','robot.snapshot','evidence.verify'])
         with self.assertRaises(ValueError):
             after_open(dict(ref,open_confirmed=False),'item','plate')
+
+
+class CollisionAdvice(unittest.IsolatedAsyncioTestCase):
+    def test_only_current_undispatched_rejection_can_be_reviewed(self):
+        from agentic.execution.harness.autonomous import collision_review
+        review=dict(reason='arm_collision',frame='frame',grip='grip',
+                    blocker=dict(point_count=1,link='link',sample_index=0))
+        robot=dict(artifact_id='frame')
+        details=dict(command_may_have_been_sent=False,collision_review=review)
+        cmd=dict(kind='command',capability='robot.move_tip',state='failed',error=dict(details=details))
+        rejected=outcome(cmd,'grip')
+        self.assertEqual(collision_review(rejected,'grip',robot),review)
+        self.assertIsNone(collision_review(rejected,'other',robot))
+        self.assertIsNone(collision_review(rejected,'grip',dict(artifact_id='old')))
+        details['command_may_have_been_sent']=True
+        self.assertIsNone(collision_review(outcome(cmd,'grip'),'grip',robot))
+
+    async def test_review_is_advisory_and_cannot_clear_a_path(self):
+        from agentic.execution.harness.autonomous import Supervisor, SUFFIX
+        from unittest.mock import AsyncMock
+        sup=Supervisor.__new__(Supervisor)
+        sup.state={'review_collision':dict(reason='arm_collision')}
+        sup.rt=AsyncMock()
+        for action in ('transport','hold'):
+            proposal=dict(action=action,assessment='possible_self_return')
+            sup.rt.run.return_value=dict(reply=json.dumps(proposal))
+            self.assertEqual(await sup.request('review'),proposal)
+        sup.rt.run.return_value=dict(reply='{"action":"open","assessment":"possible_self_return"}')
+        with self.assertRaises(AgenticError):
+            await sup.request('review')
+        sdk=AsyncMock()
+        sdk.robot.snapshot.return_value=dict(artifact_id='now')
+        sdk.placement.plan.return_value=dict(status='UNKNOWN',reason='no_checked_remaining_path')
+        ns=dict(SOURCE='object',DESTINATION='plate')
+        exec(SUFFIX,ns)
+        self.assertEqual((await ns['main'](sdk,None))['stage'],'no_checked_remaining_path')
+        sdk.robot.move_tip.assert_not_awaited()
+        sdk.robot.set_gripper.assert_not_awaited()

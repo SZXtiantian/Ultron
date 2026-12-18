@@ -153,3 +153,20 @@ class LinkReturns(unittest.TestCase):
 
     def test_unconfirmed_surface_point_stays_protected(self):
         self.assertEqual(self.hits(split=True,link='upper_arm_link',partial=True),24)
+
+
+class CollisionDiagnostics(unittest.TestCase):
+    def test_recording_a_single_return_does_not_authorize_motion(self):
+        import observed_collision as oc
+        check=oc.ObservedCollision.__new__(oc.ObservedCollision)
+        points=np.array([[.002,0.,0.]])
+        check.tree=cKDTree(points)
+        check.points=points
+        check.poses=lambda q,opening:{'forearm_link':np.eye(4)}
+        vertices=np.array([[0.,0.,0.]])
+        check.meshes={'forearm_link':(vertices,np.array([[1.,0.,0.,0.]]),cKDTree(vertices))}
+        self.assertFalse(check.arm_clear([],0.))
+        check.blocker_audit={}
+        self.assertFalse(check.arm_clear([],0.))
+        self.assertEqual(check.blocker_audit['point_count'],1)
+        self.assertAlmostEqual(check.blocker_audit['median_surface_distance_m'],.002)

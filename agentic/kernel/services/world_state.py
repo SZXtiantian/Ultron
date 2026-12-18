@@ -2236,7 +2236,10 @@ class WorldState:
             if args.get('allow_carry_revision') and check.get('replacement') and check['scene']==args['before']:
                 self._revise_carry(op,relation,self.robot,check['replacement'])
             raise AgenticError('pose_precondition','Changed collision scene requires placement.plan',
-                dict(command_may_have_been_sent=False,reason=check.get('reason')))
+                dict(command_may_have_been_sent=False,reason=check.get('reason'),
+                     collision_review=dict(reason=check.get('reason'),stage=stage,
+                         step=args['step'],frame=args['before'],grip=relation.get('grip_operation_id'),
+                         blocker=check.get('blocker'))))
 
         matches=(check.get('payload') or {}).get('carried_instances',[])
         if matches:

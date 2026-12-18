@@ -1358,13 +1358,25 @@ def check_selected_scene(store,params,load):
                    protected=protected_points(original_frame,data,exclude=params['instance']))
         obstacles.append(initial_obstacle)
     def checked(path,stage):
-        return all(refine_paths([dict(path)],[{}],current,scene,model,stamp,state['control_cost'],
-                       start,rot,None,dst,rejections=rejected,obstacle=obs,fixed_from=stage)
-                   for obs in obstacles)
+        for obs in obstacles:
+            trace={}
+            obs.blocker_audit={}
+            if not refine_paths([dict(path)],[{}],current,scene,model,stamp,state['control_cost'],
+                    start,rot,None,dst,rejections=rejected,obstacle=obs,fixed_from=stage,
+                    motion_audit={None:trace}):
+                failures=trace.get('route_rejections',[])
+                if len(failures)==1 and failures[0]['reason']=='arm_collision' and obs.blocker_audit:
+                    failure=failures[0]
+                    blocker.update(obs.blocker_audit,stage=failure['stage'],
+                                   sample_index=failure['sample_index'])
+                return False
+        return True
+    blocker={}
     ok=checked(route,params['stage'])
     result=dict(status='PASS' if ok else 'UNKNOWN',scene=folder.name,
                 payload=getattr(scene,'payload_stats',None),
                 reason='checked_current_scene' if ok else next(iter(rejected),'path_not_feasible'))
+    if blocker:result['blocker']=dict(blocker)
     if links:result['robot_surfaces']=links
     if (not ok and (len(obstacles)==2 or params.get('payload')) and params.get('allow_carry_revision')
             and params['stage'] in ('clearance','transit') and route.get('plate_destination')

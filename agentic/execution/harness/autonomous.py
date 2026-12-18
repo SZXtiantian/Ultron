@@ -90,7 +90,7 @@ def after_open(ref, target, destination):
     return bind(source,target,destination)
 
 
-def next_action(row,grip,relation,uncertain,retreat,opening):
+def next_action(row,grip,relation,uncertain,retreat,opening,*,bound_load=False):
     if uncertain:
         return 'DEVICE_UNCERTAIN'
     if row.get('grasp_recovery',{}).get('active'):
@@ -98,6 +98,8 @@ def next_action(row,grip,relation,uncertain,retreat,opening):
     if grip:
         if not relation or relation.get('grip_operation_id')!=grip:
             return 'SAFE_HOLD'
+        if bound_load and relation.get('status') in ('PASS','UNKNOWN') and relation.get('monitor_status')!='LOST':
+            return 'TRANSPORT'
         if relation.get('status')=='UNKNOWN':
             return 'WAITING_EVIDENCE'
         if relation.get('status')!='PASS' or relation.get('monitor_status')!='CONSISTENT':
@@ -264,174 +266,208 @@ class Supervisor:
                 pass
         raise AgenticError('execution_no_progress','Invalid proposal twice')
 
+
+    async def review_transport(self,grip):
+        # Legacy mode can still ask Root for collision advice.
+        w=self.world
+        review=collision_review(self.state['last'],grip,w.robot)
+        prompt='Holding payload. Return only {"action":"transport"} to request a new checked suffix or {"action":"hold"}. Do not repeat a release.'
+        if review:
+            self.state['review_collision']=review
+            prompt=('Assess review_collision. Return only JSON with assessment '
+                    '(possible_self_return, possible_obstacle or uncertain) and action '
+                    '(transport or hold). Point count is for the first blocking link only. '
+                    'Surface distances refer to the tested pose, not penetration depth. '
+                    'Counts cannot establish identity or safety. Without evidence use uncertain. '
+                    'Transport requests a new independently checked plan, never a bypass. '
+                    'Hold if even replanning is inappropriate. Do not repeat the rejected move.')
+        decision=await self.request(prompt)
+        if review:
+            with self.edit() as (db,r):
+                self.store.event(db,self.key,'harness.collision_review',
+                    dict(operation=self.state['last']['operation'],evidence=review,decision=decision))
+        return decision
+
+    def begin_suffix(self,row,grip,sid):
+        w=self.world
+        with self.edit() as (_,r):
+            r['transport_request']=dict(grip=grip,target=sid,destination=row['destination'],
+                stage='transport',since=time.time(),position=w.robot.get('tcp_position_m'),
+                orientation=w.robot.get('tcp_orientation_xyzw'),episode=w.episode,
+                epoch=self.lease[1],start=w.robot['operation_id'])
+
+    def finish_suffix(self,row):
+        pending=row.get('transport_request')
+        if not pending or 'finished' in pending:return row
+        with self.edit() as (_,r):
+            end=time.time()
+            r['transport_request']['finished']=end
+            r['grasp_recovery']['elapsed']+=max(0,end-pending['since'])
+        return self.rt.row()
+
+    def available(self,row,remaining):
+        w=self.world
+        book=row['grasp_recovery']
+        fresh=[i for i in remaining if i not in row['deferred'] and i not in book['blocked']]
+        if fresh:return fresh
+        if self.minimal:
+            again=self.revisit(row,remaining)
+            if again:return [again]
+        with self.edit() as (db,r):
+            retry=retry_unplanned(r,remaining,w.latest_device_step)
+            if retry:
+                self.store.event(db,self.key,'harness.retry_plan',dict(target=retry,step=w.latest_device_step))
+        return [retry] if retry else []
+
+    async def pick(self,row,remaining,available):
+        # Root supplies priorities once. Rebind the segment to the current scene.
+        w=self.world
+        template=json.loads(instruction(self.state))['schema']
+        order=remaining_order(row.get('root_order'),remaining,available) if self.minimal else None
+        if not order:
+            decision=await self.request(
+                'Return only JSON {"order":["id",...],"reason":"short justification"}. '
+                'Order every remaining ID exactly once for transfer to destination. '
+                'First must be eligible. Consider stability, space, drift and travel. '
+                'Keep deferred IDs last. Never invent measurements.',template)
+        else:
+            decision=dict(template,order=order,reason='Remaining Root priorities')
+        if self.minimal and hasattr(self.manager,'prioritize'):
+            ranked=[i for i in decision['order'] if i in available]
+            current={i:w.measurement(i) for i in ranked}
+            first,margin=self.manager.prioritize(ranked,row['grasp_recovery'],current,not order)
+            if first!=ranked[0]:
+                with self.store.transaction() as db:
+                    self.store.event(db,self.key,'harness.priority',dict(
+                        step=w.latest_device_step,prior=ranked[0],target=first,margin_m=margin))
+                decision=dict(decision,order=[first]+[i for i in decision['order'] if i!=first],
+                              reason='Update Root order for measured drift or support margin')
+        source=dry_run(self.kernel,decision,self.state,'root')['source']
+        return decision['order'][0],source,decision
+
+    async def dispatch(self,row,action,sid,source,decision):
+        w=self.world
+        with self.edit() as (db,r):
+            if r['graph_revision']!=row['graph_revision']:
+                raise AgenticError('conflict','stale proposal')
+            if self.minimal and action=='PICK':
+                r['root_order']=decision['order']
+            r.update(active_target=sid,agent_turn=r['agent_turn']+1)
+            self.store.event(db,self.key,'harness.proposal',dict(target=sid,action=action,
+                base=row['graph_revision'],proposal=decision,source=source))
+        graph=self.kernel.graphs.get(self.key)
+        invalid=[k for k,v in graph.states.items() if v in ('FAILED','CANCELLED','WAITING_EVIDENCE')] if graph else []
+        before={o['id'] for o in self.agent.history(self.key)}
+        await self.agent.execute(self.rt.row(),self.lease,dict(source=source,invalidate=invalid))
+        issued=[o for o in self.agent.history(self.key) if o['id'] not in before]
+        if self.minimal and (w._ended or self.kernel.effects.grip_operation(self.key,'ladder')):
+            return
+        remaining=row['targets']
+        evidence=None
+        if self.minimal and not self.kernel.effects.grip_operation(self.key,'ladder'):
+            from ..acb.planning import transfer_evidence
+            views={i:w.measurement(i) for i in remaining}
+            why=next((o['result'].get('reason') for o in reversed(issued)
+                      if o['capability']=='evidence.verify' and (o.get('result') or {}).get('status')=='FAIL'),
+                     'pose_precondition')
+            evidence=transfer_evidence(sid,views,w.robot,why)
+            if why=='plate_outside':
+                release=w.plate_receipt(self.key,sid,row['destination'])
+                if release and release.get('open_confirmed'):
+                    evidence.update(step=release['step'],center=release['origin']['position_m'])
+        with self.edit() as (_,r):
+            if evidence and sid not in r['grasp_recovery']['completed']:
+                r['grasp_recovery']['deferred'][sid]=evidence
+            r['agent_phase']='PLANNING'
+            defer_pick(r,sid,issued,w.latest_device_step)
+
     async def run(self):
         with self.edit() as (_,r):
             r.update(status='RUNNING',agent_phase='PLANNING')
         try:
             await self.initialize()
             await self.rt.start()
-            stale=0
-            while True:
-                row=self.rt.row()
-                w=self.world
-                if w._ended:
-                    event=w.terminal_event(self.key)
-                    if event:
-                        return await self.agent.finish_episode(self.key,self.lease,event)
-                    return self.stop('episode_ended','FAILED')
-                if row['harness_episode']!=w.episode:
-                    return self.stop('episode_changed')
-                await w.require_current(row,'transfer.select')
-                grip=self.kernel.effects.grip_operation(self.key,'ladder')
-                rel=w.retention(self.key,grip) if grip else None
-                row=self.record(grip)
-                pending=row.get('transport_request')
-                if pending and 'finished' not in pending:
-                    with self.edit() as (_,r):
-                        end=time.time()
-                        r['transport_request']['finished']=end
-                        r['grasp_recovery']['elapsed']+=max(0,end-pending['since'])
-                    row=self.rt.row()
-                graph=self.kernel.graphs.get(self.key)
-                unsafe=(row.get('unresolved_device') or self.kernel.scheduler.resources.quarantined
-                        or (graph and 'UNKNOWN' in graph.states.values()))
-                action=next_action(row,grip,rel,unsafe,w.pending_plate_retreat(self.key),
-                                   w.robot.get('gripper_opening'))
-                if (self.minimal and action in ('WAITING_EVIDENCE','SAFE_HOLD') and grip
-                        and rel and rel.get('owner_acb')==self.key and rel.get('grip_operation_id')==grip
-                        and w._carrying(rel)):
-                    action='TRANSPORT'
-                if action=='RELEASED_UNVERIFIED':
-                    ref=w.pending_plate_retreat(self.key)
-                    sid=row['active_target']
-                    if (not sid or sid not in row['targets'] or not ref.get('open_confirmed')
-                            or row.get('retreat_attempt')==ref['operation']
-                            or ref.get('destination')!=row['destination']
-                            or not any(r.get('subject')==sid and r.get('plate_release')==ref
-                                       for r in w.relations.values())):
-                        return self.stop('release_requires_reconciliation')
-                    source=after_open(ref,sid,row['destination'])
-                    with self.edit() as (db,r):
-                        r['retreat_attempt']=ref['operation']
-                        self.store.event(db,self.key,'harness.retreat',dict(ref=ref['operation'],target=sid))
-                    await self.agent.execute(self.rt.row(),self.lease,dict(source=source))
-                    continue
-                if action=='NATIVE_RECOVERY':
-                    await self.agent._recover(row,self.lease)
-                    if self.store.read(self.key)['status']!='RUNNING':
-                        return
-                    continue
-                if action=='WAITING_EVIDENCE':
-                    if row.get('probe_grip')==grip:
-                        return self.stop('held_unknown')
-                    with self.edit() as (_,r):
-                        r['probe_grip']=grip
-                    await self.call('evidence.verify',effect='payload_held',object_id=rel['subject'])
-                    continue
-                if action not in ('PICK','TRANSPORT'):
-                    return self.stop(action)
-                book=row['grasp_recovery']
-                done={k for k,v in book['completed'].items() if v['destination']==row['destination']}
-                remaining=[i for i in row['targets'] if i not in done]
-                if not remaining and action=='PICK':
-                    return self.stop('verified_all','SUCCEEDED')
+            await self.execute_remaining()
+        finally:
+            await self.rt.dispose()
+
+    async def execute_remaining(self):
+        w=self.world
+        stale=0
+        while True:
+            row=self.rt.row()
+            if w._ended:
+                event=w.terminal_event(self.key)
+                if event:return await self.agent.finish_episode(self.key,self.lease,event)
+                return self.stop('episode_ended','FAILED')
+            if row['harness_episode']!=w.episode:return self.stop('episode_changed')
+            await w.require_current(row,'transfer.select')
+            grip=self.kernel.effects.grip_operation(self.key,'ladder')
+            rel=w.retention(self.key,grip) if grip else None
+            row=self.finish_suffix(self.record(grip))
+            graph=self.kernel.graphs.get(self.key)
+            unsafe=(row.get('unresolved_device') or self.kernel.scheduler.resources.quarantined
+                    or (graph and 'UNKNOWN' in graph.states.values()))
+            ref=w.pending_plate_retreat(self.key)
+            action=next_action(row,grip,rel,unsafe,ref,w.robot.get('gripper_opening'),
+                               bound_load=self.minimal and rel and rel.get('owner_acb')==self.key and w._carrying(rel))
+            if action=='NATIVE_RECOVERY':
+                await self.agent._recover(row,self.lease)
+                if self.store.read(self.key)['status']!='RUNNING':return
+                continue
+            if action=='WAITING_EVIDENCE':
+                if row.get('probe_grip')==grip:return self.stop('held_unknown')
+                with self.edit() as (_,r):r['probe_grip']=grip
+                await self.call('evidence.verify',effect='payload_held',object_id=rel['subject'])
+                continue
+            dst=row['destination']
+            book=row['grasp_recovery']
+            done={k for k,v in book['completed'].items() if v['destination']==dst}
+            remaining=[i for i in row['targets'] if i not in done]
+            if action=='RELEASED_UNVERIFIED':
+                sid=row['active_target']
+                if (not sid or sid not in row['targets'] or not ref.get('open_confirmed')
+                        or row.get('retreat_attempt')==ref['operation'] or ref.get('destination')!=dst
+                        or not any(r.get('subject')==sid and r.get('plate_release')==ref for r in w.relations.values())):
+                    return self.stop('release_requires_reconciliation')
+                source=after_open(ref,sid,dst)
+                with self.edit() as (db,r):
+                    r['retreat_attempt']=ref['operation']
+                    self.store.event(db,self.key,'harness.retreat',dict(ref=ref['operation'],target=sid))
+                await self.dispatch(row,action,sid,source,dict(action='retreat'))
+                continue
+            if action not in ('PICK','TRANSPORT'):return self.stop(action)
+            if action=='PICK' and not remaining:return self.stop('verified_all','SUCCEEDED')
+
+            # A bound grip needs only its own destination and an actual start.
+            # Do not require the rest of the scene to be fully recognized.
+            version,step=w.version,w.latest_device_step
+            if action=='PICK' or not self.minimal:
                 scene=view(self.kernel,row,'world.read')
                 self.state=scene_input(scene,row['current_goal'],row['graph_revision'])
                 self.state.update(remaining=remaining,done=sorted(done),action=action,
-                    last=row.get('last_outcome'),deferred=row['deferred'],grip=grip)
-                if self.state['destination']!=row['destination']:
-                    return self.stop('destination_changed')
-                if action=='TRANSPORT':
-                    sid=rel['subject']
-                    repeated=(same_start(pending,grip,w.robot) if self.minimal
-                              else row.get('transport_request',{}).get('grip')==grip)
-                    if sid not in remaining or repeated:
-                        return self.stop('no_checked_remaining_path')
-                    limit=recovery_limit(book,sid)
-                    # A deterministic suffix issues neither a new grasp nor a model call.
-                    if limit and (not self.minimal or limit=='recovery_time_exhausted'):
-                        return self.stop(limit)
-                    with self.edit() as (_,r):
-                        r['transport_request']=dict(grip=grip,target=sid,destination=row['destination'],
-                            stage='transport',since=time.time(),
-                            position=w.robot.get('tcp_position_m'),orientation=w.robot.get('tcp_orientation_xyzw'),
-                            episode=w.episode,epoch=self.lease[1],start=w.robot['operation_id'])
-                    review=collision_review(self.state['last'],grip,w.robot)
-                    prompt='Holding payload. Return only {"action":"transport"} to request a new checked suffix or {"action":"hold"}. Do not repeat a release.'
-                    if review:
-                        self.state['review_collision']=review
-                        prompt=('Assess review_collision. Return only JSON with assessment '
-                                '(possible_self_return, possible_obstacle or uncertain) and action '
-                                '(transport or hold). Point count is for the first blocking link only. '
-                                'Surface distances refer to the tested pose, not penetration depth. '
-                                'Counts cannot establish identity or safety. Without evidence use uncertain. '
-                                'Transport requests a new independently checked plan, never a bypass. '
-                                'Hold if even replanning is inappropriate. Do not repeat the rejected move.')
-                    decision={'action':'transport'} if self.minimal else await self.request(prompt)
-                    if review:
-                        with self.edit() as (db,r):
-                            self.store.event(db,self.key,'harness.collision_review',
-                                dict(operation=self.state['last']['operation'],evidence=review,decision=decision))
-                    if decision['action']!='transport':
-                        return self.stop('safe_hold')
-                    source=bind(SUFFIX,sid,row['destination'])
-                else:
-                    available=[i for i in remaining if i not in row['deferred'] and i not in book['blocked']]
-                    if not available:
-                        if self.minimal and self.revisit(row,remaining):continue
-                        with self.edit() as (db,r):
-                            retry=retry_unplanned(r,remaining,w.latest_device_step)
-                            if retry:
-                                self.store.event(db,self.key,'harness.retry_plan',
-                                                 dict(target=retry,step=w.latest_device_step))
-                        if retry:continue
-                        return self.stop('independent_goals_exhausted')
-                    self.state['eligible']=available
-                    template=json.loads(instruction(self.state))['schema']
-                    order=remaining_order(row.get('root_order'),remaining,available) if self.minimal else None
-                    decision=(dict(template,order=order,reason='Remaining Root priorities') if order else await self.request(                        'Return only JSON {"order":["id",...],"reason":"short justification"}. '
-                        'Order every remaining ID exactly once for transfer to destination. '
-                        'First must be eligible. Consider stability, space, drift and travel. '
-                        'Keep deferred IDs last. Never invent measurements.',template))
-                    checked=dry_run(self.kernel,decision,self.state,'root')
-                    sid=decision['order'][0]
-                    if sid not in available:
-                        return self.stop('ineligible_target')
-                    source=checked['source']
-                if w.version!=scene['latest_state_version'] or w.latest_device_step!=scene['latest_device_step']:
-                    if not self.minimal:return self.stop('scene_changed')
-                    stale+=1
-                    if stale>=RECOVERY_LIMITS['stalls']:return self.stop('scene_changed')
-                    continue
-                stale=0
-                with self.edit() as (db,r):
-                    if r['graph_revision']!=row['graph_revision']:
-                        raise AgenticError('conflict','stale proposal')
-                    if self.minimal and action=='PICK':
-                        r['root_order']=decision['order']
-                    r.update(active_target=sid,agent_turn=r['agent_turn']+1)
-                    self.store.event(db,self.key,'harness.proposal',dict(target=sid,action=action,
-                        base=row['graph_revision'],proposal=decision,source=source))
-                invalid=[k for k,v in graph.states.items() if v in ('FAILED','CANCELLED','WAITING_EVIDENCE')] if graph else []
-                before={o['id'] for o in self.agent.history(self.key)}
-                await self.agent.execute(self.rt.row(),self.lease,dict(source=source,invalidate=invalid))
-                issued=[o for o in self.agent.history(self.key) if o['id'] not in before]
-                evidence=None
-                if self.minimal and not self.kernel.effects.grip_operation(self.key,'ladder'):
-                    from ..acb.planning import transfer_evidence
-                    views={i:w.measurement(i) for i in remaining}
-                    why=next((o['result'].get('reason') for o in reversed(issued)
-                              if o['capability']=='evidence.verify' and (o.get('result') or {}).get('status')=='FAIL'),
-                             'pose_precondition')
-                    evidence=transfer_evidence(sid,views,w.robot,why)
-                    if why=='plate_outside':
-                        release=w.plate_receipt(self.key,sid,row['destination'])
-                        if release and release.get('open_confirmed'):
-                            evidence.update(step=release['step'],center=release['origin']['position_m'])
-                with self.edit() as (_,r):
-                    if evidence and sid not in r['grasp_recovery']['completed']:
-                        r['grasp_recovery']['deferred'][sid]=evidence
-                    r['agent_phase']='PLANNING'
-                    defer_pick(r,sid,issued,w.latest_device_step)
-        finally:
-            await self.rt.dispose()
+                                  last=row.get('last_outcome'),deferred=row['deferred'],grip=grip)
+                if self.state['destination']!=dst:return self.stop('destination_changed')
+            if action=='TRANSPORT':
+                sid=rel['subject']
+                pending=row.get('transport_request')
+                repeated=(same_start(pending,grip,w.robot) if self.minimal else pending and pending['grip']==grip)
+                if sid not in remaining or repeated:return self.stop('no_checked_remaining_path')
+                limit=recovery_limit(book,sid)
+                if limit and (not self.minimal or limit=='recovery_time_exhausted'):return self.stop(limit)
+                decision={'action':'transport'} if self.minimal else await self.review_transport(grip)
+                if decision['action']!='transport':return self.stop('safe_hold')
+                source=bind(SUFFIX,sid,dst)
+            else:
+                available=self.available(row,remaining)
+                if not available:return self.stop('independent_goals_exhausted')
+                self.state['eligible']=available
+                sid,source,decision=await self.pick(row,remaining,available)
+                if sid not in available:return self.stop('ineligible_target')
+            if (version,step)!=(w.version,w.latest_device_step):
+                stale+=1
+                if not self.minimal or stale>=RECOVERY_LIMITS['stalls']:return self.stop('scene_changed')
+                continue
+            stale=0
+            if action=='TRANSPORT':self.begin_suffix(row,grip,sid)
+            await self.dispatch(row,action,sid,source,decision)

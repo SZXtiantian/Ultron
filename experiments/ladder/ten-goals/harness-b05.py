@@ -44,6 +44,16 @@ def main():
             if k.config.robot['backend']!='ladder':
                 raise ValueError('Simulation only')
             k.world.minimal_ladder=True
+            # Reuse the baseline's RGB-D table estimate and urgency rule.
+            def prioritize(order,book,current,first):
+                initial=book['initial_views']
+                tol=book['pose_resolution']
+                if not hasattr(prioritize,'boundary'):
+                    prioritize.boundary=b.table_boundary(k.world,initial,tol)
+                margins={i:m for i in order if current[i] and
+                         (m:=b.support_margin(current[i],prioritize.boundary,first=first)) is not None}
+                return b.next_transfer(order,initial,current,tol,margins,first),margins
+            k.acbs.prioritize=prioritize
         k.acbs.harness_defaults=dict(categories=sorted({o['category'] for o in b.scene['objects']}),
                                      expected_count=10)
         return k
